@@ -544,6 +544,28 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
         }
     }
 
+    /// Removes records which a submit answer made obsolete. The generations themselves
+    /// stay, so their cursor can still be returned and acknowledged.
+    func discardRecords(
+        for accountIdentity: SyncAccountIdentity,
+        where isObsolete: (_ sequence: UInt64, _ record: WireRecord) -> Bool
+    ) throws {
+        try lock.withLock {
+            var checkpoint = try checkpointForMutation(accountIdentity)
+            var changed = false
+            for index in checkpoint.generations.indices {
+                let generation = checkpoint.generations[index]
+                let retained = generation.records.filter {
+                    !isObsolete(generation.sequence, $0)
+                }
+                guard retained.count != generation.records.count else { continue }
+                checkpoint.generations[index].records = retained
+                changed = true
+            }
+            if changed { try write(checkpoint) }
+        }
+    }
+
     /// Destructive only after the domain engine consumed its one-shot review grant.
     /// Sealing happens before the atomic rename, so an unavailable replacement key
     /// leaves the exact old ciphertext in place.

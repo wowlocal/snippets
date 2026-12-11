@@ -745,6 +745,22 @@ bookkeeping and of whether a submit lease is active. An empty send-only state up
 scheduler serialization but does not manufacture a Core inbox generation or an exhaustive empty
 delta.
 
+The inbox must never take a record backwards. Core submits first and fetches second, so it treats a
+fetched record as newer than the submit's answer. A page sealed *before* the submit is older: the
+server has since accepted the write or returned its current value with the CAS conflict. `submit`
+therefore removes the answered records from pages sealed before it started, and from pages sealed
+while it ran if they hold the exact generation the write replaced. The page itself stays until its
+cursor is acknowledged. A conflict without a server record removes nothing. Without this rule an
+echo left in the inbox by an interrupted round rewound the agreed base, and one iPhone typing alone
+produced a conflict copy of its own previous edit (2026-12-11).
+
+Issued records are tracked per submission, not per CKSyncEngine send. An automatic send can overlap
+the manual one, and forgetting at `willSendChanges` lost the first send's acceptance and uploaded
+the same record again. A record that was handed to CKSyncEngine but has no result when the submission
+closes is reported as a conflict without a server value, never as a plain retry: its write may still
+commit, so Core keeps the exact offer frozen until the server's value is known. Results carry their
+submission's identity and are ignored by any later one.
+
 Each non-empty sealed page is durable immediately but remains marked unavailable to Core until the
 outermost `didFetch`. That final boundary atomically publishes the whole sealed prefix. A crash
 before `stateUpdate` keeps the old watermark and causes harmless redelivery; a crash after

@@ -595,6 +595,28 @@ nonisolated enum CloudKitRecordVersion {
         expectedRecordID: CKRecord.ID,
         expectedRecordType: CKRecord.RecordType = CloudKitSchema.recordType
     ) throws -> CKRecord {
+        let record = try decode(version)
+        guard record.recordID == expectedRecordID,
+              record.recordType == expectedRecordType else {
+            throw Failure.identityMismatch
+        }
+        guard record.recordChangeTag?.isEmpty == false else {
+            throw Failure.missingChangeTag
+        }
+        return record
+    }
+
+    /// Whether two archives name one server generation. The same generation can be
+    /// archived from a save response and from a fetch with different incidental system
+    /// fields, so unequal bytes are compared by record and change tag.
+    static func isSameGeneration(_ lhs: SyncRecordVersion, _ rhs: SyncRecordVersion) -> Bool {
+        if lhs == rhs { return true }
+        guard let left = try? decode(lhs), let right = try? decode(rhs),
+              let tag = left.recordChangeTag, !tag.isEmpty else { return false }
+        return left.recordID == right.recordID && tag == right.recordChangeTag
+    }
+
+    private static func decode(_ version: SyncRecordVersion) throws -> CKRecord {
         let unarchiver: NSKeyedUnarchiver
         do {
             unarchiver = try NSKeyedUnarchiver(forReadingFrom: version.data)
@@ -608,13 +630,6 @@ nonisolated enum CloudKitRecordVersion {
         guard let record = CKRecord(coder: unarchiver),
               unarchiver.error == nil else {
             throw Failure.decodeFailed
-        }
-        guard record.recordID == expectedRecordID,
-              record.recordType == expectedRecordType else {
-            throw Failure.identityMismatch
-        }
-        guard record.recordChangeTag?.isEmpty == false else {
-            throw Failure.missingChangeTag
         }
         return record
     }

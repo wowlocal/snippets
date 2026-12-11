@@ -53,7 +53,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
     private var eventHandler: (@Sendable (CloudKitSyncDriverEvent) async -> Void)?
     private var eventHandlerDepth = 0
     private var eventHandlerReturnWaiters: [CheckedContinuation<Void, Never>] = []
-    private var issuedRecords: [UUID: WireRecord] = [:]
+    private var issuedRecords = CloudKitIssuedRecords()
     private var retiredEngines: [CKSyncEngine] = []
     private let cancellationBarrier = CloudKitSingleFlightCancellationBarrier()
 
@@ -167,7 +167,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
             }
             engine = nil
             activeBatchProvider = nil
-            issuedRecords.removeAll(keepingCapacity: false)
+            issuedRecords.removeAll()
         }
     }
 
@@ -243,7 +243,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
                     active: &engine,
                     retired: &retiredEngines)
                 activeBatchProvider = nil
-                issuedRecords.removeAll(keepingCapacity: false)
+                issuedRecords.removeAll()
                 return engines
             }
             for engine in toCancel {
@@ -333,7 +333,9 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
             await deliver(.didFetch)
 
         case .willSendChanges:
-            lock.withLock { issuedRecords.removeAll(keepingCapacity: true) }
+            // Deliberately keeps `issuedRecords`: another send of the same submission may
+            // still be waiting for its results.
+            break
 
         case .sentRecordZoneChanges(let sent):
             if !sent.deletedRecordIDs.isEmpty || !sent.failedRecordDeletes.isEmpty {
@@ -351,7 +353,9 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
                 await deliver(.remoteDataLoss(.zoneDeleted))
                 return
             }
-            let issued = lock.withLock({ issuedRecords })
+            let (issued, submissionID) = lock.withLock {
+                (issuedRecords.records, issuedRecords.submissionID)
+            }
             var results: [CloudKitSentResult] = []
             for saved in sent.savedRecords {
                 guard let result = Self.savedSentResult(
@@ -368,7 +372,9 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
                     zoneID: zoneID) else { continue }
                 results.append(result)
             }
-            if !results.isEmpty { await deliver(.sentRecords(results)) }
+            if !results.isEmpty {
+                await deliver(.sentRecords(results, submissionID: submissionID))
+            }
 
         case .sentDatabaseChanges(let sent):
             if let failed = sent.failedZoneSaves.first(where: { $0.zone.zoneID == zoneID }) {
@@ -413,16 +419,18 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
 
         // Ask for the complete immutable journal lease, then apply both CKSyncEngine's
         // requested scope and our own already-issued set. This avoids an engine paging
-        // call receiving the same first 200 records forever.
+        // call, or an overlapping automatic send, receiving the same records again.
         guard let proposed = await provider(.all, Int.max) else { return nil }
-        let alreadyIssued = lock.withLock { Set(issuedRecords.keys) }
-        let eligible = proposed.recordsToSave.filter { wire in
-            guard !alreadyIssued.contains(wire.id) else { return false }
-            let recordID = CloudKitRecordMapping.recordID(for: wire.id, in: zoneID)
-            return context.options.scope.contains(recordID)
+        let chunk = lock.withLock {
+            issuedRecords.claim(from: proposed) { remaining in
+                let eligible = remaining.filter { wire in
+                    context.options.scope.contains(
+                        CloudKitRecordMapping.recordID(for: wire.id, in: zoneID))
+                }
+                return CloudKitTransport.chunk(eligible).first ?? []
+            }
         }
-        guard !eligible.isEmpty else { return nil }
-        let chunk = CloudKitTransport.chunk(eligible).first ?? []
+        guard !chunk.isEmpty else { return nil }
 
         var mapped: [CKRecord] = []
         var localRejections: [CloudKitSentResult] = []
@@ -435,11 +443,9 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
                     rejection: .permanent(detail: "the snippet exceeds CloudKit limits")))
             }
         }
-        lock.withLock {
-            for wire in chunk { issuedRecords[wire.id] = wire }
-        }
         if !localRejections.isEmpty {
-            await deliver(.sentRecords(localRejections))
+            await deliver(.sentRecords(
+                localRejections, submissionID: proposed.submissionID))
         }
         guard !mapped.isEmpty else { return nil }
         return CKSyncEngine.RecordZoneChangeBatch(
@@ -529,7 +535,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
             let created = CKSyncEngine(configuration)
             engine = created
             activeBatchProvider = configuredBatchProvider
-            issuedRecords.removeAll(keepingCapacity: false)
+            issuedRecords.removeAll()
             return created
         }
         installed?.state.hasPendingUntrackedChanges = lock.withLock {

@@ -20,6 +20,43 @@ nonisolated enum CloudKitSyncSendScope: Equatable, Sendable {
 nonisolated struct CloudKitRecordZoneChangeBatch: Equatable, Sendable {
     var recordsToSave: [WireRecord]
     var recordIDsToDelete: [UUID]
+    /// The submit lease these records belong to. Every batch of one submission carries
+    /// the same value, however many CKSyncEngine sends ask for it.
+    var submissionID: UInt64 = 0
+}
+
+/// Which records of the current submission were already handed to CKSyncEngine.
+///
+/// The scope is the submission, not one CKSyncEngine send: an automatic send can overlap
+/// the manual one. Forgetting at `willSendChanges` dropped the first send's acceptance
+/// (its saved record no longer matched anything issued) and uploaded the same record a
+/// second time, which then conflicted with this device's own write.
+nonisolated struct CloudKitIssuedRecords: Sendable {
+    private(set) var submissionID: UInt64?
+    private(set) var records: [UUID: WireRecord] = [:]
+
+    /// Atomically selects and marks the records one send may carry. `select` narrows the
+    /// not-yet-issued records to the send's scope and size.
+    mutating func claim(
+        from batch: CloudKitRecordZoneChangeBatch,
+        select: ([WireRecord]) -> [WireRecord]
+    ) -> [WireRecord] {
+        if let submissionID, batch.submissionID < submissionID { return [] }
+        if submissionID != batch.submissionID {
+            submissionID = batch.submissionID
+            records.removeAll(keepingCapacity: true)
+        }
+        let remaining = batch.recordsToSave.filter { records[$0.id] == nil }
+        guard !remaining.isEmpty else { return [] }
+        let claimed = select(remaining)
+        for record in claimed { records[record.id] = record }
+        return claimed
+    }
+
+    mutating func removeAll() {
+        submissionID = nil
+        records.removeAll(keepingCapacity: false)
+    }
 }
 
 nonisolated enum CloudKitSentResult: Equatable, Sendable {
@@ -29,6 +66,17 @@ nonisolated enum CloudKitSentResult: Equatable, Sendable {
     var id: UUID {
         switch self {
         case .accepted(let id, _, _), .rejected(let id, _): id
+        }
+    }
+}
+
+private nonisolated extension SyncSubmitResult {
+    /// The server stored this write, or answered with the value it holds instead.
+    var provesServerMovedOn: Bool {
+        switch outcome {
+        case .accepted: true
+        case .rejected(.conflict(let remote)): remote?.id == id
+        case .rejected: false
         }
     }
 }
@@ -65,7 +113,9 @@ nonisolated enum CloudKitSyncDriverEvent: Sendable {
     case willFetch
     case fetchedRecords([WireRecord], physicalDeletionCount: Int)
     case didFetch
-    case sentRecords([CloudKitSentResult])
+    /// `submissionID` names the submission the records were issued for, so that a late
+    /// result is never credited to the next one. `nil` is the simple test-driver form.
+    case sentRecords([CloudKitSentResult], submissionID: UInt64? = nil)
     case didSend
     case operationFailed(SyncTransportFailure)
     case remoteDataLoss(CloudKitRemoteDataLoss)
@@ -453,6 +503,8 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
                 results: [], cursor: cursor, accountIdentity: accountIdentity)
         }
 
+        // Everything already sealed was fetched before any answer to this submit exists.
+        let inboxWatermark = try checkpoint().nextSequence
         try state.beginSubmit(records)
         let wakeAtStart = wakeLock.withLock { wakeGeneration }
         driver.hasPendingUntrackedChanges = true
@@ -462,6 +514,8 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
             try state.consumeOperationFailure()
             try state.requireUsable()
             let results = try state.finishSubmit()
+            try discardInboxSuperseded(
+                by: results, offered: records, sealedBefore: inboxWatermark)
             settleWake(after: wakeAtStart)
             scheduleRetryIfNeeded(for: results)
             return SyncSubmission(
@@ -476,6 +530,39 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
                 try state.requireUsable()
             }
             throw error
+        }
+    }
+
+    /// Core applies a submit's answers first and the following fetch second, so whatever
+    /// the fetch returns for a record is taken as the newer value. An inbox generation
+    /// sealed before the submit breaks that order: the server has since accepted our
+    /// write or answered with its current value. Replaying the older one rewinds Core's
+    /// agreed base, which turns this device's own next edit into a conflict copy, or
+    /// reverts text whose upload was just accepted.
+    ///
+    /// A page sealed while the submit was running may be older or newer than the answer.
+    /// It is obsolete only if it holds the exact generation the write was conditioned on:
+    /// an acceptance replaced that one, and a conflict proves the server had left it.
+    /// A page sealed even later is checked the same way as it is sealed.
+    ///
+    /// This happens before Core sees the results. A crash in between leaves the offer
+    /// frozen in the journal, and retrying it obtains the authoritative value again.
+    private func discardInboxSuperseded(
+        by results: [SyncSubmitResult],
+        offered: [WireRecord],
+        sealedBefore watermark: UInt64
+    ) throws {
+        let answered = Set(results.lazy.filter(\.provesServerMovedOn).map(\.id))
+        guard !answered.isEmpty else { return }
+        let replaced = Dictionary(
+            offered.compactMap { record in record.recordVersion.map { (record.id, $0) } },
+            uniquingKeysWith: { first, _ in first })
+        try checkpointStore.discardRecords(for: accountIdentity) { sequence, record in
+            guard answered.contains(record.id) else { return false }
+            if sequence < watermark { return true }
+            guard let version = record.recordVersion,
+                  let replacedVersion = replaced[record.id] else { return false }
+            return CloudKitRecordVersion.isSameGeneration(version, replacedVersion)
         }
     }
 
@@ -968,8 +1055,12 @@ private nonisolated final class State: @unchecked Sendable {
     }
 
     private struct SubmitLease {
+        let id: UInt64
         var records: [WireRecord]
         var results: [UUID: CloudKitSentResult] = [:]
+        /// Records a CKSyncEngine send may have carried. Without a result their fate is
+        /// unknown, which is different from never having been sent.
+        var handedOutIDs: Set<UUID> = []
     }
 
     private let accountIdentity: SyncAccountIdentity
@@ -981,6 +1072,10 @@ private nonisolated final class State: @unchecked Sendable {
     private var pendingInbound = PendingInbound()
     private var manualFetchDepth = 0
     private var submitLease: SubmitLease?
+    private var lastSubmissionID: UInt64 = 0
+    /// Per record, the generation this device's last answered write was conditioned on.
+    /// The server has left it for good, so a page delivering it late is obsolete.
+    private var replacedGenerations: [UUID: SyncRecordVersion] = [:]
     private var pendingRestart: RestartRequest?
     private var durableSerialization: Data?
     private var schedulerFetchIsFullResync: Bool
@@ -1099,7 +1194,8 @@ private nonisolated final class State: @unchecked Sendable {
                 throw SyncTransportFailure.unreachable(
                     detail: "a CloudKit submission is already in progress")
             }
-            submitLease = SubmitLease(records: records)
+            lastSubmissionID &+= 1
+            submitLease = SubmitLease(id: lastSubmissionID, records: records)
         }
     }
 
@@ -1115,11 +1211,15 @@ private nonisolated final class State: @unchecked Sendable {
                     detail: "the CloudKit submission lease disappeared")
             }
             submitLease = nil
-            return lease.records.map { offered in
+            let results = lease.records.map { offered -> SyncSubmitResult in
+                // A sent record without its own result may still be committed by an
+                // overlapping send. Core must keep that offer frozen: a retryable
+                // rejection would let an empty fetch forget it, and the write would then
+                // come back looking like another device's edit.
+                let unanswered: SyncRejection = lease.handedOutIDs.contains(offered.id)
+                    ? .conflict(remote: nil) : .rateLimited(retryAfter: 5)
                 guard let result = lease.results[offered.id] else {
-                    return SyncSubmitResult(
-                        id: offered.id,
-                        outcome: .rejected(.rateLimited(retryAfter: 5)))
+                    return SyncSubmitResult(id: offered.id, outcome: .rejected(unanswered))
                 }
                 switch result {
                 case .accepted(let id, let rev, let version)
@@ -1130,12 +1230,21 @@ private nonisolated final class State: @unchecked Sendable {
                 case .rejected(let id, let rejection) where id == offered.id:
                     return SyncSubmitResult(id: offered.id, outcome: .rejected(rejection))
                 default:
-                    return SyncSubmitResult(
-                        id: offered.id,
-                        outcome: .rejected(.rateLimited(retryAfter: 5)))
+                    return SyncSubmitResult(id: offered.id, outcome: .rejected(unanswered))
                 }
             }
+            let answered = Set(results.lazy.filter(\.provesServerMovedOn).map(\.id))
+            for offered in lease.records where answered.contains(offered.id) {
+                replacedGenerations[offered.id] = offered.recordVersion
+            }
+            return results
         }
+    }
+
+    private func isReplaced(_ record: WireRecord) -> Bool {
+        guard let replaced = replacedGenerations[record.id],
+              let version = record.recordVersion else { return false }
+        return CloudKitRecordVersion.isSameGeneration(version, replaced)
     }
 
     func nextBatch(
@@ -1143,15 +1252,18 @@ private nonisolated final class State: @unchecked Sendable {
         limit: Int
     ) -> CloudKitRecordZoneChangeBatch? {
         lock.withLock {
-            guard terminalFailure == nil, let lease = submitLease else { return nil }
+            guard terminalFailure == nil, var lease = submitLease else { return nil }
             let unresolved = lease.records.filter {
                 lease.results[$0.id] == nil && scope.contains($0.id)
             }
             guard !unresolved.isEmpty else { return nil }
             let bounded = Array(unresolved.prefix(max(1, limit)))
+            lease.handedOutIDs.formUnion(bounded.map(\.id))
+            submitLease = lease
             return CloudKitRecordZoneChangeBatch(
                 recordsToSave: bounded,
-                recordIDsToDelete: [])
+                recordIDsToDelete: [],
+                submissionID: lease.id)
         }
     }
 
@@ -1235,7 +1347,8 @@ private nonisolated final class State: @unchecked Sendable {
                 recordCount: records.count)
 
         case .stateUpdate(let serialization):
-            let sealed = pendingInbound
+            var sealed = pendingInbound
+            sealed.records.removeAll(where: isReplaced)
             let fetchDepth = fetchStage?.activeFetchCount ?? 0
             let stateUpdateIsFullResync = sealed.isFullResync
                 || fetchStage?.isFullResync == true
@@ -1286,8 +1399,9 @@ private nonisolated final class State: @unchecked Sendable {
                 fullResyncOverride: didFetchWasFullResync,
                 fetchDepthOverride: didFetchDepth)
 
-        case .sentRecords(let results):
-            guard var lease = submitLease else {
+        case .sentRecords(let results, let submissionID):
+            guard var lease = submitLease,
+                  submissionID == nil || submissionID == lease.id else {
                 return observedOutcome(kind: .sentRecords, recordCount: results.count)
             }
             let offeredIDs = Set(lease.records.map(\.id))

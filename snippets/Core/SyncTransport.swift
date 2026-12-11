@@ -582,6 +582,10 @@ nonisolated protocol SyncTransport: Sendable {
     func preflightScope() async throws -> SyncScopePreflight
 
     /// Changes since `cursor`; everything the backend has when `cursor` is `nil`.
+    ///
+    /// The engine fetches after it submits and takes a fetched record as the newer value.
+    /// A transport that buffers changes must therefore never return a generation older
+    /// than what an already answered `submit` accepted or reported as a conflict.
     func fetchChanges(since cursor: SyncCursor?) async throws -> SyncFetch
 
     /// Pushes records.

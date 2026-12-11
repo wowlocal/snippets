@@ -49,6 +49,34 @@ final class CloudKitCASTests: XCTestCase {
             recordVersion: version)
     }
 
+    func testSameGenerationIsDecidedByRecordAndChangeTag() throws {
+        func version(_ id: UUID, tag: String, parent: Bool = false) throws -> SyncRecordVersion {
+            let record = CKRecord(
+                recordType: CloudKitSchema.recordType,
+                recordID: CloudKitRecordMapping.recordID(for: id, in: zone()))
+            if parent {
+                // Any incidental system field, so that the archives differ in bytes.
+                record.parent = CKRecord.Reference(
+                    recordID: CKRecord.ID(recordName: "incidental", zoneID: zone()),
+                    action: .none)
+            }
+            try assignServerChangeTag(tag, to: record)
+            return try CloudKitRecordVersion.archive(record)
+        }
+        let saved = try version(snippetID, tag: "t1")
+        let fetched = try version(snippetID, tag: "t1", parent: true)
+
+        XCTAssertNotEqual(saved, fetched)
+        XCTAssertTrue(CloudKitRecordVersion.isSameGeneration(saved, fetched))
+        XCTAssertFalse(CloudKitRecordVersion.isSameGeneration(
+            saved, try version(snippetID, tag: "t2")))
+        XCTAssertFalse(CloudKitRecordVersion.isSameGeneration(
+            saved, try version(UUID(), tag: "t1")))
+        XCTAssertFalse(CloudKitRecordVersion.isSameGeneration(
+            SyncRecordVersion(Data("not-an-archive".utf8)),
+            SyncRecordVersion(Data("another".utf8))))
+    }
+
     func testSystemFieldsArchiveRoundTripsIdentityTypeAndZone() throws {
         let zoneID = zone()
         let recordID = CloudKitRecordMapping.recordID(for: snippetID, in: zoneID)

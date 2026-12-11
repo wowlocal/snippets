@@ -171,6 +171,9 @@ For a Production-connected iOS build, the second command must show all of:
 - CKSyncEngine state plus its ordered inbound generations are stored atomically in the
   fully encrypted `Sync/cksync-checkpoint.bin`. Its per-install key is non-synchronizable
   and device-only. Never log, export, or persist the opaque serialization in plaintext.
+  A submit answer removes the same record from older inbox pages, and issued records are
+  tracked per submission, never per CKSyncEngine send (`docs/cloud-sync.md`): either
+  regression makes one device conflict with itself or reverts its text.
   `SyncJournal` remains the only outbound source of truth; tombstones are record saves,
   never CloudKit physical deletes. A remote zone deletion/reset is a review-required halt.
 
