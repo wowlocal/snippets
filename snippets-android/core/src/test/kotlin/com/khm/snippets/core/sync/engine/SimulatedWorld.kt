@@ -160,7 +160,7 @@ internal class SimulatedWorld(
 
         init {
             library.onApplied = { envelopes -> for (envelope in envelopes) takeIn(envelope) }
-            disk.beforeStep = { step ->
+            disk.afterStep = { step ->
                 if (step == "write:base.json") unrecorded.clear()
                 // From here the library remembers that it had them.
                 if (step == "library:sidecar") unrecorded.removeAll(freshCopies)

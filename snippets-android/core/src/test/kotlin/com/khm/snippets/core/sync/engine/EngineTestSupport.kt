@@ -74,6 +74,9 @@ internal class TestDisk : DurableFileIo {
     /** Runs before each step, dead or alive. */
     var beforeStep: (String) -> Unit = {}
 
+    /** Runs after each step that happened, also when it was the last. */
+    var afterStep: (String) -> Unit = {}
+
     fun dieAt(step: Int, after: Boolean) {
         remaining = step
         dieAfter = after
@@ -96,6 +99,7 @@ internal class TestDisk : DurableFileIo {
         if (failing(name)) throw IOException("injected failure of $name")
         val result = action()
         log.add(name)
+        afterStep(name)
         if (isLast) die()
         return result
     }
