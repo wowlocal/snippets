@@ -187,14 +187,15 @@ class LibraryWriter(
                     return Outcome(current.snippets, current.digest, data, foldedIn, wrote = false, attempts = attempt)
                 }
 
-                // Did anything land between the read and now?
-                if (read().digest != current.digest) continue
+                // Did anything land between the read and now? The digest is enough here and
+                // below: if it is not ours, the next attempt decodes what is there.
+                if (raw().digest != current.digest) continue
 
                 write(data)
                 val digest = SnippetLibraryCodec.digest(data)
 
                 // Ours must be what survived; otherwise fold the other write in.
-                if (read().digest != digest) continue
+                if (raw().digest != digest) continue
 
                 recordGeneration(held, digest, observedOnDisk = current.digest)
                 return Outcome(updated, digest, data, foldedIn, wrote = true, attempts = attempt)
