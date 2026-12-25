@@ -227,11 +227,13 @@ deterministic there; an OS update may change them, and Android's CLDR will diffe
   (`-63114076800.0`). `snippets-linux/tests/fixtures/backup-v1.json` is such a payload.
 - **`vault.json` timestamps are not bit-exact.** Foundation's ISO-8601 formatter goes
   through whole milliseconds since 1970 held in a double: on write
-  `ms = round((t + 978307200.0) * 1000.0)`, on read `t = Double(ms) / 1000.0 - 978307200.0`
-  (digits past the third are dropped). `812578800.123` is written `…00.123Z` and read back
-  as `812578800.1229999`; `0.001` comes back as `0.001000046730041504`. These read-back
-  doubles are what a secure record's `createdAt`/`updatedAt` carry onto the wire, where
-  they are hashed. The tool asserts the model for every case in `V14`.
+  `ms = floor((t + 978307200.0) * 1000.0 + 0.5)`, so a half goes to the later instant also
+  before 1970 (C's `round` would go away from zero), and on read
+  `t = Double(ms) / 1000.0 - 978307200.0` (digits past the third are dropped).
+  `812578800.123` is written `…00.123Z` and read back as `812578800.1229999`; `0.001` comes
+  back as `0.001000046730041504`. These read-back doubles are what a secure record's
+  `createdAt`/`updatedAt` carry onto the wire, where they are hashed. The tool asserts the
+  model for every case in `V14`.
 - **Recovery code and CRLF.** `RecoveryKey.normalized` walks Swift `Character`s; CR LF is one
   `Character`, so a code pasted with a Windows line ending fails with `wrongLength`. Lone CR
   or LF is stripped.
