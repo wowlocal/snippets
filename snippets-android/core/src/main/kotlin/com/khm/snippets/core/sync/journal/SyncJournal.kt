@@ -145,7 +145,7 @@ class SyncJournal private constructor(
         val reviewedLocalSnapshotKnown: Boolean = reviewedLocalAncestor != null,
         /** What the backend had confirmed before the review, when that was still readable. */
         val preReviewMergeAncestor: SyncEnvelope? = null,
-        /** The offer that was unresolved at the review. The backend may hold it, or may never have seen it. */
+        /** A version the backend may hold, or may never have seen: the offer that was unresolved at the review. */
         val preReviewOffer: SyncEnvelope? = null,
     ) {
         /** Whether a review saw this record alive. */
@@ -395,6 +395,11 @@ class SyncJournal private constructor(
      * lost. The two are kept apart here. Swift also prefers the review facts to a value
      * confirmed after the review.
      *
+     * What the user accepted in a recovered library is an ancestor only of a remote version
+     * that is the same. Swift takes it for the ancestor of any: when the library was restored
+     * with a body the backend never had, and the user then renamed the snippet, the merge
+     * found the body unchanged here and took the older one of the backend.
+     *
      * @param offeredThisRound what this round submitted under the id, in case the journal
      *   has already settled it.
      */
@@ -407,8 +412,7 @@ class SyncJournal private constructor(
         if (entry == null || !entry.reviewedLocalSnapshotKnown) return null
         if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
         entry.preReviewMergeAncestor?.let { return it }
-        val isChangedSinceReview = !sameVersion(entry.desired.takeUnless { it.deleted }, entry.reviewedLocalAncestor)
-        return if (isChangedSinceReview) entry.reviewedLocalAncestor else null
+        return entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
     }
 
     // Ordinary intent
@@ -700,6 +704,30 @@ class SyncJournal private constructor(
         now: Double,
         discoverSecureCarriers: Boolean = true,
     ): SyncJournal = change { resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers) }
+
+    /**
+     * As [prepareForAccountChange], for the same library in the same account: only the
+     * checkpoint is thrown away, or the remote data is restored from this device.
+     *
+     * The base goes, but what it said stays true: it is kept with the entries as the ancestor
+     * from before the review. Swift forgets it. A deletion that was not sent yet then loses
+     * to the record it deleted, and every record changed on one side since gets a conflict
+     * copy.
+     *
+     * @param isRemoteCurrent whether the backend still holds what it held, or something newer.
+     *   After a restore it may hold something older. Then a remote version is compared with
+     *   what was confirmed only if it is exactly that; anything else is kept beside this
+     *   device's.
+     */
+    @Throws(MergeFailure::class, CanonicalJson.Failure::class)
+    fun prepareForSchedulerReset(
+        current: Map<UUID, SyncEnvelope>,
+        confirmed: SyncBase,
+        deviceId: String,
+        now: Double,
+        isRemoteCurrent: Boolean,
+        discoverSecureCarriers: Boolean = true,
+    ): SyncJournal = change { resetWithinLibrary(current, confirmed, deviceId, now, isRemoteCurrent, discoverSecureCarriers) }
 
     /**
      * Prepares for a full merge after an unreadable library was replaced by a recovered

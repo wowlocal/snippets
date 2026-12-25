@@ -151,7 +151,7 @@ internal class RoundRunner(
             if (!round.accept(outcome)) return false
         }
         return round.accept(
-            scopes.replaceCheckpoint(scope) { context.transport.resetForLocalFullResync(scope.account, scope.dataset) },
+            scopes.replaceCheckpoint(scope, kind = null) { context.transport.resetForLocalFullResync(scope.account, scope.dataset) },
         )
     }
 
@@ -420,7 +420,7 @@ internal class RoundRunner(
         val merge = context.compute {
             RemoteMerge.of(
                 opened.readable.map { it.envelope }, reading.envelopes, context.journal, context.base, push.offered,
-                library.supportsSecureConflictMaterialization,
+                context.deviceId, library.supportsSecureConflictMaterialization,
             )
         }
         val fetchedById = opened.readable.associate { it.envelope.id to it.envelope }

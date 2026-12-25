@@ -6,6 +6,7 @@ import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.merge.MergeRandom
 import com.khm.snippets.core.projection.TestVault
+import com.khm.snippets.core.state.LibraryQuarantineMarker
 import com.khm.snippets.core.state.RecoveryClaimOwners
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.base.SyncBaseCodec
@@ -55,20 +56,65 @@ internal class SimulatedWorld(
     deviceNames: List<String>,
     private val options: Options,
     private val dispatcher: CoroutineDispatcher,
-    private val connect: (SimulatedWorld, String) -> SyncTransport = { world, _ -> world.memory },
+    private val connect: (SimulatedWorld, String) -> SyncTransport = { world, _ -> world.MemoryConnection() },
 ) {
     class Options(
         val secure: Boolean = false,
         /** The devices edit tags too. Two devices that change one tag list need not ever agree (`docs/PLAN.md`). */
         val tags: Boolean = false,
         val faults: Boolean = true,
+        /** The account, the remote library, the checkpoint, the transport key or the local library file changes now and then. */
+        val resets: Boolean = false,
         /** Only one device is used at a time, and everything settles in between: then the outcome is exact. */
         val sequential: Boolean = false,
         val maximumRecords: Int = 5,
     )
 
     val log = ArrayList<String>()
-    val memory = InMemoryTransport(pageSize = 3)
+
+    /** The backend of the account everybody is signed in to. */
+    var memory = InMemoryTransport(pageSize = 3)
+        private set
+    private var account = 1
+    private var dataset = 1
+
+    /** A connection to [memory] that says whose it is. */
+    inner class MemoryConnection : SyncTransport by memory {
+        private val accountNow get() = SyncAccountIdentity(byteArrayOf(account.toByte()))
+        private val datasetNow get() = SyncDatasetIdentity(byteArrayOf(dataset.toByte()))
+
+        /** The next fetch finds the scheduler damaged, until it was reviewed. */
+        var isDamaged = false
+
+        override suspend fun preflightScope() = SyncScopePreflight(accountNow, datasetNow)
+
+        private fun reset(expectedAccount: SyncAccountIdentity?, expectedDataset: SyncDatasetIdentity?) {
+            if (expectedAccount != accountNow) throw SyncTransportFailure.AccountChanged()
+            if (expectedDataset != datasetNow) throw SyncTransportFailure.RemoteDataReset("replaced")
+            isDamaged = false
+        }
+
+        override suspend fun resetAfterAccountReview(expectedIdentity: SyncAccountIdentity?, expectedDatasetIdentity: SyncDatasetIdentity?) =
+            reset(expectedIdentity, expectedDatasetIdentity)
+
+        override suspend fun resetAfterCheckpointReview(expectedIdentity: SyncAccountIdentity?, expectedDatasetIdentity: SyncDatasetIdentity?) =
+            reset(expectedIdentity, expectedDatasetIdentity)
+
+        override suspend fun resetAfterRemoteDataResetReview(expectedIdentity: SyncAccountIdentity?, expectedDatasetIdentity: SyncDatasetIdentity?) =
+            reset(expectedIdentity, expectedDatasetIdentity)
+
+        override suspend fun resetForLocalFullResync(expectedIdentity: SyncAccountIdentity?, expectedDatasetIdentity: SyncDatasetIdentity?) =
+            reset(expectedIdentity, expectedDatasetIdentity)
+
+        override suspend fun submit(records: List<WireRecord>, at: SyncCursor?): SyncSubmission =
+            memory.submit(records, at).copy(accountIdentity = accountNow, datasetIdentity = datasetNow)
+
+        override suspend fun fetchChanges(since: SyncCursor?): SyncFetch {
+            if (isDamaged) throw SyncTransportFailure.CheckpointUnreadable("damaged")
+            return memory.fetchChanges(since).copy(accountIdentity = accountNow, datasetIdentity = datasetNow)
+        }
+    }
+
     val sealer: BlobSealer = testSealer()
     private var timeMs = 1_790_000_000_000L
     private var texts = 0
@@ -76,7 +122,7 @@ internal class SimulatedWorld(
 
     // The oracle
 
-    private class Removal(val device: Device, val text: String, val id: UUID, val event: Int, val known: Set<Int>, val description: String)
+    private class Removal(val device: Device, val text: String, val id: UUID, val event: Int, val known: Set<Int>, val description: String, var isProvable: Boolean)
 
     private var events = 0
     private val typed = LinkedHashSet<String>()
@@ -95,7 +141,8 @@ internal class SimulatedWorld(
         private val storage = StorageLocations(File("/nowhere/snippets-simulation/${UUID.randomUUID()}"))
         private val provider = storage.protocolLocations("0123456789abcdef0123456789abcdef")!!
         val library = FileLibrary(disk, name, if (options.secure) TestVault.SHARED else null, ::now, { agreed() })
-        private val transport = DeviceTransport(this, connect(this@SimulatedWorld, name))
+        private val connection = connect(this@SimulatedWorld, name)
+        private val transport = DeviceTransport(this, connection)
         private var engine: SyncEngine? = null
         private var owners = RecoveryClaimOwners(UUID.randomUUID())
         val reported = RecordingEvents()
@@ -209,6 +256,7 @@ internal class SimulatedWorld(
             } finally {
                 forgetUnrecorded()
                 transport.begin(Faults())
+                disk.revive()
                 library.beforeApply = {}
             }
         }
@@ -232,7 +280,54 @@ internal class SimulatedWorld(
             engine?.cancelUserDeletions(setOf(id))
         }
 
-        val state: SyncEngineState? get() = engine?.state?.value
+        /** The user does whatever the stop asks for. The process may die at that too. */
+        suspend fun review(dieAt: Int? = null): SyncEngineState? = try {
+            val running = engine()
+            dieAt?.let { disk.dieAt(it, after = random.bool()) }
+            repeat(2) { running.recoveryAction?.let { running.performRecovery(it) } }
+            disk.revive()
+            running.state.value
+        } catch (death: ProcessDeath) {
+            kill()
+            null
+        }
+
+        val isQuarantined: Boolean get() = LibraryQuarantineMarker(storage, disk).exists()
+
+        /** A library file was replaced, and the full merge that brings back what it lacks has not happened yet. */
+        val isRecovering: Boolean get() = isQuarantined ||
+            base?.let { it.requiresNonDestructiveLibraryMerge || it.cursor == null } == true
+
+        // What the coordinator does around the engine
+
+        fun damageCheckpoint() {
+            (connection as MemoryConnection).isDamaged = true
+        }
+
+        /** The payload key changed: everything confirmed is staged to be sealed again. */
+        suspend fun changeTransportKey() {
+            val base = base ?: return
+            if (base.requiresNonDestructiveLibraryMerge || base.requiresTransportFullResync) return
+            engine?.close()
+            engine = null
+            val reading = library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base)).envelopes
+            readLibrary(library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base)))
+            val staged = (journal ?: SyncJournal.EMPTY).reconcileDependencies(reading, base).reconcile(reading, base, name, now())
+                .prepareForTransportRekey(reading, base)
+            disk.put(provider.journalFile, SyncJournalCodec.encode(staged))
+            disk.put(provider.baseFile, SyncBaseCodec.encode(base.stagingTransportRekey()))
+        }
+
+        /** `snippets.json` cannot be read, and the user puts back a copy that lacks some records. */
+        suspend fun loseLibraryFile() {
+            engine?.close()
+            engine = null
+            val marker = LibraryQuarantineMarker(storage, disk)
+            marker.write()
+            val kept = library.files.snippets.filter { random.int(3) > 0 }
+            log("$name recovers its library without ${library.files.snippets.size - kept.size} records")
+            library.replaceSnippets(kept)
+        }
     }
 
     /** Tells the oracle when the engine reads the library. */
@@ -307,9 +402,9 @@ internal class SimulatedWorld(
             called()
             device.disk.step("submit") {}
             device.offers(records)
-            if (inner === memory) memory.configure { acceptAtMostPerBatch = faults.acceptAtMost }
+            if (inner is MemoryConnection) memory.configure { acceptAtMostPerBatch = faults.acceptAtMost }
             val submission = inner.submit(records, at)
-            if (inner === memory) memory.configure { acceptAtMostPerBatch = null }
+            if (inner is MemoryConnection) memory.configure { acceptAtMostPerBatch = null }
             val accepted = submission.results.filter { it.outcome is SyncSubmitOutcome.Accepted }.map { it.id }
             log("  ${device.name} submits ${records.joinToString { brief(it) + if (it.id in accepted) "" else " refused" }}")
             device.accepted(accepted)
@@ -323,7 +418,7 @@ internal class SimulatedWorld(
         override suspend fun fetchChanges(since: SyncCursor?): SyncFetch {
             called()
             device.disk.step("fetch") {}
-            if (inner === memory) {
+            if (inner is MemoryConnection) {
                 memory.configure {
                     deliverPagesTimes = if (faults.duplicatePages) 2 else 1
                     if (faults.invalidateCursor) invalidateCursorOnNextFetch = true
@@ -365,7 +460,9 @@ internal class SimulatedWorld(
     }
 
     private fun remove(device: Device, id: UUID, text: String, known: Set<Int>, event: Int, what: String) {
-        removals.add(Removal(device, text, id, event, known, "$what of $text on ${device.name}"))
+        // A recovered library keeps what it has until it was compared with everybody else's.
+        val isProvable = !isProofLost && devices.none { it.isRecovering }
+        removals.add(Removal(device, text, id, event, known, "$what of $text on ${device.name}", isProvable))
     }
 
     /** What a sequential world must end with: text and name by record. */
@@ -435,6 +532,8 @@ internal class SimulatedWorld(
     }
 
     private fun delete(device: Device, id: UUID) {
+        // What a recovered library lacks before the review is not a deletion, and the app does not let anybody edit it.
+        if (device.isQuarantined) return
         val text = device.library.body(id)
         val known = device.knows(id)
         val event = event(device, id)
@@ -482,7 +581,8 @@ internal class SimulatedWorld(
                 repeat(random.int(4)) { faultyRound(random.pick(devices)) }
                 settle()
             } else {
-                when (random.int(10)) {
+                when (random.int(if (options.resets) 11 else 10)) {
+                    10 -> change(device)
                     in 0..4 -> user(device)
                     5 -> if (options.secure) {
                         device.library.isUnlocked = !device.library.isUnlocked
@@ -494,11 +594,56 @@ internal class SimulatedWorld(
         }
     }
 
+    /** Something bigger than an edit happens. */
+    private suspend fun change(device: Device) {
+        // What a damaged library lacks is only in the old remote library until the first full fetch.
+        if (devices.any { it.isRecovering }) return
+        when (random.int(5)) {
+            0 -> {
+                account += 1
+                memory = InMemoryTransport(pageSize = 3)
+                log("everybody is signed in to account $account")
+                forgetProofs()
+            }
+            1 -> {
+                dataset += 1
+                memory = InMemoryTransport(pageSize = 3)
+                log("the remote library is replaced by an empty one")
+                forgetProofs()
+            }
+            2 -> {
+                log("the checkpoint of ${device.name} is damaged")
+                device.damageCheckpoint()
+            }
+            3 -> {
+                log("${device.name} gets another transport key")
+                device.changeTransportKey()
+            }
+            else -> {
+                // What was typed since the last round was in the lost file only.
+                settle()
+                device.loseLibraryFile()
+            }
+        }
+    }
+
+    /** Another remote library: nobody can tell what was deleted from this one, until it has taken in every device. */
+    private fun forgetProofs() {
+        isProofLost = true
+        for (removal in removals) removal.isProvable = false
+    }
+
+    private var isProofLost = false
+
     private suspend fun faultyRound(device: Device) {
         timeMs += 1 + random.int(500)
         val faults = randomFaults()
         log("${device.name} syncs, $faults".replace(", dieAt=null, dieAfter=false", "").replace(Regex(", \\w+=(false|null)"), ""))
         val state = device.round(faults)
+        if (options.resets && state is SyncEngineState.Halted) {
+            if (random.bool()) log("${device.name} reviews ${state.detail.code}: ${device.review(dieAt = 1 + random.int(8))}")
+            return
+        }
         check(state !is SyncEngineState.Halted) { "${device.name} stopped: $state ${(state as SyncEngineState.Halted).detail.arguments}" }
         check(device.reported.unexpected.isEmpty()) { "unexpected: ${device.reported.unexpected.map { it.stackTraceToString() }}" }
         if (options.faults && random.oneIn(8)) {
@@ -517,13 +662,33 @@ internal class SimulatedWorld(
                 timeMs += 1
                 val before = device.reported.reports.size
                 val state = device.round()
-                check(state is SyncEngineState.Idle) { "${device.name} is $state" }
+                if (options.resets && state is SyncEngineState.Halted) {
+                    log("${device.name} reviews ${state.detail.code}: ${device.review()}")
+                    isQuiet = false
+                    continue
+                }
+                check(state is SyncEngineState.Idle) { "${device.name} is $state ${(state as? SyncEngineState.Halted)?.detail?.arguments}" }
                 val report = device.reported.reports.drop(before).single()
                 if (report.uploaded > 0 || report.merged > 0 || device.journal?.isEmpty != true) isQuiet = false
             }
-            if (isQuiet) return
+            if (isQuiet) {
+                isProofLost = false
+                return
+            }
         }
         error("the devices never settle: ${devices.map { "${it.name} ${it.journal}" }}")
+    }
+
+    /** Faultless rounds that need not lead anywhere, as long as each of them ends. */
+    suspend fun runFor(rounds: Int) {
+        for (device in devices) device.library.isUnlocked = true
+        repeat(rounds) {
+            for (device in devices) {
+                timeMs += 1
+                check(device.round() is SyncEngineState.Idle)
+                check(device.reported.reports.last().rounds <= 4) { "one sync ran ${device.reported.reports.last().rounds} rounds" }
+            }
+        }
     }
 
     fun held(): Map<UUID, SyncEnvelope> = memory.snapshot.associate { it.id to WireCodec.open(it, sealer) }
@@ -548,7 +713,7 @@ internal class SimulatedWorld(
         for ((id, text) in bodies) {
             val known = devices[0].knows(id)
             for (removal in removals) {
-                if (removal.text != text || removal.id != id) continue
+                if (removal.text != text || removal.id != id || !removal.isProvable) continue
                 if (id in adopted || id in removal.device.arrivedUnrecorded) continue
                 check(known.any { it != removal.event && it !in removal.known }) {
                     "came back in ${id.toString().takeLast(4)}: ${removal.description}"

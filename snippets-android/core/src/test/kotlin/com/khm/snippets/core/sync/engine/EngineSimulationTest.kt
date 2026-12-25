@@ -68,10 +68,8 @@ class EngineSimulationTest {
                     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
                     val played = SimulatedWorld(random, NAMES.take(devices), options, dispatcher).also { world = it }
                     played.play(steps.first + random.int(steps.last - steps.first))
-                    if (converges) {
-                        played.settle()
-                        played.verify()
-                    }
+                    if (converges) played.settle() else played.runFor(rounds = 8)
+                    played.verify(expectConvergence = converges)
                 }
             }
         } catch (failure: Throwable) {
@@ -98,6 +96,18 @@ class EngineSimulationTest {
     @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60)
 
     @Test fun threeDevicesWithAVault() = simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60)
+
+    /** New accounts, replaced remote libraries, damaged checkpoints, new keys and lost library files. */
+    @Test fun oneDeviceThroughResets() = simulate("one device, resets", 1, SimulatedWorld.Options(resets = true), steps = 15..40)
+
+    @Test fun twoDevicesThroughResets() =
+        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40)
+
+    /**
+     * Two devices that change the tags of one record at the same time may never agree on them,
+     * in Swift as well (`docs/PLAN.md`). Every round must still end, and nothing be lost.
+     */
+    @Test fun tagEditsLoseNothing() = simulate("tags", 2, SimulatedWorld.Options(tags = true), converges = false)
 
     private companion object {
         val NAMES = listOf("aaaaaaa1", "bbbbbbb2", "ccccccc3")

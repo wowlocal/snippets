@@ -29,6 +29,28 @@ internal fun JournalDraft.resetForAccountChange(
     desireEverything(current)
 }
 
+internal fun JournalDraft.resetWithinLibrary(
+    current: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    deviceId: String,
+    now: Double,
+    isRemoteCurrent: Boolean,
+    discoverSecureCarriers: Boolean,
+) {
+    val before = HashMap(entries)
+    resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers)
+    transformEntries { entry ->
+        val id = entry.desired.id
+        // A reset that is repeated after a crash finds an empty base, and the facts here.
+        val known = confirmed.envelope(id) ?: before[id]?.preReviewMergeAncestor
+        val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
+        entry.withReview(
+            ancestor = current[id], known = true,
+            preReviewMergeAncestor = known.takeIf { isRemoteCurrent }, preReviewOffer = if (isRemoteCurrent) offered else known ?: offered,
+        )
+    }
+}
+
 internal fun JournalDraft.resetForLibraryRecovery(
     current: Map<UUID, SyncEnvelope>,
     confirmed: SyncBase,
@@ -99,6 +121,17 @@ internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
             put(id, Entry(envelope, Offered(envelope, 1, version), generation = 1))
         } else if (entry.offered == null) {
             put(id, entry.with(offered = Offered(envelope, entry.generation, version)))
+        }
+    }
+    // The base is about to lose its envelopes, and an offer does not say that the backend had
+    // it. Without this, a deletion made elsewhere loses to a record nobody has touched here.
+    // (Swift forgets it.)
+    transformEntries { entry ->
+        val known = confirmed.envelope(entry.desired.id)
+        if (known == null || entry.reviewedLocalSnapshotKnown) {
+            entry
+        } else {
+            entry.withReview(known.takeUnless { it.deleted }, known = true, preReviewMergeAncestor = known)
         }
     }
 }

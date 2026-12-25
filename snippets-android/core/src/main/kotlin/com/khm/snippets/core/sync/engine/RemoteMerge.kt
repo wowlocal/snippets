@@ -44,6 +44,7 @@ internal class RemoteMerge private constructor(
             journal: SyncJournal,
             confirmed: SyncBase,
             offeredThisRound: Map<UUID, SyncEnvelope>,
+            deviceId: String,
             supportsSecureCopies: Boolean,
         ): RemoteMerge {
             val fetched = incoming.associateBy { it.id }
@@ -62,7 +63,7 @@ internal class RemoteMerge private constructor(
                 // A copy made just now is the ancestor of whatever this record has become
                 // elsewhere, not a rival of it.
                 val here = local[remote.id]
-                val ancestor = here?.takeIf { isDeletedKnowingly(it, remote) }
+                val ancestor = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
                     ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id]) ?: pristineCopies[remote.id]
                 ancestor?.let { ancestors[remote.id] = it }
                 val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) {
@@ -158,10 +159,17 @@ internal class RemoteMerge private constructor(
          * This device may not know that the other one ever saw that version: it was sent, the
          * reply got lost, and the deletion came before the next round. Swift takes it for an
          * unsent edit then, and brings the snippet back.
+         *
+         * Not so for a deletion of this device itself: being unknown to the journal it is an
+         * old one, and the snippet is here because the user has taken it back since. Nor for a
+         * library that was recovered from a copy, whose records count as they are.
          */
-        private fun isDeletedKnowingly(here: SyncEnvelope, remote: SyncEnvelope): Boolean =
-            remote.deleted && !here.deleted && !ConflictCopies.hasUnresolvedContentConflict(here) &&
-                remote.userInitiatedDeletionAncestorHashes.let { it.isNotEmpty() && hashOrNull(here) in it }
+        private fun isDeletedKnowingly(here: SyncEnvelope, remote: SyncEnvelope, entry: SyncJournal.Entry?, deviceId: String): Boolean {
+            if (!remote.deleted || here.deleted || remote.origin == deviceId || entry?.reviewedLocalSnapshotKnown == true) return false
+            if (ConflictCopies.hasUnresolvedContentConflict(here)) return false
+            val named = remote.userInitiatedDeletionAncestorHashes
+            return named.isNotEmpty() && hashOrNull(here) in named
+        }
 
         private val VAULT_MEMBERS = setOf(SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY, SyncEnvelope.VAULT_KEY_ID_EXTENSION_KEY)
 

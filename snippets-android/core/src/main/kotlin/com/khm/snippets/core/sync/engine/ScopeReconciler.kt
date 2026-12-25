@@ -110,7 +110,7 @@ internal class ScopeReconciler(private val context: EngineContext, private val o
     private suspend fun reset(kind: Approvals.Reset, scope: RoundScope, resetTransport: suspend () -> Unit) {
         approvals.reset = null
         try {
-            val owed = replaceCheckpoint(scope, resetTransport)
+            val owed = replaceCheckpoint(scope, kind, resetTransport)
             when {
                 owed.incompatibleVaultIds.isNotEmpty() ->
                     throw SafetyStop(HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT_CONFLICT_COPY)
@@ -140,24 +140,31 @@ internal class ScopeReconciler(private val context: EngineContext, private val o
      * state; the empty base follows. A crash in between is found by the next round, which
      * stops for the same reason or repeats the same request.
      *
+     * @param kind what was reviewed, or `null` for the full merge after a library recovery.
      * @return the conflict copies that have to be finished first. Unless it is complete,
      *   nothing was replaced.
      */
-    suspend fun replaceCheckpoint(scope: RoundScope, resetTransport: suspend () -> Unit): ApplyOutcome {
+    suspend fun replaceCheckpoint(scope: RoundScope, kind: Approvals.Reset?, resetTransport: suspend () -> Unit): ApplyOutcome {
         val isLibraryRecovery = context.base.requiresNonDestructiveLibraryMerge
         val owed = owedCopies.finishBeforeReset(inferAbsences = !isLibraryRecovery)
         if (!owed.isComplete) return owed
 
         val current = context.readLibrary().envelopes
         val discover = context.library.supportsSecureConflictMaterialization
+        // An account can also change and turn out to be the same one.
+        val isSameLibrary = kind != Approvals.Reset.ACCOUNT || context.base.accountIdentity == scope.account
         store.persist(
             context.computeGraph {
                 val journal = context.journal
-                if (isLibraryRecovery) {
-                    journal.prepareForNonDestructiveLibraryRecovery(current, context.base, context.deviceId, context.now(), discover)
-                        .markReviewedLocalSnapshot(current.values)
-                } else {
-                    journal.prepareForAccountChange(current, context.base, context.deviceId, context.now(), discover)
+                val base = context.base
+                when {
+                    isLibraryRecovery ->
+                        journal.prepareForNonDestructiveLibraryRecovery(current, base, context.deviceId, context.now(), discover)
+                            .markReviewedLocalSnapshot(current.values)
+                    isSameLibrary -> journal.prepareForSchedulerReset(
+                        current, base, context.deviceId, context.now(), isRemoteCurrent = kind != Approvals.Reset.REMOTE_DATA, discover,
+                    )
+                    else -> journal.prepareForAccountChange(current, base, context.deviceId, context.now(), discover)
                 }
             },
         )
