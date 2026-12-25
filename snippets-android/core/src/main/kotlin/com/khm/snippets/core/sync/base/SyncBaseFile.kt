@@ -92,6 +92,8 @@ class SyncBaseFile(
     constructor(storage: StorageLocations, provider: ProtocolLocations, io: DurableFileIo = DurableFileIo.Default) :
         this(provider.baseFile, storage.guard, storage.tmpFolder, io)
 
+    fun exists(): Boolean = io.exists(file)
+
     fun read(): FileRead = io.read(file)
 
     fun load(): SyncBaseLoad = decode(read())

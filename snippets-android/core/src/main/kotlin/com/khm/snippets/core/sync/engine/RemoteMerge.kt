@@ -1,0 +1,141 @@
+package com.khm.snippets.core.sync.engine
+
+import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.EnvelopeMerge
+import com.khm.snippets.core.merge.MergeFailure
+import com.khm.snippets.core.state.HaltReason
+import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.SyncJournal
+import com.khm.snippets.core.wire.SyncEnvelope
+import java.util.UUID
+
+/**
+ * The three-way merge of one fetched batch with the library (the middle of
+ * `SyncEngine.performRound`). Pure; it runs before the deletion guard, so the guard judges
+ * what would be applied and not what arrived.
+ */
+internal class RemoteMerge private constructor(
+    /** What the library has to take, sorted by id: every fetched record merged, and the conflict copies they made. */
+    val merged: List<SyncEnvelope>,
+    /** The edges to stage before any of this reaches the library. */
+    val stages: List<Stage>,
+    /** The ancestor each fetched record was merged against. */
+    val ancestors: Map<UUID, SyncEnvelope>,
+) {
+    /** A survivor and the copies of the losing bodies it replaced, or carries sealed. */
+    class Stage(val source: SyncEnvelope, val copies: List<SyncEnvelope>)
+
+    companion object {
+
+        /**
+         * @param incoming the last readable generation of each fetched record, in feed order.
+         * @param offeredThisRound what this round submitted, by id.
+         * @throws SafetyStop when conflict data is malformed, or something unrelated is on the
+         *   reserved id of a conflict copy. Nothing may be applied then.
+         */
+        fun of(
+            incoming: List<SyncEnvelope>,
+            library: Map<UUID, SyncEnvelope>,
+            journal: SyncJournal,
+            confirmed: SyncBase,
+            offeredThisRound: Map<UUID, SyncEnvelope>,
+            supportsSecureCopies: Boolean,
+        ): RemoteMerge {
+            val fetched = incoming.associateBy { it.id }
+            checkReservedIds(fetched, library, journal, confirmed)
+
+            // The library holds live records only. Deletions, and a clock that was raised
+            // above an older value, are in the journal.
+            val local = HashMap(library)
+            for (id in fetched.keys) journal.entry(id)?.let { local[id] = it.desired }
+
+            val merged = HashMap<UUID, SyncEnvelope>()
+            val ancestors = HashMap<UUID, SyncEnvelope>()
+            val pristineCopies = HashMap<UUID, SyncEnvelope>()
+            val stages = ArrayList<Stage>()
+            for (remote in sourcesFirst(incoming, fetched)) {
+                // A copy made just now is the ancestor of whatever this record has become
+                // elsewhere, not a rival of it.
+                val ancestor = journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id]) ?: pristineCopies[remote.id]
+                ancestor?.let { ancestors[remote.id] = it }
+                val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) { EnvelopeMerge.merge(ancestor, local[remote.id], remote) }
+                val survivor = outcome.survivor ?: continue
+                merged[survivor.id] = survivor
+                local[survivor.id] = survivor
+
+                val copies = ArrayList<SyncEnvelope>()
+                for (copy in outcome.conflictCopies) {
+                    val arrived = fetched[copy.id]
+                    // Merged on its own turn, which comes after its source's.
+                    if (arrived != null) pristineCopies[copy.id] = copy
+                    // The same losing version was filed before, and its copy has been deleted
+                    // since: here, or on another device. (Swift makes it again, or stops when
+                    // the deletion arrives with this batch.)
+                    if (arrived?.deleted == true) continue
+                    val isDeletedHere = (journal.entry(copy.id)?.desired ?: confirmed.envelope(copy.id))?.deleted == true
+                    if (arrived == null && isDeletedHere && copy.id !in library) continue
+
+                    copies.add(copy)
+                    val occupant = arrived ?: local[copy.id]?.takeUnless { it.deleted }
+                    if (occupant != null && !ConflictCopies.isMatchingPlainConflictCopy(occupant, copy)) {
+                        throw SafetyStop(HaltReason.LOCAL_LIBRARY_QUARANTINED, SyncHaltCode.CONFLICT_COPY_COLLISION)
+                    }
+                    when {
+                        arrived != null -> Unit
+                        // The user may have changed it already. That is not undone.
+                        occupant != null -> merged[copy.id] = occupant
+                        else -> {
+                            merged[copy.id] = copy
+                            local[copy.id] = copy
+                        }
+                    }
+                }
+                val carriesSealed = supportsSecureCopies &&
+                    graph(SyncHaltCode.CONFLICT_MALFORMED) { ConflictCopies.secureContentConflictVariants(survivor) }.isNotEmpty()
+                if (copies.isNotEmpty() || carriesSealed) stages.add(Stage(survivor, copies))
+            }
+            return RemoteMerge(merged.values.sortedWith(byId), stages, ancestors)
+        }
+
+        /**
+         * An id derived from a losing version belongs to its copy for good, also after the edge
+         * is gone. A live record there without the same provenance would otherwise inherit it in
+         * the merge.
+         */
+        private fun checkReservedIds(
+            fetched: Map<UUID, SyncEnvelope>,
+            library: Map<UUID, SyncEnvelope>,
+            journal: SyncJournal,
+            confirmed: SyncBase,
+        ) = graph(SyncHaltCode.CONFLICT_COPY_COLLISION) {
+            journal.validateDependencyOccupants(fetched)
+            for (remote in fetched.values) {
+                if (remote.deleted) continue
+                for (known in arrayOf(library[remote.id], journal.entry(remote.id)?.desired, confirmed.envelope(remote.id))) {
+                    if (known != null && ConflictCopies.hasValidConflictCopyIdentity(known) &&
+                        !ConflictCopies.isMatchingPlainConflictCopy(remote, known)
+                    ) {
+                        throw MergeFailure.MalformedContentConflict()
+                    }
+                }
+            }
+        }
+
+        /** [incoming] in its order, except that a conflict copy comes after the record it is a copy of. */
+        private fun sourcesFirst(incoming: List<SyncEnvelope>, fetched: Map<UUID, SyncEnvelope>): List<SyncEnvelope> {
+            val ordered = LinkedHashMap<UUID, SyncEnvelope>()
+            fun add(envelope: SyncEnvelope) {
+                if (envelope.id in ordered) return
+                // Ends: a copy's id is a hash of its source's, so no chain leads back to its start.
+                if (ConflictCopies.hasValidConflictCopyIdentity(envelope)) {
+                    ConflictCopies.conflictCopyProvenance(envelope)?.let { fetched[it.sourceId] }?.let(::add)
+                }
+                ordered[envelope.id] = envelope
+            }
+            incoming.forEach(::add)
+            return ordered.values.toList()
+        }
+
+        val byId: Comparator<SyncEnvelope> = Comparator { first, second -> ConflictCopies.idOrder.compare(first.id, second.id) }
+    }
+}

@@ -6,6 +6,7 @@ import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.vault.VaultDocument
 import com.khm.snippets.core.vault.VaultRecord
+import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
 /**
@@ -88,6 +89,9 @@ sealed class PrimaryState {
     ) : PrimaryState() {
         override fun toString(): String = "Duplicate($record)"
     }
+
+    /** A library that is nothing but envelopes has no other token (`SyncPrimaryState.projected`). The app's never uses it. */
+    data class Projected(val envelope: SyncEnvelope) : PrimaryState()
 }
 
 /**

@@ -1,0 +1,587 @@
+package com.khm.snippets.core.sync.engine
+
+import com.khm.snippets.core.canonical.CanonicalJson
+import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.DeletionGuard
+import com.khm.snippets.core.merge.DeletionSafety
+import com.khm.snippets.core.projection.PrimaryState
+import com.khm.snippets.core.state.HaltReason
+import com.khm.snippets.core.state.RecoveryContext
+import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.SyncJournal
+import com.khm.snippets.core.sync.transport.SyncCursor
+import com.khm.snippets.core.sync.transport.SyncCursorKind
+import com.khm.snippets.core.sync.transport.SyncRejection
+import com.khm.snippets.core.sync.transport.SyncSubmission
+import com.khm.snippets.core.sync.transport.SyncSubmitOutcome
+import com.khm.snippets.core.sync.transport.SyncTransportFailure
+import com.khm.snippets.core.wire.SyncEnvelope
+import com.khm.snippets.core.wire.WireCodec
+import com.khm.snippets.core.wire.WireRecord
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/** What one round did. */
+internal class RoundOutcome {
+    var uploaded = 0
+    var downloaded = 0
+    var merged = 0
+    var quarantined = 0
+    var fullResync = false
+
+    /** Records that wait for the vault or its key. */
+    val waiting = HashSet<UUID>()
+
+    /** The library changed under the merge: the same round once more, now. */
+    var retryNeeded = false
+
+    /**
+     * Offers this round settled: accepted, or disproved by a complete fetch. Only then can
+     * newer changes that waited behind them go out, so only then is another round worthwhile.
+     */
+    var settledOffers = 0
+
+    /** Records a busy backend did not take. It is not asked again at once. */
+    var retryableRejections = 0
+}
+
+/**
+ * One round (`SyncEngine.performRound`): push what this device has, fetch what the others
+ * have, merge and apply it.
+ *
+ * ## The order is the safety
+ *
+ * Every step may be the last one before the process dies, and the next round must be able to
+ * go on from what is on disk:
+ *
+ * 1. Changes are written to the journal **before** they are sent, and before anything
+ *    fetched can overwrite them in the library. Pushing first means that a crash costs a
+ *    repeated round and never an edit.
+ * 2. An offer is durable before the backend sees it. A lost reply is repeated byte for byte
+ *    with the generation it was made for, never with a newer one.
+ * 3. An acceptance reaches the base before the journal forgets the offer.
+ * 4. A merge that preserves a losing version stages the edge first, then freezes a sealed
+ *    copy, and only then changes the library.
+ * 5. What was fetched and applied reaches the base first, with the old cursor; then the
+ *    journal; then the cursor; then the transport may forget it. A record that could not be
+ *    applied, or not be read, is not recorded, and the cursor stays before it.
+ */
+internal class RoundRunner(
+    private val context: EngineContext,
+    private val scopes: ScopeReconciler,
+    private val owedCopies: OwedCopies,
+    private val deletionIntents: DeletionIntents,
+) {
+    private val store get() = context.store
+    private val library get() = context.library
+    private val approvals get() = context.approvals
+
+    suspend fun run(): RoundOutcome {
+        currentCoroutineContext().ensureActive()
+        val round = RoundOutcome()
+        val scope = scopes.establish()
+        if (!prepare(scope, round)) return round
+        val push = push(scope, round) ?: return round
+        fetchAndApply(scope, push, round)
+        return round
+    }
+
+    // Before the first change is read
+
+    /** Finishes what an earlier round or a recovery left undone. `false` when the round must wait for it. */
+    private suspend fun prepare(scope: RoundScope, round: RoundOutcome): Boolean {
+        if (context.base.requiresNonDestructiveLibraryMerge && !mergeRecoveredLibrary(scope, round)) return false
+        if (context.base.requiresTransportFullResync) {
+            // The transport key changed, or the vault was forgotten: the journal has everything
+            // already, and the versions in the base stay valid.
+            if (!round.accept(owedCopies.finishBeforeReset(inferAbsences = true))) return false
+            context.transport.resetForLocalFullResync(scope.account, scope.dataset)
+            store.persist(context.base.completingTransportFullResync())
+        }
+        store.establish()
+        round.waiting += owedCopies.seal()
+        return round.accept(owedCopies.install())
+    }
+
+    /** Counts [outcome], and says whether the round may go on. */
+    private fun RoundOutcome.accept(outcome: ApplyOutcome): Boolean {
+        if (outcome.incompatibleVaultIds.isNotEmpty()) {
+            throw SafetyStop(HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT_CONFLICT_COPY)
+        }
+        merged += outcome.changedIds.size
+        waiting += outcome.deferredIds
+        if (outcome.retryIds.isNotEmpty()) retryNeeded = true
+        return outcome.isComplete
+    }
+
+    /**
+     * The round after the user accepted a recovered library, or repaired a distrusted
+     * checkpoint (`resetForNonDestructiveLibraryMerge`). Turns what this device knows into
+     * intent and starts over with an empty base. Repeating it after a crash is the same again.
+     */
+    private suspend fun mergeRecoveredLibrary(scope: RoundScope, round: RoundOutcome): Boolean {
+        val reading = context.readLibrary()
+        if (context.base.nonDestructiveMergeMode == SyncBase.NonDestructiveMergeMode.REVIEWED_LOCAL_SNAPSHOT) {
+            // A deletion made since the review has to be on disk before anything below can
+            // bring an older live version back from the journal.
+            store.persist(
+                context.computeGraph {
+                    context.journal.reconcileAfterReviewedLocalSnapshot(reading.envelopes, context.base, context.deviceId, context.now())
+                },
+            )
+        }
+        // The journal may hold the only copy of an edit that was never sent.
+        val missing = context.journal.entries.values.map { it.desired }
+            .filter { !it.deleted && it.id !in reading.envelopes }
+            .sortedWith(RemoteMerge.byId)
+        if (missing.isNotEmpty()) {
+            val outcome = withContext(NonCancellable) {
+                val outcome = library.applyRemote(RemoteBatch(missing, missing.associate { it.id to PrimaryState.Absent }))
+                // Written down at once, also when others have to wait: from now on the absence
+                // of one of these is a deletion.
+                val notApplied = (outcome.deferredIds + outcome.incompatibleVaultIds + outcome.retryIds).toSet()
+                store.persist(context.journal.markReviewedLocalSnapshot(missing.filter { it.id !in notApplied }))
+                outcome
+            }
+            if (!round.accept(outcome)) return false
+        }
+        return round.accept(
+            scopes.replaceCheckpoint(scope) { context.transport.resetForLocalFullResync(scope.account, scope.dataset) },
+        )
+    }
+
+    // Push
+
+    /** What the submit left for the fetch to settle. */
+    private class Push {
+        /** What was sent, by id. */
+        var offered: Map<UUID, SyncEnvelope> = emptyMap()
+        val rejected = HashSet<UUID>()
+
+        /**
+         * What the backend holds instead of a refused offer. It goes before the feed: the
+         * cursor may already be past it.
+         */
+        val conflicts = ArrayList<WireRecord>()
+
+        /**
+         * Conflicts the backend did not explain. They prove that this attempt was refused and
+         * not which earlier one is there, so the offer stays until a fetch brings the record.
+         */
+        val unexplained = HashSet<UUID>()
+
+        /**
+         * Reported after the fetch: the fetch settles the offer, so that the repaired record
+         * can go out next time.
+         */
+        var refusal: BackendRefusal? = null
+    }
+
+    /** @return `null` when the round has to wait for something first. */
+    private suspend fun push(scope: RoundScope, round: RoundOutcome): Push? {
+        val current = reconcileWithIntents { it.rebaseIdenticalSourceOffers(base).recoverAcceptedPrerequisiteOffers(base) }
+        if (!retireCarriers(current, round)) return null
+
+        val push = Push()
+        val pending = context.compute { context.journal.pending(context.base) }
+        if (pending.isEmpty()) return push
+        if (!context.transport.supportsPush) throw SyncTransportFailure.PushUnsupported()
+
+        store.persist(context.compute { context.journal.markOffered(pending, context.base) })
+        push.offered = pending.associateBy { it.id }
+        val records = context.compute { pending.map(::sealed) }
+        currentCoroutineContext().ensureActive()
+        val submission = context.transport.submit(records, context.base.cursor)
+        // A cancelled round leaves the offer as it is. The next one sends it again.
+        currentCoroutineContext().ensureActive()
+        if (submission.accountIdentity != scope.account) {
+            throw SafetyStop(HaltReason.ACCOUNT_CHANGED, SyncHaltCode.ACCOUNT_CHANGED_DURING_ROUND)
+        }
+        if (submission.datasetIdentity != scope.dataset) {
+            throw SafetyStop(HaltReason.REMOTE_DATA_RESET, SyncHaltCode.REMOTE_LIBRARY_REPLACED_DURING_ROUND)
+        }
+        settle(submission, push, round)
+        return push
+    }
+
+    private fun sealed(envelope: SyncEnvelope): WireRecord {
+        // The generation belongs to the offered bytes. The base may already hold a newer one,
+        // and with that an old offer would overwrite what it has never seen.
+        val offer = context.journal.offeredSnapshot(envelope)
+            ?: throw SafetyStop(HaltReason.LOCAL_LIBRARY_QUARANTINED, SyncHaltCode.OFFER_LOST)
+        return WireCodec.seal(envelope, context.sealer).copy(recordVersion = offer.recordVersion)
+    }
+
+    /** Removes the losing versions whose copies the backend has from their records. `false` when the library cannot do it now. */
+    private suspend fun retireCarriers(current: Map<UUID, SyncEnvelope>, round: RoundOutcome): Boolean {
+        val resolutions = context.compute { context.journal.carrierResolutions(current) }
+        if (resolutions.isEmpty()) return true
+        // The journal first. The other way round, a crash would leave the journal the only one
+        // that still knows the member, and the projection would put it back.
+        store.persist(context.computeGraph { context.journal.beginCarrierResolutions(resolutions) })
+        val outcome = withContext(NonCancellable) { library.resolveConflictCarriers(resolutions) }
+        if (outcome.deferredIds.isNotEmpty() || outcome.incompatibleVaultIds.isNotEmpty()) {
+            round.waiting += outcome.deferredIds
+            return false
+        }
+        reconcileWithIntents { it }
+        return true
+    }
+
+    /** Folds the library into the journal, with the deletions the user has asked for. */
+    private suspend fun reconcileWithIntents(repair: EngineContext.(SyncJournal) -> SyncJournal): Map<UUID, SyncEnvelope> {
+        val knowledge = store.knowledge()
+        // Noted before the library is read. A deletion asked for later may not be in this
+        // reading, and must keep its mark for the round that sees it.
+        val intents = deletionIntents.noted
+        val current = library.snapshot(knowledge).envelopes
+        store.persist(
+            context.computeGraph { with(context) { repair(journal).reconciledWith(current, deletionIntents = intents) } },
+        )
+        deletionIntents.consume(intents, current, context.journal)
+        return current
+    }
+
+    private suspend fun settle(submission: SyncSubmission, push: Push, round: RoundOutcome) {
+        var signIn: SyncTransportFailure? = null
+        for (result in submission.results) {
+            // An answer about something that was not asked is not trusted.
+            if (result.id !in push.offered) continue
+            val rejection = (result.outcome as? SyncSubmitOutcome.Rejected)?.rejection ?: continue
+            push.rejected.add(result.id)
+            when (rejection) {
+                is SyncRejection.Conflict -> {
+                    val remote = rejection.remote
+                    if (remote != null && remote.id == result.id) push.conflicts.add(remote) else push.unexplained.add(result.id)
+                }
+                // Not proof that an earlier attempt, whose reply was lost, was refused as well.
+                is SyncRejection.RateLimited -> round.retryableRejections += 1
+                is SyncRejection.AuthenticationRequired -> signIn = signIn ?: SyncTransportFailure.Rejected(rejection)
+                is SyncRejection.Permanent -> push.refusal = push.refusal ?: BackendRefusal(rejection.detail)
+            }
+        }
+
+        val folded = context.compute { context.base.foldingAccepted(push.offered, submission.results) }
+        val accepted = folded.acceptedIds
+        if (accepted.isNotEmpty()) {
+            round.uploaded += accepted.size
+            round.settledOffers += accepted.size
+            withContext(NonCancellable) {
+                store.persist(folded.base)
+                store.persist(context.compute { context.journal.acknowledge(accepted, context.base) })
+                // The library again, as it is after the wait. An edge ends only if it still
+                // describes what is there; otherwise this acceptance was for an older one.
+                context.reconcileJournal(acceptedSources = accepted)
+            }
+        }
+        signIn?.let { throw it }
+        // The cursor of a submission is behind records nobody has fetched yet. It is not used.
+    }
+
+    // Fetch
+
+    private class Page(val record: WireRecord, val isConflict: Boolean)
+
+    private class Fetched(val records: List<Page>, val cursor: SyncCursor?, val cursorKind: SyncCursorKind?, val isFullResync: Boolean)
+
+    private suspend fun fetch(scope: RoundScope, conflicts: List<WireRecord>, round: RoundOutcome): Fetched {
+        val pages = ArrayList<Page>()
+        conflicts.mapTo(pages) { Page(it, isConflict = true) }
+        var cursor = context.base.cursor
+        var cursorKind = context.base.cursorKind
+        var mode: Boolean? = null
+        do {
+            currentCoroutineContext().ensureActive()
+            val page = context.transport.fetchChanges(cursor)
+            currentCoroutineContext().ensureActive()
+            if (page.accountIdentity != scope.account) {
+                throw SafetyStop(HaltReason.ACCOUNT_CHANGED, SyncHaltCode.ACCOUNT_CHANGED_DURING_ROUND)
+            }
+            if (page.datasetIdentity != scope.dataset) {
+                throw SafetyStop(HaltReason.REMOTE_DATA_RESET, SyncHaltCode.REMOTE_LIBRARY_REPLACED_DURING_ROUND)
+            }
+            if (page.replacesPriorPages) {
+                if (!page.isFullResync) {
+                    throw SafetyStop(HaltReason.CHECKPOINT_UNREADABLE, SyncHaltCode.FETCH_RESTARTED_WITHOUT_SNAPSHOT)
+                }
+                // The pages so far are of a feed that is gone. What a conflict disclosed still holds.
+                pages.removeAll { !it.isConflict }
+                mode = null
+            }
+            if (mode != null && mode != page.isFullResync) {
+                throw SafetyStop(HaltReason.CHECKPOINT_UNREADABLE, SyncHaltCode.FETCH_MODE_CHANGED)
+            }
+            mode = page.isFullResync
+            page.records.mapTo(pages) { Page(it, isConflict = false) }
+            cursor = page.cursor
+            cursorKind = page.cursorKind
+        } while (page.hasMore)
+        round.downloaded += pages.size
+        round.fullResync = mode == true
+        return Fetched(pages, cursor, cursorKind, isFullResync = mode == true)
+    }
+
+    /** The last generation of every fetched record: the readable ones in feed order, and the ids of the others. */
+    private class Opened(
+        val readable: List<SyncBase.Confirmation>,
+        val unreadable: Set<UUID>,
+        /** Read from the feed, and not only from a conflict. */
+        val fromFeed: Set<UUID>,
+        val quarantined: List<WireRecord>,
+    )
+
+    /**
+     * Opens what was fetched. The feed is a log: only the last generation of a record counts,
+     * and if that one cannot be read, no earlier one stands in for it.
+     */
+    private fun open(pages: List<Page>): Opened {
+        val latest = LinkedHashMap<UUID, SyncBase.Confirmation?>()
+        val fromFeed = HashSet<UUID>()
+        val quarantined = ArrayList<WireRecord>()
+        for (page in pages) {
+            val record = page.record
+            // Without its generation, the next edit would be sent as a new record.
+            val envelope = if (record.recordVersion == null) null else opened(record)
+            latest.remove(record.id)
+            latest[record.id] = envelope?.let { SyncBase.Confirmation(it, record.recordVersion) }
+            if (envelope == null) quarantined.add(record) else if (!page.isConflict) fromFeed.add(record.id)
+        }
+        return Opened(latest.values.filterNotNull(), latest.filterValues { it == null }.keys.toHashSet(), fromFeed, quarantined)
+    }
+
+    private fun opened(record: WireRecord): SyncEnvelope? = try {
+        WireCodec.open(record, context.sealer)
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (_: Exception) {
+        // A missing key or a damaged blob. The record waits, and the cursor with it.
+        null
+    }
+
+    // Apply
+
+    private suspend fun fetchAndApply(scope: RoundScope, push: Push, round: RoundOutcome) {
+        val fetched = fetch(scope, push.conflicts, round)
+        val opened = context.compute { open(fetched.records) }
+        for (record in opened.quarantined) store.quarantine(record)
+        round.quarantined += opened.quarantined.size
+        push.conflicts.mapNotNullTo(push.unexplained) { record -> record.id.takeIf { it in opened.unreadable } }
+
+        // What the user did while the backend was talking, above all a deletion, has to be on
+        // disk before anything fetched can take its place in the library.
+        val reading = context.reconcileJournal()
+
+        val otherVault: Set<UUID>
+        if (opened.readable.isEmpty()) {
+            otherVault = emptySet()
+            currentCoroutineContext().ensureActive()
+            if (!fetched.isFullResync) {
+                // A complete list of changes, and the record is not in it: the offer never arrived.
+                // In a snapshot, absence would prove nothing.
+                val disproved = push.rejected - opened.unreadable - push.unexplained
+                store.persist(context.compute { context.journal.reject(disproved) })
+                round.settledOffers += disproved.size
+            }
+            if (opened.unreadable.isEmpty() && push.unexplained.isEmpty()) {
+                adopt(fetched)
+                context.transport.acknowledgeFetched(fetched.cursor)
+            }
+        } else {
+            otherVault = apply(fetched, opened, reading, push, round)
+        }
+
+        push.refusal?.let { throw it }
+        if (push.unexplained.isNotEmpty()) throw SyncTransportFailure.Unreachable("a conflict without the record behind it")
+        if (otherVault.isNotEmpty()) {
+            throw SafetyStop(HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT.detail("records" to otherVault.size))
+        }
+    }
+
+    private suspend fun adopt(fetched: Fetched) {
+        // Nothing new: the file already says so.
+        if (fetched.cursor == context.base.cursor && fetched.cursorKind == context.base.cursorKind) return
+        store.persist(context.base.adoptingCursor(fetched.cursor, fetched.cursorKind))
+    }
+
+    /** @return the ids that belong to another vault. */
+    private suspend fun apply(
+        fetched: Fetched,
+        opened: Opened,
+        reading: SyncLibrarySnapshot,
+        push: Push,
+        round: RoundOutcome,
+    ): Set<UUID> {
+        val merge = context.compute {
+            RemoteMerge.of(
+                opened.readable.map { it.envelope }, reading.envelopes, context.journal, context.base, push.offered,
+                library.supportsSecureConflictMaterialization,
+            )
+        }
+        if (merge.stages.isNotEmpty()) {
+            store.persist(
+                context.computeGraph {
+                    merge.stages.fold(context.journal) { journal, stage -> journal.stageConflictDependency(stage.source, stage.copies) }
+                },
+            )
+        }
+
+        val classified = library.prepareRemote(merge.merged)
+        val applicable = classified.applicable
+        val allowed = guardDeletions(applicable, reading, merge)
+        val batch = batch(applicable, reading)
+        currentCoroutineContext().ensureActive()
+
+        // From here to the cursor nothing waits for the network. A round cancelled in the
+        // middle would only have to do it all again, with less to go by.
+        val otherVault = HashSet(classified.incompatibleVaultIds)
+        val isComplete = withContext(NonCancellable) {
+            val outcome = library.applyRemote(batch)
+            val waiting = classified.deferredIds + outcome.deferredIds
+            otherVault += outcome.incompatibleVaultIds
+            round.merged += outcome.changedIds.size
+            round.waiting += waiting
+            if (outcome.retryIds.isNotEmpty()) {
+                round.retryNeeded = true
+                // Nothing was deleted yet, so what the user allowed still stands for the replay.
+                approvals.deletion = allowed
+            }
+            val notApplied = HashSet(otherVault).apply {
+                addAll(waiting)
+                addAll(outcome.retryIds)
+            }
+            confirm(fetched, opened, applicable, notApplied, push, round)
+        }
+        if (isComplete) context.transport.acknowledgeFetched(fetched.cursor)
+        return otherVault
+    }
+
+    /** What the library has to take, with everything it must still hold when it does. */
+    private suspend fun batch(applicable: List<SyncEnvelope>, reading: SyncLibrarySnapshot): RemoteBatch {
+        val copiesBySource = context.computeGraph(SyncHaltCode.CONFLICT_MALFORMED) {
+            applicable.associate { envelope -> envelope.id to ConflictCopies.secureContentConflictVariants(envelope).map { it.copyId } }
+                .filterValues { it.isNotEmpty() }
+        }
+        val copyIds = copiesBySource.values.flatten()
+        val expected = HashMap<UUID, PrimaryState>()
+        for (envelope in applicable) expected[envelope.id] = reading.primaryState(envelope.id)
+        // A carrier makes its copy in the same transaction, so what is at that id counts too.
+        for (id in copyIds) expected[id] = reading.primaryState(id)
+
+        var evidence = library.prepareConflictCopyEvidence(applicable)
+        if (evidence.isNotEmpty()) {
+            val prepared = evidence
+            store.persist(
+                context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
+                    // A copy that was deleted everywhere before its carrier came by again stays
+                    // deleted: the first version is published once more, and the deletion after it.
+                    val deleted = copyIds.filter { it !in reading.envelopes && context.journal.entry(it) == null }
+                        .mapNotNull { context.base.envelope(it)?.takeIf { known -> known.deleted } }
+                    context.journal.recordConflictCopyEvidence(prepared)
+                        .holdPostPrerequisiteCopyIntents(reading.envelopes.values + deleted)
+                },
+            )
+            // The first seal of a copy counts, and its bytes may already be out.
+            evidence = context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
+                context.journal.frozenConflictCopyEvidence(prepared)
+            }
+        }
+        return RemoteBatch(applicable, expected, context.journal.heldConflictCopyIntents(copiesBySource.keys), evidence)
+    }
+
+    /**
+     * Writes down what was applied.
+     *
+     * @return whether nothing of the fetch is left over, so that the cursor moved.
+     */
+    private suspend fun confirm(
+        fetched: Fetched,
+        opened: Opened,
+        applicable: List<SyncEnvelope>,
+        notApplied: Set<UUID>,
+        push: Push,
+        round: RoundOutcome,
+    ): Boolean {
+        // An edge is about to publish the first version of a copy over a later one that came
+        // with this batch. Being confirmed in a moment must not make the later one forgotten.
+        store.persist(context.computeGraph { context.journal.holdPostPrerequisiteCopyIntents(applicable) })
+
+        // What the backend said, never what was merged: otherwise this device's half of the
+        // merge would look sent. Every record, also one that says nothing new: its generation
+        // is, and without it no later change of the record would ever be accepted.
+        val confirmed = opened.readable.filter { it.envelope.id !in notApplied }
+        val confirmedIds = confirmed.mapTo(HashSet()) { it.envelope.id }
+        store.persist(context.compute { context.base.recordingConfirmed(confirmed) })
+
+        // The record behind an unexplained conflict has arrived.
+        push.unexplained.removeAll { it in confirmedIds && it in opened.fromFeed }
+        val disproved = if (fetched.isFullResync) {
+            push.rejected.filterTo(HashSet()) { it in confirmedIds }
+        } else {
+            push.rejected - notApplied - opened.unreadable - push.unexplained
+        }
+        // The library again: it may hold a merge and not what was fetched, and that difference
+        // is the next change to send.
+        context.reconcileJournal(context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved) })
+        round.settledOffers += disproved.size
+
+        // Last, once no stale offer is left that could go out against a base it never knew.
+        val isComplete = notApplied.isEmpty() && opened.unreadable.isEmpty() && push.unexplained.isEmpty()
+        if (isComplete) adopt(fetched)
+        return isComplete
+    }
+
+    // The deletion guard
+
+    /**
+     * Stops before a backend that lost its data empties this library.
+     *
+     * Deletions a user made in the app carry the versions they deleted. Those of a version
+     * this device has are applied without counting, and leave the library that much smaller
+     * for the count of the others.
+     *
+     * While the user is reviewing deletions, any other batch than the reviewed one asks again,
+     * however small it is.
+     *
+     * @return the reviewed batch, when that is what may go ahead. It is used up.
+     */
+    private fun guardDeletions(
+        applicable: List<SyncEnvelope>,
+        reading: SyncLibrarySnapshot,
+        merge: RemoteMerge,
+    ): RecoveryContext.MassDeletion? {
+        val live = reading.envelopes.keys
+        val deletions = applicable.filter { it.deleted && it.id in live }
+        val explained = deletions.filterTo(HashSet()) { isExplained(it, reading.envelopes[it.id], merge.ancestors[it.id]) }
+        val unexplained = deletions.filterTo(HashSet()) { it !in explained }.mapTo(HashSet()) { it.id }
+        val remaining = live.size - explained.size
+
+        val reviewed = approvals.deletion
+        approvals.deletion = null
+        if (unexplained.isEmpty()) return null
+        val decision = DeletionGuard.evaluate(remaining, unexplained.size)
+        if (decision.isAllowed && approvals.deletionReview == null) return null
+        val facts = RecoveryContext.MassDeletion(remaining, unexplained.size, DeletionSafety.fingerprint(unexplained))
+        if (facts == reviewed) return facts
+        val code = if (decision.isAllowed) SyncHaltCode.MASS_DELETION_CHANGED else SyncHaltCode.MASS_DELETION
+        val detail = code.detail(
+            "live" to remaining, "deletions" to unexplained.size, "allowed" to DeletionGuard.allowedDeletions(remaining),
+        )
+        throw SafetyStop(HaltReason.MASS_DELETION, detail, facts)
+    }
+
+    /** Whether [deletion] names a version this device knows. A replayed old one does not cover a record made anew since. */
+    private fun isExplained(deletion: SyncEnvelope, vararg known: SyncEnvelope?): Boolean {
+        val named = deletion.userInitiatedDeletionAncestorHashes
+        return named.isNotEmpty() && known.any { it != null && !it.deleted && hashOrNull(it) in named }
+    }
+
+    private fun hashOrNull(envelope: SyncEnvelope): String? = try {
+        envelope.envelopeHash()
+    } catch (_: CanonicalJson.Failure) {
+        null
+    }
+}

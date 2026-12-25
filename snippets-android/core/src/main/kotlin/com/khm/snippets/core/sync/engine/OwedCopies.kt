@@ -1,0 +1,109 @@
+package com.khm.snippets.core.sync.engine
+
+import com.khm.snippets.core.projection.PrimaryState
+import com.khm.snippets.core.state.HaltReason
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * Finishes conflict copies a round left behind between two of its durable writes.
+ *
+ * A losing sealed version travels: carrier staged in the journal, copy sealed and frozen in
+ * the journal, copy installed in the library, copy accepted by the backend, carrier removed.
+ * The process can die, the vault can be locked or the library can change between any two of
+ * these. No later merge has to produce the same carrier again, so nothing else would pick it up.
+ */
+internal class OwedCopies(private val context: EngineContext) {
+
+    /**
+     * Seals every staged carrier that has no copy yet and freezes the copies in the journal.
+     * Swift does this only before a reset; an edge without a copy then holds its source back
+     * for good.
+     *
+     * @return the sources that still wait for the vault key.
+     */
+    suspend fun seal(): Set<UUID> {
+        if (!context.library.supportsSecureConflictMaterialization) return emptySet()
+        if (context.journal.carrierSourcesAwaitingMaterialization.isEmpty()) return emptySet()
+        // A copy that is already there (it arrived, or was made and demoted) needs no other.
+        context.reconcileJournal()
+        val sources = context.journal.carrierSourcesAwaitingMaterialization
+        if (sources.isEmpty()) return emptySet()
+        val evidence = context.library.prepareConflictCopyEvidence(sources)
+        if (evidence.isEmpty()) return sources.mapTo(HashSet()) { it.id }
+        context.store.persist(
+            context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) { context.journal.recordConflictCopyEvidence(evidence) },
+        )
+        return emptySet()
+    }
+
+    /**
+     * Installs frozen copies the library never received
+     * (`recoverFrozenConflictPrerequisitesInPrimary`), with whatever the user has done to them
+     * since in the same transaction. An installed copy that is gone was deleted by the user;
+     * that is written down first, so that it is not installed again.
+     */
+    suspend fun install(): ApplyOutcome {
+        if (!context.journal.hasFrozenConflictPrerequisitesAwaitingPrimaryCheck) return ApplyOutcome.NOTHING
+        val reading = context.readLibrary()
+        val receipts = reading.installedConflictPrerequisiteHashes
+        context.store.persist(
+            context.computeGraph {
+                context.journal.reconcileInstalledConflictPrerequisiteAbsence(
+                    reading.envelopes, receipts, context.base, context.deviceId, context.now(),
+                )
+            },
+        )
+        val recovery = context.compute {
+            context.journal.conflictPrerequisiteRecovery({ reading.primaryState(it) == PrimaryState.Absent }, receipts)
+        }
+        return if (recovery.isEmpty) ApplyOutcome.NOTHING else {
+            withContext(NonCancellable) { context.library.materializeConflictPrerequisites(recovery) }
+        }
+    }
+
+    /**
+     * Both of the above before the transport's private state is thrown away
+     * (`recoverConflictPrerequisitesBeforeSchedulerReset`): the old backend may be the only
+     * place that would send a carrier again.
+     *
+     * @param inferAbsences whether a record the library lacks was deleted. Not while an
+     *   incomplete library is being recovered.
+     * @return what is still owed; the reset must wait unless it is complete.
+     */
+    suspend fun finishBeforeReset(inferAbsences: Boolean): ApplyOutcome {
+        val discover = context.library.supportsSecureConflictMaterialization
+        suspend fun reconcile() {
+            val current = context.readLibrary().envelopes
+            context.store.persist(
+                context.computeGraph {
+                    val graph = context.journal.reconcileDependencies(current, context.base, emptySet(), discover)
+                    if (inferAbsences) graph.reconcile(current, context.base, context.deviceId, context.now()) else graph
+                },
+            )
+        }
+        // Copies that are there satisfy their edges first, and their later edits are kept.
+        reconcile()
+        val sources = context.journal.carrierSourcesAwaitingMaterialization
+        if (sources.isNotEmpty()) {
+            val evidence = context.library.prepareConflictCopyEvidence(sources)
+            if (evidence.isEmpty()) return ApplyOutcome(deferredIds = sources.map { it.id })
+            context.store.persist(
+                context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) { context.journal.recordConflictCopyEvidence(evidence) },
+            )
+        }
+        val outcome = install()
+        if (!outcome.isComplete) return outcome
+        reconcile()
+
+        val reading = context.readLibrary()
+        val rest = context.compute {
+            context.journal.conflictPrerequisiteRecovery(
+                { reading.primaryState(it) == PrimaryState.Absent }, reading.installedConflictPrerequisiteHashes,
+            )
+        }
+        if (!rest.isEmpty) throw SafetyStop(HaltReason.LOCAL_LIBRARY_QUARANTINED, SyncHaltCode.CONFLICT_GRAPH_CONTRADICTED)
+        return outcome
+    }
+}
