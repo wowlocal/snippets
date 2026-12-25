@@ -2188,6 +2188,260 @@ final class CloudKitSyncOrchestrationTests: XCTestCase {
             "B must replace exactly the server generation returned for A")
     }
 
+    /// The iPhone self-conflict: an upload was interrupted by backgrounding, its echo A
+    /// stayed in the durable inbox, and the next submit's CAS conflict returned the newer
+    /// server value B. Replaying A after B rewound the agreed base, so the following
+    /// keystroke C looked concurrent with this device's own B and minted a conflict copy.
+    func testInboxSealedBeforeAConflictingSubmitCannotRewindTheAgreedBase() async throws {
+        let paths = try makeEnginePaths("stale-inbox-conflict")
+        let library = AdapterLibrary()
+        let sealer = AdapterPassthroughSealer()
+        let id = "abcdabcd-0001-4001-8001-abcdabcdabcd"
+        let a = envelope(id: id, content: "A", milliseconds: 100)
+        let b = envelope(id: id, content: "B", milliseconds: 200)
+        let c = envelope(id: id, content: "C", milliseconds: 300)
+        let fixture = try makeAdapter()
+        let server = LockedBox<WireRecord?>(nil)
+        installServer(server, on: fixture)
+        let engine = makeEngine(
+            transport: fixture.adapter, library: library, sealer: sealer, paths: paths)
+
+        library.envelopes[a.id] = a
+        _ = await engine.sync()
+        let echoOfA = try XCTUnwrap(server.value)
+        try await sealInbox([echoOfA], on: fixture)
+
+        // The server already holds B from this device, but the acceptance was lost.
+        var acceptedB = try WireCodec.seal(b, using: sealer)
+        acceptedB.recordVersion = SyncRecordVersion(Data("server-\(acceptedB.rev)".utf8))
+        server.set(acceptedB)
+        library.envelopes[a.id] = b
+        _ = await engine.sync()
+
+        let base = try loadedBase(at: paths.baseURL)
+        XCTAssertEqual(base.envelope(a.id), b,
+                       "an inbox page older than the submit must not supersede its answer")
+        XCTAssertEqual(base.recordVersion(a.id), acceptedB.recordVersion)
+
+        library.envelopes[a.id] = c
+        _ = await engine.sync()
+
+        XCTAssertEqual(library.envelopes, [a.id: c],
+                       "one device typing alone must never create a conflict copy")
+        XCTAssertEqual(try WireCodec.open(XCTUnwrap(server.value), using: sealer), c)
+    }
+
+    /// The same stale page after an *accepted* submit is worse: local text equals the
+    /// base, so the old server value would look like a newer remote edit and replace it.
+    func testInboxSealedBeforeAnAcceptedSubmitCannotRevertTheLocalText() async throws {
+        let paths = try makeEnginePaths("stale-inbox-accepted")
+        let library = AdapterLibrary()
+        let sealer = AdapterPassthroughSealer()
+        let id = "abcdabcd-0002-4002-8002-abcdabcdabcd"
+        let a = envelope(id: id, content: "A", milliseconds: 100)
+        let b = envelope(id: id, content: "B", milliseconds: 200)
+        let other = envelope(
+            id: "abcdabcd-0003-4003-8003-abcdabcdabcd", content: "other", milliseconds: 150)
+        let fixture = try makeAdapter()
+        let server = LockedBox<WireRecord?>(nil)
+        installServer(server, on: fixture)
+        let engine = makeEngine(
+            transport: fixture.adapter, library: library, sealer: sealer, paths: paths)
+
+        library.envelopes[a.id] = a
+        _ = await engine.sync()
+        var unrelated = try WireCodec.seal(other, using: sealer)
+        unrelated.recordVersion = SyncRecordVersion(Data("server-other".utf8))
+        try await sealInbox([try XCTUnwrap(server.value), unrelated], on: fixture)
+
+        library.envelopes[a.id] = b
+        _ = await engine.sync()
+
+        XCTAssertEqual(library.envelopes, [a.id: b, other.id: other],
+                       "only the superseded record is dropped from the older page")
+        XCTAssertEqual(try loadedBase(at: paths.baseURL).envelope(a.id), b)
+        XCTAssertTrue(try loadedCheckpoint().generations.isEmpty,
+                      "the page is still acknowledged normally")
+    }
+
+    /// A page sealed while the submit runs is ambiguous: it is dropped only when it holds
+    /// the exact generation the accepted write replaced, never when it may be newer.
+    func testPageSealedDuringSubmitDropsOnlyTheReplacedGeneration() async throws {
+        let id = "abcdabcd-0008-4008-8008-abcdabcdabcd"
+        var offered = wire(id: id, rev: "new")
+        let replaced = wire(id: id, rev: "old")
+        let newer = wire(id: id, rev: "another-device")
+        offered.recordVersion = replaced.recordVersion
+        let fixture = try makeAdapter()
+        fixture.driver.onSend = { [adapter = fixture.adapter] in
+            try await adapter.handle(.willFetch)
+            for record in [replaced, newer] {
+                try await adapter.handle(.fetchedRecords([record], physicalDeletionCount: 0))
+                try await adapter.handle(.stateUpdate(Data("during-\(record.rev)".utf8)))
+            }
+            try await adapter.handle(.didFetch)
+            try await adapter.handle(.sentRecords([.accepted(
+                id: offered.id, rev: offered.rev,
+                recordVersion: SyncRecordVersion(Data("server-new".utf8)))]))
+            try await adapter.handle(.didSend)
+        }
+
+        _ = try await fixture.adapter.submit([offered], at: nil)
+
+        XCTAssertEqual(try loadedCheckpoint().generations.flatMap(\.records), [newer])
+    }
+
+    /// A conflict which carries no server value proves nothing newer, so the inbox page
+    /// may be the only authoritative answer and has to survive.
+    func testConflictWithoutAServerRecordKeepsTheEarlierInboxPage() async throws {
+        let fixture = try makeAdapter()
+        let offered = wire(id: "abcdabcd-0004-4004-8004-abcdabcdabcd", rev: "offer")
+        let stored = wire(id: "abcdabcd-0004-4004-8004-abcdabcdabcd", rev: "stored")
+        try await sealInbox([stored], on: fixture)
+        fixture.driver.onSend = { [adapter = fixture.adapter] in
+            try await adapter.handle(.sentRecords([
+                .rejected(id: offered.id, rejection: .conflict(remote: nil)),
+            ]))
+            try await adapter.handle(.didSend)
+        }
+
+        _ = try await fixture.adapter.submit([offered], at: nil)
+
+        XCTAssertEqual(try loadedCheckpoint().generations.flatMap(\.records), [stored])
+    }
+
+    /// CKSyncEngine's automatic send can overlap the manual one inside a single submit.
+    /// `willSendChanges` of the second send used to forget what the first had issued:
+    /// its acceptance was dropped and the same record was uploaded again, conflicting
+    /// with this device's own write.
+    func testOverlappingSendsIssueEachRecordOncePerSubmission() async throws {
+        let first = wire(id: "abcdabcd-0005-4005-8005-abcdabcdabcd", rev: "first")
+        let second = wire(id: "abcdabcd-0006-4006-8006-abcdabcdabcd", rev: "second")
+        var issued = CloudKitIssuedRecords()
+        let batch = CloudKitRecordZoneChangeBatch(
+            recordsToSave: [first, second], recordIDsToDelete: [], submissionID: 1)
+
+        XCTAssertEqual(issued.claim(from: batch) { [$0[0]] }, [first])
+        XCTAssertEqual(issued.claim(from: batch) { $0 }, [second],
+                       "a paged or overlapping send continues after what was issued")
+        XCTAssertEqual(issued.claim(from: batch) { $0 }, [])
+        XCTAssertEqual(issued.records, [first.id: first, second.id: second],
+                       "every result of this submission can still be matched")
+
+        var next = batch
+        next.submissionID = 2
+        XCTAssertEqual(issued.claim(from: next) { $0 }, [first, second],
+                       "the next submission may retry the same records")
+    }
+
+    /// A submission can close while an overlapping send still carries its record. The write
+    /// then commits unseen, and the next keystroke must not conflict with it.
+    func testUnansweredSendThatCommitsLaterDoesNotBecomeAConflictCopy() async throws {
+        let paths = try makeEnginePaths("unanswered-send")
+        let library = AdapterLibrary()
+        let sealer = AdapterPassthroughSealer()
+        let id = "abcdabcd-0009-4009-8009-abcdabcdabcd"
+        let a = envelope(id: id, content: "A", milliseconds: 100)
+        let b = envelope(id: id, content: "B", milliseconds: 200)
+        let c = envelope(id: id, content: "C", milliseconds: 300)
+        let fixture = try makeAdapter()
+        let server = LockedBox<WireRecord?>(nil)
+        installServer(server, on: fixture)
+        let engine = makeEngine(
+            transport: fixture.adapter, library: library, sealer: sealer, paths: paths)
+        library.envelopes[a.id] = a
+        _ = await engine.sync()
+
+        let inFlight = LockedBox<WireRecord?>(nil)
+        fixture.driver.onSend = { [adapter = fixture.adapter] in
+            let batch = adapter.nextRecordZoneChangeBatch(scope: .all, limit: 200)
+            inFlight.set(batch?.recordsToSave.first)
+        }
+        library.envelopes[a.id] = b
+        _ = await engine.sync(bypassingBackoff: true)
+        XCTAssertNotNil(try loadedJournal(at: paths.journalURL).entry(a.id)?.offered,
+                        "an unanswered write must stay frozen")
+
+        var committed = try XCTUnwrap(inFlight.value)
+        committed.recordVersion = SyncRecordVersion(Data("server-\(committed.rev)".utf8))
+        server.set(committed)
+        installServer(server, on: fixture)
+        library.envelopes[a.id] = c
+        for _ in 0..<3 { _ = await engine.sync(bypassingBackoff: true) }
+
+        XCTAssertEqual(library.envelopes, [a.id: c])
+        XCTAssertEqual(try WireCodec.open(XCTUnwrap(server.value), using: sealer), c)
+    }
+
+    func testPageSealedAfterSubmitCannotDeliverTheReplacedGeneration() async throws {
+        let id = "abcdabcd-000a-400a-800a-abcdabcdabcd"
+        var offered = wire(id: id, rev: "new")
+        let replaced = wire(id: id, rev: "old")
+        let newer = wire(id: id, rev: "another-device")
+        offered.recordVersion = replaced.recordVersion
+        let fixture = try makeAdapter()
+        fixture.driver.onSend = { [adapter = fixture.adapter] in
+            try await adapter.handle(.sentRecords([.accepted(
+                id: offered.id, rev: offered.rev,
+                recordVersion: SyncRecordVersion(Data("server-new".utf8)))]))
+        }
+        _ = try await fixture.adapter.submit([offered], at: nil)
+
+        try await sealInbox([replaced], on: fixture)
+        XCTAssertTrue(try loadedCheckpoint().generations.flatMap(\.records).isEmpty)
+        try await sealInbox([newer], on: fixture)
+        XCTAssertEqual(try loadedCheckpoint().generations.flatMap(\.records), [newer])
+    }
+
+    func testLateResultIsNotCreditedToTheNextSubmission() async throws {
+        let id = "abcdabcd-000b-400b-800b-abcdabcdabcd"
+        let offered = wire(id: id, rev: "offer")
+        let stale = wire(id: id, rev: "stale-answer")
+        let fixture = try makeAdapter()
+        fixture.driver.onSend = { [adapter = fixture.adapter, driver = fixture.driver] in
+            let batch = try XCTUnwrap(
+                adapter.nextRecordZoneChangeBatch(scope: .all, limit: 200))
+            driver.record(batch)
+            guard driver.observedBatches.count == 2 else { return }
+            try await adapter.handle(.sentRecords(
+                [.rejected(id: offered.id, rejection: .conflict(remote: stale))],
+                submissionID: driver.observedBatches[0].submissionID))
+            try await adapter.handle(.sentRecords(
+                [.accepted(
+                    id: offered.id, rev: offered.rev,
+                    recordVersion: SyncRecordVersion(Data("server-offer".utf8)))],
+                submissionID: batch.submissionID))
+            try await adapter.handle(.sentRecords(
+                [.rejected(id: offered.id, rejection: .conflict(remote: stale))],
+                submissionID: driver.observedBatches[0].submissionID))
+        }
+
+        let first = try await fixture.adapter.submit([offered], at: nil)
+        XCTAssertEqual(first.results.map(\.outcome), [.rejected(.conflict(remote: nil))])
+        let second = try await fixture.adapter.submit([offered], at: nil)
+        XCTAssertEqual(second.results.map(\.outcome), [.accepted(
+            rev: offered.rev, recordVersion: SyncRecordVersion(Data("server-offer".utf8)))])
+    }
+
+    func testEverySubmissionLeaseHasItsOwnIdentity() async throws {
+        let offered = wire(id: "abcdabcd-0007-4007-8007-abcdabcdabcd", rev: "offer")
+        let fixture = try makeAdapter()
+        fixture.driver.onSend = { [adapter = fixture.adapter, driver = fixture.driver] in
+            for _ in 0..<2 {
+                driver.record(try XCTUnwrap(
+                    adapter.nextRecordZoneChangeBatch(scope: .all, limit: 200)))
+            }
+        }
+        _ = try await fixture.adapter.submit([offered], at: nil)
+        _ = try await fixture.adapter.submit([offered], at: nil)
+
+        let ids = fixture.driver.observedBatches.map(\.submissionID)
+        XCTAssertEqual(ids.count, 4)
+        XCTAssertEqual(ids[0], ids[1])
+        XCTAssertEqual(ids[2], ids[3])
+        XCTAssertNotEqual(ids[0], ids[2])
+    }
+
     func testCrashRestartResubmitsFrozenAByteForByteEvenWhenLibraryNowContainsB() async throws {
         let paths = try makeEnginePaths("crash-restart")
         let library = AdapterLibrary()
@@ -2404,6 +2658,47 @@ final class CloudKitSyncOrchestrationTests: XCTestCase {
             driver: driver,
             retrySleeper: retrySleeper)
         return AdapterFixture(driver: driver, adapter: adapter)
+    }
+
+    /// A one-record CAS server: accepts a write only against the generation it holds and
+    /// answers anything else with its current value, like `.ifServerRecordUnchanged`.
+    private func installServer(
+        _ server: LockedBox<WireRecord?>,
+        on fixture: AdapterFixture
+    ) {
+        fixture.driver.onSend = { [adapter = fixture.adapter] in
+            guard let batch = adapter.nextRecordZoneChangeBatch(scope: .all, limit: 200)
+            else { return }
+            var results: [CloudKitSentResult] = []
+            for record in batch.recordsToSave {
+                if let current = server.value, current.recordVersion != record.recordVersion {
+                    results.append(.rejected(
+                        id: record.id, rejection: .conflict(remote: current)))
+                    continue
+                }
+                var saved = record
+                let version = SyncRecordVersion(Data("server-\(record.rev)".utf8))
+                saved.recordVersion = version
+                server.set(saved)
+                results.append(.accepted(
+                    id: record.id, rev: record.rev, recordVersion: version))
+            }
+            try await adapter.handle(.sentRecords(results))
+            try await adapter.handle(.didSend)
+        }
+        fixture.driver.onFetch = { [adapter = fixture.adapter] in
+            try await adapter.handle(.willFetch)
+            try await adapter.handle(.stateUpdate(Data("empty-fetch-state".utf8)))
+            try await adapter.handle(.didFetch)
+        }
+    }
+
+    /// An automatic fetch that completed and became durable between two rounds.
+    private func sealInbox(_ records: [WireRecord], on fixture: AdapterFixture) async throws {
+        try await fixture.adapter.handle(.willFetch)
+        try await fixture.adapter.handle(.fetchedRecords(records, physicalDeletionCount: 0))
+        try await fixture.adapter.handle(.stateUpdate(Data("automatic-fetch-state".utf8)))
+        try await fixture.adapter.handle(.didFetch)
     }
 
     private func store() -> CloudKitSyncCheckpointStore {
