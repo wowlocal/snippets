@@ -50,6 +50,7 @@ import com.khm.snippets.android.feature.shared.TransferRequests
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.feature.shared.errorDialog
 import com.khm.snippets.android.feature.shared.libraryErrorText
+import com.khm.snippets.android.feature.shared.saveProblemText
 import com.khm.snippets.android.feature.shared.toUuidOrNull
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
@@ -140,6 +141,11 @@ class LibraryViewModel(
                 .collect(::onListing)
         }
         viewModelScope.launch { sync.status.collect { publish() } }
+        viewModelScope.launch {
+            library.saveProblem.collect { problem ->
+                state.update { it.copy(saveError = problem?.let { uiText(R.string.editor_save_error, saveProblemText(problem)) }) }
+            }
+        }
         viewModelScope.launch { commands.collect(::onCommand) }
     }
 
@@ -468,13 +474,17 @@ class LibraryViewModel(
         viewModelScope.launch {
             state.update { it.copy(isSyncActionRunning = true) }
             try {
-                sync.performRecovery(action)
+                if (sync.performRecovery(action) is Outcome.Failure && action == SyncRecoveryAction.CheckAgain && isQuarantined()) {
+                    effectChannel.send(snackbar(uiText(R.string.snackbar_still_unreadable)))
+                }
             } finally {
                 state.update { it.copy(isSyncActionRunning = false) }
                 publish()
             }
         }
     }
+
+    private fun isQuarantined() = library.snapshot.value.availability == LibraryAvailability.Quarantined
 
     private fun optInVariant(status: SyncStatus): SyncOptIn = when (val provider = status.provider) {
         null -> SyncOptIn.NothingSetUp

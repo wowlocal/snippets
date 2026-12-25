@@ -16,6 +16,8 @@ data class HintSettings(val swipeTipShown: Boolean = false)
 
 /** Preferences that are not part of the library. Everything is observable and main-safe. */
 interface AppSettings {
+    /** False while the values below are still the defaults because the stored ones are being read. */
+    val isLoaded: StateFlow<Boolean>
     val appearance: StateFlow<AppearanceSettings>
     val hints: StateFlow<HintSettings>
 

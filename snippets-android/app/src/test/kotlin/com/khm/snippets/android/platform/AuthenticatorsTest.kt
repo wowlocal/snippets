@@ -68,9 +68,9 @@ class AuthenticatorsTest {
     @Test
     fun promptsAreRecordedByPurposeNeverByName() = runTest {
         val diagnostics = FakeDiagnosticsArchive()
-        val app = AppAuthenticator(FakeDeviceAuthenticator(AuthResult.NotApproved), FakeDeviceAuthenticator(), MonotonicClock { 5 }, diagnostics)
+        val app = AppAuthenticator(FakeDeviceAuthenticator(AuthResult.NotApproved), MonotonicClock { 5 }, diagnostics)
         assertEquals(AuthResult.NotApproved, app.authenticate(AuthReason.CopySnippet("Private name")))
-        app.usesScripted = true
+        app.scripted = FakeDeviceAuthenticator()
         assertEquals(AuthResult.Success, app.authenticate(AuthReason.MakeSecure))
         assertEquals(
             listOf<DiagnosticEvent>(

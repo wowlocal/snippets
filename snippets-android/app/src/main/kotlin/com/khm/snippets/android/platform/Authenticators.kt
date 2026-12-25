@@ -10,17 +10,17 @@ import com.khm.snippets.core.vault.VaultAuthenticationResult
 import com.khm.snippets.core.vault.VaultAuthenticator
 
 /**
- * The authenticator the app uses: [system], until a test launch selects [scripted]
- * (`ui-testing-auth`, debug builds only). Records how every prompt ended, never what it named.
+ * The authenticator the app uses: [system], unless a test puts a [scripted] one in its place
+ * (`ui-testing-auth`; only debug builds have one). Records how every prompt ended, never what it
+ * named.
  */
 class AppAuthenticator(
     private val system: DeviceAuthenticator,
-    private val scripted: DeviceAuthenticator,
     private val clock: MonotonicClock,
     private val diagnostics: Diagnostics,
-    @Volatile var usesScripted: Boolean = false,
+    @Volatile var scripted: DeviceAuthenticator? = null,
 ) : DeviceAuthenticator {
-    private val active: DeviceAuthenticator get() = if (usesScripted) scripted else system
+    private val active: DeviceAuthenticator get() = scripted ?: system
 
     override val isDeviceSecure: Boolean get() = active.isDeviceSecure
     override val isPromptAnActivity: Boolean get() = active.isPromptAnActivity

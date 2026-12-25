@@ -21,6 +21,7 @@ import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.rememberAppSnackbars
 import com.khm.snippets.android.feature.transfer.TransferHost
+import com.khm.snippets.android.feature.unsaved.UnsavedHost
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.LibraryRoute
 import com.khm.snippets.android.nav.LocalWindowLayout
@@ -57,6 +58,7 @@ fun SnippetsApp(container: AppContainer) {
                 SnippetsNavHost(container, backStack, navigator, layout)
                 // Flows that run on top of whatever screen is open.
                 TransferHost(container)
+                UnsavedHost(container)
                 IncomingHost(container, navigator)
                 RecoveryKeyHost(container.recoveryKeys, container.clipboard)
             }

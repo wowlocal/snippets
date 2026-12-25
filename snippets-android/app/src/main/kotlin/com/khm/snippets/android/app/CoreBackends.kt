@@ -1,0 +1,152 @@
+package com.khm.snippets.android.app
+
+import com.khm.snippets.android.data.AppSettings
+import com.khm.snippets.android.data.LibraryBackup
+import com.khm.snippets.android.data.LibraryRepository
+import com.khm.snippets.android.data.SecureVault
+import com.khm.snippets.android.data.SyncController
+import com.khm.snippets.android.data.core.CoreLibraryBackup
+import com.khm.snippets.android.data.core.CoreLibraryRepository
+import com.khm.snippets.android.data.core.CoreSecureVault
+import com.khm.snippets.android.platform.PreferencesAppSettings
+import com.khm.snippets.android.platform.security.diagnosticFailure
+import com.khm.snippets.core.backup.EncryptedBackupService
+import com.khm.snippets.core.crypto.PassphraseKdf
+import com.khm.snippets.core.diagnostics.DiagnosticEvent
+import com.khm.snippets.core.diagnostics.DiagnosticStorageArea
+import com.khm.snippets.core.diagnostics.DiagnosticStorageOperation
+import com.khm.snippets.core.io.StorageLocations
+import com.khm.snippets.core.state.DurableFileIo
+import com.khm.snippets.core.store.LibraryStore
+import com.khm.snippets.core.store.StoreTiming
+import com.khm.snippets.core.store.VaultRows
+import com.khm.snippets.core.vault.SecureSnippetStore
+import com.khm.snippets.core.vault.VaultKeyStore
+import com.khm.snippets.core.vault.VaultSession
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+
+/**
+ * The real library: `snippets.json` and `vault.json` under one storage root, the vault's key in
+ * the Android Keystore.
+ *
+ * [open] keeps the order `:core` asks for: the state file and its device id, the vault store, the
+ * move a crash interrupted, `snippets.json`. All of it runs off the main thread; until it is done
+ * the library is loading and refuses every change.
+ *
+ * One process, one instance per [root].
+ *
+ * @param root Tests give each case a folder of its own.
+ * @param io The disk of the ordinary library; a test makes it fail.
+ */
+class CoreBackends(
+    private val services: AppServices,
+    root: File = File(services.privateFolder, LIBRARY_FOLDER),
+    vaultKeys: VaultKeyStore? = null,
+    override val settings: AppSettings = PreferencesAppSettings(services.context, services.scope, services.dispatchers.io),
+    private val seams: SyncSeams = SyncSeams.None,
+    private val io: DurableFileIo = DurableFileIo.Default,
+    timing: StoreTiming = TIMING,
+    vaultIdleWindowMillis: Long = VaultSession.DEFAULT_IDLE_WINDOW_MILLIS,
+    backupIterations: Long = PassphraseKdf.ITERATIONS,
+) : AppBackends {
+    private val dispatchers = services.dispatchers
+    private val locations = StorageLocations(root)
+
+    // Touched first by `load`, off the main thread: the Keystore is slow to answer.
+    private val keys: VaultKeyStore by lazy { vaultKeys ?: services.vaultKeys }
+
+    internal val store = LibraryStore(locations, services.scope, dispatchers.io, io, timing, monotonicMillis = services.clock::nowMillis)
+    private val repository = CoreLibraryRepository(store, services.scope, services.diagnostics, dispatchers.default)
+    private val secureVault = CoreSecureVault(
+        store = store,
+        keyStore = LazyVaultKeyStore { keys },
+        prompt = services.vaultAuthenticator,
+        device = services.authenticator,
+        clock = services.clock,
+        scope = services.scope,
+        main = dispatchers.main,
+        io = dispatchers.io,
+        policy = seams.policy,
+        diagnostics = services.diagnostics,
+        idleWindowMillis = vaultIdleWindowMillis,
+        showLibrary = repository::show,
+    )
+    private val backups = CompletableDeferred<EncryptedBackupService>()
+    private val opening = Mutex()
+    private var secureStore: SecureSnippetStore? = null // under `opening`
+
+    override val library: LibraryRepository get() = repository
+    override val vault: SecureVault get() = secureVault
+    override val backup: LibraryBackup = CoreLibraryBackup(
+        store, secureVault, services.authenticator, dispatchers.io, repository::show, backupIterations, backups::await,
+    )
+    override val sync: SyncController = seams.controller(store, locations)
+
+    init {
+        store.syncDelegate = seams.delegate(store)
+    }
+
+    override fun open() {
+        services.scope.launch(dispatchers.io) { openOnce() }
+    }
+
+    private suspend fun openOnce() = opening.withLock {
+        if (backups.isCompleted) return@withLock
+        try {
+            store.load { deviceId ->
+                val secure = SecureSnippetStore(
+                    secureVault.session, keys, locations, deviceId,
+                    policy = seams.policy, sync = seams.bookkeeping(locations), libraryIo = io,
+                )
+                secureStore = secure
+                VaultRows(secure)
+            }
+            val secure = checkNotNull(secureStore)
+            seams.onOpened(store, secure)
+            secureVault.open(secure)
+            backups.complete(
+                EncryptedBackupService(secure, store, dispatchers.default, dispatchers.io, ownerCheck = services.vaultAuthenticator),
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Exception) {
+            // Still loading, and nothing was touched: asked again when the app comes back.
+            services.diagnostics.record(
+                DiagnosticEvent.StorageFailure(DiagnosticStorageArea.LIBRARY, DiagnosticStorageOperation.READ, diagnosticFailure(failure)),
+            )
+        }
+    }
+
+    override suspend fun onForegrounded() {
+        if (!backups.isCompleted) open()
+        secureVault.refresh()
+    }
+
+    override suspend fun onLibrarySaved() = seams.pushWaitingChange()
+
+    companion object {
+        /**
+         * The editor already waits for a pause in the typing, so the store does not wait again:
+         * an edit is on its way to the disk as soon as the editor hands it over.
+         */
+        val TIMING = StoreTiming(saveDelayMillis = 0)
+
+        /** Under [AppServices.privateFolder]. */
+        const val LIBRARY_FOLDER = "Library"
+    }
+}
+
+/** Reaches the key store only when it is asked something, which is never on the main thread. */
+private class LazyVaultKeyStore(private val keys: () -> VaultKeyStore) : VaultKeyStore {
+    override fun store(key: ByteArray, keyId: String) = keys().store(key, keyId)
+    override fun load(keyId: String) = keys().load(keyId)
+    override fun presence(keyId: String) = keys().presence(keyId)
+    override fun delete(keyId: String) = keys().delete(keyId)
+    override fun addIfAbsent(key: ByteArray, keyId: String) = keys().addIfAbsent(key, keyId)
+    override fun availability() = keys().availability()
+}

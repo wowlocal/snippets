@@ -10,11 +10,19 @@ import java.util.UUID
  * expected failure.
  *
  * Changes are visible in [snapshot] before the function returns. Writing to disk may lag behind
- * (autosave): [flush] waits for it.
+ * (autosave): [flush] waits for it, and [saveProblem] says while it does not work. A change of a
+ * secure entry is the exception: it is on disk when the function returns, or it did not happen
+ * ([LibraryError.VaultRefused]).
  */
 interface LibraryRepository {
     /** The current library. Starts as [LibrarySnapshot.Loading]. */
     val snapshot: StateFlow<LibrarySnapshot>
+
+    /**
+     * Set while accepted changes cannot be written. They are in memory, the store keeps trying,
+     * and it is null again once everything is on disk.
+     */
+    val saveProblem: StateFlow<SaveProblem?>
 
     /**
      * Creates an ordinary, enabled entry without a keyword and returns its id. A blank [draft]
@@ -32,8 +40,9 @@ interface LibraryRepository {
     suspend fun flush(): Outcome<Unit, LibraryError>
 
     /**
-     * Removes the entry [id] if it is the remembered blank draft and is still blank (name,
-     * keyword, content and tags). Returns true when it was removed.
+     * Removes the entry [id] if it is the remembered blank draft and still has nothing in its
+     * name, keyword, content and tags. A single space is somebody's text. Returns true when it
+     * was removed.
      */
     suspend fun discardBlankDraft(id: UUID): Boolean
 
@@ -92,9 +101,25 @@ interface LibraryRepository {
 
     /**
      * The explicit recovery of a quarantined library: [snippets] replace it completely, the
-     * unreadable file stays preserved, secure entries are untouched. Returns their number.
+     * unreadable file stays preserved, secure entries are untouched. Returns their number. The
+     * library stays quarantined until [SyncRecoveryAction.CheckAgain] was performed.
      */
     suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError>
+
+    /**
+     * What an earlier run of the app could not save before it ended, oldest first. Only copies
+     * that hold something this library does not. Ask once the library is loaded.
+     */
+    suspend fun unsavedLibraries(): List<UnsavedLibrary>
+
+    /**
+     * Brings [copy] back. Into the library it was made from it goes as the newer version, into one
+     * that has changed since it is merged and nothing is deleted. Replaces a quarantined library
+     * as [recoverWith] does. The copy is gone once the result is saved.
+     */
+    suspend fun restoreUnsaved(copy: UnsavedLibrary): Outcome<Unit, LibraryError>
+
+    suspend fun discardUnsaved(copy: UnsavedLibrary)
 
     /** Export hook: the ordinary snippets, in storage order. Secure entries are never included. */
     suspend fun exportableSnippets(): Outcome<List<Snippet>, LibraryError>

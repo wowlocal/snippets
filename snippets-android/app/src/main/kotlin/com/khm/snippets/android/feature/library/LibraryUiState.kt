@@ -89,6 +89,7 @@ data class SyncSheetUi(
  * @param pinned Pinned matches, in display order; [others] the rest.
  * @param filterChips The chip row: selected chips first in selection order, then alphabetical.
  * @param sheetTags The filter sheet's rows: every tag, alphabetical.
+ * @param saveError Changes that are not on disk yet, and why. Stays until they are.
  * @param copiedId The row that shows `Copied`, for 1500 ms.
  */
 @Immutable
@@ -106,6 +107,7 @@ data class LibraryUiState(
     val syncSheet: SyncSheetUi? = null,
     val isSyncActionRunning: Boolean = false,
     val isRefreshing: Boolean = false,
+    val saveError: UiText? = null,
     val copiedId: String? = null,
     val sheet: LibrarySheet? = null,
     val dialog: AppDialog? = null,
