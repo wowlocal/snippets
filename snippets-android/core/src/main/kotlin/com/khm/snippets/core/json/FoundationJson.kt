@@ -92,6 +92,14 @@ sealed class FoundationJsonNode {
             }
             return Members(byKey)
         }
+
+        /**
+         * Every member in file order with its key as it is spelled, repeated keys included.
+         * For readers that also look at an object the way `JSONSerialization` does.
+         */
+        @Throws(FoundationJsonException::class)
+        internal fun entries(): List<Pair<String, FoundationJsonNode>> =
+            keys.indices.map { keys[it].value() to values[it] }
     }
 
     /** One member of an object: its key as spelled in the file, and its value. */
