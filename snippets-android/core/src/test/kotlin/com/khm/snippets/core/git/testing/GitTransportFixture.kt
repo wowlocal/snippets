@@ -1,5 +1,6 @@
 package com.khm.snippets.core.git.testing
 
+import com.khm.snippets.core.git.GitHttpEngine
 import com.khm.snippets.core.git.GitLibraryMode
 import com.khm.snippets.core.git.GitPlainCodec
 import com.khm.snippets.core.git.GitRemote
@@ -36,11 +37,12 @@ fun GitFixture.transport(
     remote: GitRemote = remote(branch, password),
     now: () -> Instant = Instant::now,
     timeSource: TimeSource = TimeSource.Monotonic,
+    httpEngine: GitHttpEngine? = engine(),
 ): GitSyncTransport = GitSyncTransport(
     GitSyncTransport.Configuration(
         remote, cacheDirectory(name), expectedDatasetId, plainText = plainText, expectedMode = expectedMode,
     ),
-    httpEngine = engine(), now = now, timeSource = timeSource,
+    httpEngine = httpEngine, now = now, timeSource = timeSource,
 )
 
 /** One device that reaches the same repository over SSH. */

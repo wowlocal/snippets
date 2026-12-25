@@ -62,6 +62,7 @@ class MainThreadWatch : Closeable {
             "java.net.", "sun.nio.", "sun.security.ssl.", "java.util.zip.",
             "java.io.FileInputStream", "java.io.FileOutputStream", "java.io.RandomAccessFile", "java.lang.Process",
             "com.khm.snippets.core.git.GitWire", "com.khm.snippets.core.git.GitPktLine", "com.khm.snippets.core.git.GitPack",
+            "com.khm.snippets.core.git.GitObjectCache", "com.khm.snippets.core.git.GitPlainSnippetFile", "com.khm.snippets.core.git.GitCommitPlanner",
             "com.khm.snippets.core.git.GitZlib", "com.khm.snippets.core.git.GitDelta",
             "com.khm.snippets.core.git.testing.BlockingPipe",
         )

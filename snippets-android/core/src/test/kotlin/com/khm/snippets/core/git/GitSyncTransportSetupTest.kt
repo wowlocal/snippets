@@ -2,6 +2,7 @@ package com.khm.snippets.core.git
 
 import com.khm.snippets.core.git.testing.GitFixture
 import com.khm.snippets.core.git.testing.GitTestServer
+import com.khm.snippets.core.git.testing.MainThreadWatch
 import com.khm.snippets.core.git.testing.assertStrictlyValid
 import com.khm.snippets.core.git.testing.assertTransportFailure
 import com.khm.snippets.core.git.testing.authenticationRequired
@@ -9,16 +10,20 @@ import com.khm.snippets.core.git.testing.commitCount
 import com.khm.snippets.core.git.testing.files
 import com.khm.snippets.core.git.testing.lastMessage
 import com.khm.snippets.core.git.testing.permanent
+import com.khm.snippets.core.git.testing.plainEnvelope
 import com.khm.snippets.core.git.testing.recordFile
 import com.khm.snippets.core.git.testing.transport
 import com.khm.snippets.core.git.testing.wireRecord
 import com.khm.snippets.core.git.testing.withGitFixture
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
+import com.khm.snippets.core.wire.SyncKeyMaterial
+import com.khm.snippets.core.wire.WireCodec
 import java.io.File
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -334,6 +339,38 @@ class GitSyncTransportSetupTest {
         val future = text.replace("\"schemaVersion\" : 2", "\"schemaVersion\" : 3")
         val failure = runCatching { GitSyncManifest.decode(future.toByteArray()) }.exceptionOrNull()
         assertEquals<Throwable?>(GitSyncLayoutException(GitSyncLayoutException.Kind.INCOMPATIBLE_SCHEMA), failure)
+    }
+
+    /** The whole life of a transport as the UI would drive it, from its one thread. */
+    @Test fun everyOperationIsMainSafe() = GitFixture().use { fixture ->
+        val codec = GitPlainCodec(SyncKeyMaterial.sealer(material))
+        val engine = fixture.engine()
+        // The default id would be drawn from `/dev/urandom` where the call is made.
+        val dataset = UUID.randomUUID()
+        // Sealing is this test's work, not the transport's.
+        val (records, more) = listOf("body ".repeat(500), "more").map { text ->
+            List(40) { WireCodec.seal(plainEnvelope(content = "$text$it"), codec.sealer) }
+        }
+        MainThreadWatch().use { main ->
+            main.onMain {
+                val device = fixture.transport("main", plainText = codec, httpEngine = engine)
+                device.initializeRepository(dataset, mapOf("keys/x.json" to ByteArray(10)), mode = GitLibraryMode.PLAIN_TEXT)
+                val first = device.submit(records, at = null)
+                device.preflightScope()
+                device.fetchChanges(null)
+                device.writeFiles(mapOf("keys/x.json" to ByteArray(20)), "x")
+                device.readFile("keys/x.json")
+                fixture.transport("other", plainText = codec, httpEngine = engine).submit(more, at = null)
+                device.fetchChanges(first.cursor)
+                device.shutdown()
+
+                // The engine a transport makes for itself, which refuses the plain-http fixture.
+                val own = fixture.transport("own", httpEngine = null)
+                assertFailsWith<SyncTransportFailure.Unreachable> { own.preflightScope() }
+                own.shutdown()
+            }
+            assertEquals(emptySet(), main.heavyWork)
+        }
     }
 
     /** Creating a transport touches neither the disk nor the network. */

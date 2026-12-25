@@ -4,6 +4,7 @@ import com.khm.snippets.core.canonical.CanonicalJson
 import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.clock.Hlc
 import com.khm.snippets.core.crypto.Base64Url
+import com.khm.snippets.core.crypto.Bytes
 import com.khm.snippets.core.git.testing.plainEnvelope
 import com.khm.snippets.core.git.testing.secureEnvelope
 import com.khm.snippets.core.model.SnippetTagging
@@ -155,6 +156,22 @@ class GitPlainSnippetFileTest {
         // The first valid id wins; a later invalid or second id never replaces it.
         val twice = "---\nid: $snippetId\nid: nope\nid: 617a0003-0000-4000-8000-000000000003\n---\nx\n"
         assertEquals(snippetId, GitPlainSnippetFile.parse(twice.toByteArray()).id)
+        for (closing in listOf("---\n", "")) {
+            val nul = "---\nid: $snippetId\u0000x\n${closing}x\n".toByteArray()
+            assertEquals(snippetId, GitPlainSnippetFile.declaredId(nul, "snippets/sig.md"), "Foundation stops reading at a NUL")
+        }
+    }
+
+    /** Ill-formed UTF-8 is replaced piece by piece as Swift does it (measured with Swift 6.4): the result is hashed. */
+    @Test fun illFormedTextIsReplacedAsSwiftReplacesIt() {
+        for ((hex, scalars) in listOf(
+            "eda080" to "fffd fffd fffd", "f0808041" to "fffd fffd fffd 41", "e28241" to "fffd 41", "f4908080" to "fffd fffd fffd fffd",
+            "c080" to "fffd fffd", "f09f98" to "fffd", "e08080" to "fffd fffd fffd", "f888808080" to "fffd fffd fffd fffd fffd",
+            "c3a9e282acf09f9982" to "e9 20ac 1f642", "ff41c3" to "fffd 41 fffd", "f48fbfbfed9fbfee8080" to "10ffff d7ff e000",
+        )) {
+            val text = assertNotNull(Bytes.fromHex(hex)).decodeUtf8Lossy()
+            assertEquals(scalars, text.codePoints().toArray().joinToString(" ") { Integer.toHexString(it) }, hex)
+        }
     }
 
     @Test fun fileNamesAreReadableAndStable() {

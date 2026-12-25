@@ -89,7 +89,7 @@ import kotlinx.coroutines.withContext
 class GitSyncTransport(
     private val configuration: Configuration,
     /** Carries HTTPS remotes. Null makes one that [shutdown] closes; a given one stays the caller's. */
-    httpEngine: GitHttpEngine? = null,
+    private val httpEngine: GitHttpEngine? = null,
     private val now: () -> Instant = Instant::now,
     /**
      * Measures how long ago a preflight was. Should keep counting while the device sleeps
@@ -166,25 +166,21 @@ class GitSyncTransport(
     private val accountIdentity: SyncAccountIdentity =
         GitSyncIdentities.account(remote.canonicalLocation, remote.refName)
 
-    /** Set when this transport made its engine and must close it on shutdown. */
-    private val ownedEngine: OkHttpGitHttpEngine?
-    private val client: GitWireClient
-
-    init {
-        when (val location = remote.location) {
-            is GitRepositoryLocation.Https -> {
-                ownedEngine = if (httpEngine == null) OkHttpGitHttpEngine() else null
-                client = GitSmartHttpClient(remote, httpEngine ?: ownedEngine!!)
-            }
-            is GitRepositoryLocation.Ssh -> {
-                ownedEngine = null
-                client = GitSshClient(remote, location.location, configuration.sshConnector ?: GitUnavailableSshConnector())
-            }
-        }
-    }
-
     // Everything below is touched only by the operation that holds `gate`.
     private val gate = Mutex()
+
+    /**
+     * The engine this transport makes when it is given none, and closes on shutdown. Made by
+     * the first operation, not the constructor: OkHttp reads the system's trust store.
+     */
+    private val ownedEngine = lazy(LazyThreadSafetyMode.NONE) { OkHttpGitHttpEngine() }
+    private val client: GitWireClient by lazy(LazyThreadSafetyMode.NONE) {
+        when (val location = remote.location) {
+            is GitRepositoryLocation.Https -> GitSmartHttpClient(remote, httpEngine ?: ownedEngine.value)
+            is GitRepositoryLocation.Ssh ->
+                GitSshClient(remote, location.location, configuration.sshConnector ?: GitUnavailableSshConnector())
+        }
+    }
     private val store = GitSnapshotStore(
         configuration.cacheDirectory, GitSyncIdentities.cacheScope(remote.canonicalLocation, remote.refName),
     )
@@ -419,8 +415,7 @@ class GitSyncTransport(
      */
     override suspend fun shutdown() {
         isShutDown = true
-        gate.withLock {}
-        ownedEngine?.close()
+        gate.withLock { if (ownedEngine.isInitialized()) ownedEngine.value.close() }
     }
 
     // MARK: SyncTransport: data plane

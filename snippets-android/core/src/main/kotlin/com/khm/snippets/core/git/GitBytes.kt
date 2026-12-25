@@ -50,9 +50,49 @@ internal fun compareUnsigned(left: ByteArray, right: ByteArray): Int {
 
 internal fun sha1(): MessageDigest = MessageDigest.getInstance("SHA-1")
 
-/** Decodes like Swift's `String(decoding:as: UTF8.self)`: invalid bytes become U+FFFD. */
-internal fun ByteArray.decodeUtf8Lossy(from: Int = 0, until: Int = size): String =
-    String(this, from, until - from, Charsets.UTF_8)
+/**
+ * Decodes like Swift's `String(decoding:as: UTF8.self)`: each maximal ill-formed piece
+ * becomes one U+FFFD. Written out because the JVM's decoder reports an encoded surrogate
+ * (`ED A0 80`) as one piece where Swift, like Unicode's recommendation, reports three, and
+ * the text of a hand-edited Markdown file is hashed.
+ */
+internal fun ByteArray.decodeUtf8Lossy(from: Int = 0, until: Int = size): String {
+    val out = StringBuilder(until - from)
+    var index = from
+    while (index < until) {
+        val lead = this[index].toInt() and 0xff
+        index += 1
+        if (lead < 0x80) {
+            out.append(lead.toChar())
+            continue
+        }
+        // How many bytes follow, and what the first of them may be: this is what rules out
+        // over-long forms, surrogates and values above U+10FFFF.
+        var remaining = when (lead) {
+            in 0xc2..0xdf -> 1
+            in 0xe0..0xef -> 2
+            in 0xf0..0xf4 -> 3
+            else -> 0
+        }
+        var low = if (lead == 0xe0) 0xa0 else if (lead == 0xf0) 0x90 else 0x80
+        var high = if (lead == 0xed) 0x9f else if (lead == 0xf4) 0x8f else 0xbf
+        var scalar = if (remaining == 0) -1 else lead and (0x3f shr remaining)
+        while (remaining > 0) {
+            val next = if (index < until) this[index].toInt() and 0xff else -1
+            if (next < low || next > high) {
+                scalar = -1
+                break
+            }
+            scalar = (scalar shl 6) or (next and 0x3f)
+            index += 1
+            remaining -= 1
+            low = 0x80
+            high = 0xbf
+        }
+        if (scalar < 0) out.append('\uFFFD') else out.appendCodePoint(scalar)
+    }
+    return out.toString()
+}
 
 /** The text, or null when the bytes are not valid UTF-8. */
 internal fun ByteArray.decodeUtf8Strict(): String? = try {

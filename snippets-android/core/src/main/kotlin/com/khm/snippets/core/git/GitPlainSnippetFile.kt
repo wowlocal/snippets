@@ -244,7 +244,7 @@ object GitPlainSnippetFile {
             val lowered = FoundationText.swiftLowercased(text)
             if (hasPrefix(lowered, "sync:")) meta(FoundationText.trimWhitespace(text.substring(5)))?.let { return it.id }
             if (lineId == null && hasPrefix(lowered, "id:")) {
-                lineId = Uuids.parse(string(FoundationText.trimWhitespace(text.substring(3))))
+                lineId = idOnLine(FoundationText.trimWhitespace(text.substring(3)))
             }
         }
         return lineId
@@ -443,7 +443,7 @@ object GitPlainSnippetFile {
                 "pinned" -> pinned = boolean(value)
                 // A mangled id is ignored (the file keeps the snippet it was at this path),
                 // and the first valid `id` line wins over any later one.
-                "id" -> if (id == null) id = Uuids.parse(string(value))
+                "id" -> if (id == null) id = idOnLine(value)
                 "sync" -> {
                     meta = meta(value)
                     newerSync = isNewerSync(value)
@@ -483,6 +483,12 @@ object GitPlainSnippetFile {
         }
         return out.toString()
     }
+
+    /**
+     * The id on an `id` line. `UUID(uuidString:)` reads a C string, so what follows a NUL
+     * does not count; every device must see the same id, so it does not here either.
+     */
+    private fun idOnLine(value: String): UUID? = Uuids.parse(string(value).substringBefore('\u0000'))
 
     private fun tags(value: String): List<String> {
         if (hasPrefix(value, "[")) {
