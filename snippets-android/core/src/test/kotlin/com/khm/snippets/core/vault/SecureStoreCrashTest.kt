@@ -364,6 +364,52 @@ class SecureStoreCrashTest {
         }
     }
 
+    // Linking to an iCloud library: every interruption ends with linking again, with a new code.
+
+    private val macVault = RealVault("k-from-the-mac")
+    private fun linked() = LinkedVault(
+        VaultScope(macVault.document.kid, macVault.document.vaultSalt, macVault.document.kdf, wrapRecovery = null), macVault.key,
+    )
+
+    @Test fun linkingAPhoneThatHasNoVault() = crashEverywhere(
+        "link", listOf("key:store", "write:vault.json"), { it.device.writeLibrary(ordinary(other, 1), ordinary(moving, 2)) },
+        { it.store.adoptLinkedVault(linked()) },
+    ) { next, completed, point ->
+        assertEquals(completed == 2, next.store.hasVault, point)
+        assertHolds(next, mapOf(other, moving), emptyMap(), point)
+        next.store.adoptLinkedVault(linked())
+        next.unlock()
+        next.store.promote(moving.first)
+        assertEquals(macVault.document.kid, next.device.vault()!!.kid, point)
+        assertHolds(next.device.launch(), mapOf(other), mapOf(moving), "$point, then linked again")
+    }
+
+    @Test fun linkingAPhoneWhoseSecureSnippetsMoveUnderTheLibrarysKey() = crashEverywhere(
+        "link-move", listOf("key:store", "write:vault.json", "key:delete"), ::movedIntoVault,
+        { it.store.moveIntoLinkedVault(linked(), follow) },
+    ) { next, completed, point ->
+        // Every body is readable at every point, under one vault or the other.
+        assertHolds(next, mapOf(other), mapOf(resident, moving), point)
+        assertEquals(completed >= 2, next.device.vault()!!.kid == macVault.document.kid, point)
+        next.store.moveIntoLinkedVault(linked(), follow)
+        assertEquals(macVault.document.kid, next.device.vault()!!.kid, point)
+        assertHolds(next.device.launch(), mapOf(other), mapOf(resident, moving), "$point, then linked again")
+    }
+
+    @Test fun linkingToALibraryWithoutAVault() = crashEverywhere(
+        "link-without", listOf("remove:vault.json"),
+        { launch ->
+            launch.store.createVaultIfNeeded { true }
+            launch.device.writeLibrary(ordinary(other, 1))
+        },
+        { it.store.adoptLinkedVault(null) },
+    ) { next, completed, point ->
+        assertEquals(completed == 0, next.store.hasVault, point)
+        next.store.adoptLinkedVault(null)
+        assertNull(next.device.vault(), point)
+        assertHolds(next, mapOf(other), emptyMap(), point)
+    }
+
     @Test fun replacingTheLibrarysKeys() {
         var published: LibraryVaultIdentity? = null
         crashEverywhere(

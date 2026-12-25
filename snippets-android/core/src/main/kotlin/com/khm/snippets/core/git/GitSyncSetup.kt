@@ -1037,6 +1037,8 @@ class GitSyncSetup(
             is LibraryVaultFailure.Unreadable -> GitSetupFailure.LocalVaultUnreadable()
             is LibraryVaultFailure.RecoveryCodeRequired -> GitSetupFailure.RecoveryCodeRequired()
             is LibraryVaultFailure.PendingConflicts -> GitSetupFailure.PendingSecureConflicts()
+            // Only linking to an iCloud library reports this one.
+            is LibraryVaultFailure.LibraryHasNoVault -> GitSetupFailure.DifferentVault(failure.secureCount)
         }
     } catch (_: VaultKeyStoreException) {
         throw GitSetupFailure.KeyUnavailable()

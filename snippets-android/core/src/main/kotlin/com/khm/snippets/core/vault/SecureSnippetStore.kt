@@ -140,6 +140,21 @@ class SecureSnippetStore(
 
         /** A losing side of a secure sync conflict is still ciphertext under the current key. */
         class PendingConflicts : LibraryVaultFailure("a secure sync conflict is still pending")
+
+        /** The library has no vault yet and this device has one in use, which the other devices would not know. */
+        class LibraryHasNoVault(val secureCount: Int) : LibraryVaultFailure("the library has no secure-snippet vault")
+    }
+
+    /** What linking this device to an iCloud library does to its vault ([planLinkedVault]). */
+    enum class LinkedVaultPlan {
+        /** Nothing here is in use: [adoptLinkedVault] takes over what the library has, which may be nothing. */
+        ADOPT,
+
+        /** The library's vault is already here: [adoptLinkedVault] adds its key if that is missing. */
+        KEEP,
+
+        /** The secure snippets here are known to no other device: [moveIntoLinkedVault], if the user agrees. */
+        MOVE,
     }
 
     enum class LibraryVaultAvailability {
@@ -721,7 +736,7 @@ class SecureSnippetStore(
     fun checkCanJoinLibraryVault(identity: LibraryVaultIdentity) {
         if (isUnreadable) throw LibraryVaultFailure.Unreadable()
         val document = document ?: return
-        if (!isSameVault(document, identity) && !isUnusedVault(document)) {
+        if (!isSameVault(document, identity.scope) && !isUnusedVault(document)) {
             throw LibraryVaultFailure.DifferentVault(document.records.size)
         }
     }
@@ -757,21 +772,26 @@ class SecureSnippetStore(
                 key.fill(0)
             }
         }
+        return writeJoinedVault(identity.scope)
+    }
+
+    /** Makes `vault.json` name [scope], whose key is stored already. A vault in use is never replaced. */
+    private fun writeJoinedVault(scope: VaultScope): LibraryVaultAvailability {
         val joined = try {
             vaultFile.update(lockTimeoutMillis) { existing ->
                 // Read under the lock: another writer may have written since.
-                if (existing != null && isSameVault(existing, identity)) {
-                    if (existing.wrapRecovery == null) existing.copy(wrapRecovery = identity.wrapRecovery) else existing
+                if (existing != null && isSameVault(existing, scope)) {
+                    if (existing.wrapRecovery == null) existing.copy(wrapRecovery = scope.wrapRecovery) else existing
                 } else {
                     if (existing != null && !isUnusedVault(existing)) {
                         throw LibraryVaultFailure.DifferentVault(existing.records.size)
                     }
                     // No vault, or an unused one. Its key stays in the key store untouched.
                     VaultDocument(
-                        kid = identity.kid,
-                        vaultSalt = identity.vaultSalt,
-                        kdf = identityKdf(identity.kdf),
-                        wrapRecovery = identity.wrapRecovery,
+                        kid = scope.kid,
+                        vaultSalt = scope.vaultSalt,
+                        kdf = identityKdf(scope.kdf),
+                        wrapRecovery = scope.wrapRecovery,
                     )
                 }
             }
@@ -908,7 +928,7 @@ class SecureSnippetStore(
                 joinLibraryVault(pending.identity)
                 return
             }
-            resealVault(sourceKid, sourceSalt, oldKey, pending.identity, newKey)
+            resealVault(sourceKid, sourceSalt, oldKey, pending.identity.scope, newKey)
         } finally {
             newKey?.fill(0)
             oldKey?.fill(0)
@@ -927,7 +947,7 @@ class SecureSnippetStore(
     fun libraryVaultNeedsReseal(identity: LibraryVaultIdentity): Boolean {
         val document = document
         if (isUnreadable || document == null) return false
-        return !isSameVault(document, identity) && !isUnusedVault(document)
+        return !isSameVault(document, identity.scope) && !isUnusedVault(document)
     }
 
     /** Refuses, before anything is saved, a re-seal that cannot succeed. */
@@ -988,12 +1008,124 @@ class SecureSnippetStore(
                     throw LibraryVaultFailure.KeyUnavailable()
                 }
             }
-            resealVault(existing.kid, existing.vaultSalt, oldKey, identity, newKey)
+            resealVault(existing.kid, existing.vaultSalt, oldKey, identity.scope, newKey)
         } finally {
             unwrapped?.fill(0)
             oldKey?.fill(0)
             newKey?.fill(0)
         }
+    }
+
+    // Linking to an iCloud library
+    //
+    // The library's vault comes from an Apple device with its key (`docs/spec/05-icloud.md`
+    // §7.7). A user links again after any interruption, so every step replaces its own result.
+
+    /**
+     * What linking to a library with the vault [scope] (`null`: it has none) would do here.
+     * Changes nothing.
+     *
+     * @throws LibraryVaultFailure.DifferentVault when this device's vault is another one that
+     *   other devices use too, or whose key is not here.
+     * @throws LibraryVaultFailure.LibraryHasNoVault when only this device has one in use.
+     */
+    @Throws(LibraryVaultFailure::class)
+    fun planLinkedVault(scope: VaultScope?): LinkedVaultPlan {
+        if (isUnreadable) throw LibraryVaultFailure.Unreadable()
+        val document = document ?: return LinkedVaultPlan.ADOPT
+        if (scope != null && isSameVault(document, scope)) return LinkedVaultPlan.KEEP
+        if (isUnusedVault(document)) return LinkedVaultPlan.ADOPT
+        if (scope == null) throw LibraryVaultFailure.LibraryHasNoVault(document.records.size)
+        // Its `kid` is in synced records, so other devices may still depend on it.
+        if (sync.hasSecureSyncHistory() || !keyStore.mayHoldKey(document.kid)) {
+            throw LibraryVaultFailure.DifferentVault(document.records.size)
+        }
+        return LinkedVaultPlan.MOVE
+    }
+
+    /**
+     * Takes over the vault of the library this device is linked to: its key first, then a
+     * `vault.json` that names it. A vault that is already here keeps its records and its own
+     * recovery wrap.
+     *
+     * With `null` the library has no vault. An unused one here is then removed: sealing under
+     * it would send the other devices records in a scope they do not know. Until the phone is
+     * linked again, [VaultProviderPolicy.libraryOwnsVault] keeps a new one from being made.
+     *
+     * @throws LibraryVaultFailure as [planLinkedVault], and `DifferentVault` for a plan to move.
+     */
+    @Throws(LibraryVaultFailure::class, VaultKeyStoreException::class)
+    fun adoptLinkedVault(vault: LinkedVault?): LibraryVaultAvailability {
+        val plan = planLinkedVault(vault?.scope)
+        if (vault == null) {
+            removeUnusedVault()
+            return LibraryVaultAvailability.NONE
+        }
+        if (!vault.scope.isWellFormed) throw LibraryVaultFailure.Unreadable()
+        if (plan == LinkedVaultPlan.MOVE) throw LibraryVaultFailure.DifferentVault(count)
+        // The key is in hand only now, so a store that cannot say whether it has it is asked to take it.
+        if (plan != LinkedVaultPlan.KEEP || keyStore.presence(vault.scope.kid) != KeyPresence.PRESENT) {
+            val key = vault.libraryKey()
+            try {
+                keyStore.store(key, vault.scope.kid)
+            } finally {
+                key.fill(0)
+            }
+        }
+        return writeJoinedVault(vault.scope)
+    }
+
+    /**
+     * Moves this device's secure snippets, which were never synced, under the key of the
+     * library's vault and adopts that vault, in one write after device-owner authentication.
+     * Nothing changes unless every record re-seals. For any other plan this is
+     * [adoptLinkedVault].
+     */
+    @Throws(LibraryVaultFailure::class, VaultKeyStoreException::class, CancellationException::class)
+    suspend fun moveIntoLinkedVault(vault: LinkedVault, reason: VaultAuthenticationReason) {
+        val existing = document
+        if (planLinkedVault(vault.scope) != LinkedVaultPlan.MOVE || existing == null) {
+            adoptLinkedVault(vault)
+            return
+        }
+        if (!vault.scope.isWellFormed) throw LibraryVaultFailure.Unreadable()
+        if (hasUnresolvedSecureConflicts(existing)) throw LibraryVaultFailure.PendingConflicts()
+        val oldKey = authenticatedVaultKey(reason)
+        val newKey = vault.libraryKey()
+        try {
+            // A sync round may have begun and sent records while the owner was asked.
+            if (sync.hasSecureSyncHistory()) throw LibraryVaultFailure.DifferentVault(count)
+            keyStore.store(newKey, vault.scope.kid)
+            resealVault(existing.kid, existing.vaultSalt, oldKey, vault.scope, newKey)
+        } finally {
+            oldKey.fill(0)
+            newKey.fill(0)
+        }
+    }
+
+    /** Removes a vault that never held anything. Its key stays in the key store and opens nothing. */
+    private fun removeUnusedVault() {
+        if (document == null) return
+        val held = guard.acquire(lockTimeoutMillis) ?: throw LibraryVaultFailure.Unreadable()
+        try {
+            // Read under the lock: another writer may have written since.
+            when (val onDisk = vaultFile.load()) {
+                is VaultLoadOutcome.Missing -> Unit
+                is VaultLoadOutcome.Loaded -> {
+                    if (!isUnusedVault(onDisk.value)) throw LibraryVaultFailure.LibraryHasNoVault(onDisk.value.records.size)
+                    io.removeDurably(vaultFile.file)
+                }
+                else -> throw LibraryVaultFailure.Unreadable()
+            }
+            setDocument(null)
+        } catch (_: IOException) {
+            throw LibraryVaultFailure.Unreadable()
+        } finally {
+            held.close()
+        }
+        // After the lock is released, as in `forgetEverything`.
+        session.adopt(null)
+        notifyChanged()
     }
 
     /** Unlocks this device's vault for one operation and returns its key to the caller, who wipes it. */
@@ -1017,16 +1149,16 @@ class SecureSnippetStore(
         sourceKid: String,
         sourceVaultSalt: String,
         oldKey: ByteArray?,
-        identity: LibraryVaultIdentity,
+        target: VaultScope,
         newKey: ByteArray,
     ) {
-        val newSalt = identity.vaultSaltBytes ?: throw LibraryVaultFailure.Unreadable()
+        val newSalt = target.vaultSaltBytes ?: throw LibraryVaultFailure.Unreadable()
         val updated = try {
             SnippetCrypto.Keyring(newKey, newSalt).use { new ->
                 vaultFile.update(lockTimeoutMillis) { existing ->
                     val vault = existing ?: throw LibraryVaultFailure.Unreadable()
                     // Already there: a retry after the write landed.
-                    if (isSameVault(vault, identity)) return@update vault
+                    if (isSameVault(vault, target)) return@update vault
                     // Read under the lock: another writer may have replaced the vault since.
                     val oldSalt = vault.vaultSaltBytes
                     if (vault.kid != sourceKid || vault.vaultSalt != sourceVaultSalt || oldSalt == null) {
@@ -1046,7 +1178,7 @@ class SecureSnippetStore(
                                 try {
                                     record.copy(
                                         sealed = SnippetCrypto.seal(
-                                            plaintext, SnippetCrypto.RecordContext(identity.kid, record.id), new,
+                                            plaintext, SnippetCrypto.RecordContext(target.kid, record.id), new,
                                         ),
                                         contentHash = SnippetCrypto.contentHash(plaintext, new),
                                     )
@@ -1057,13 +1189,13 @@ class SecureSnippetStore(
                         }
                     }
                     vault.copy(
-                        kid = identity.kid,
-                        vaultSalt = identity.vaultSalt,
-                        kdf = identityKdf(identity.kdf),
+                        kid = target.kid,
+                        vaultSalt = target.vaultSalt,
+                        kdf = identityKdf(target.kdf),
                         // Wraps of the old key open nothing in this vault any more.
                         wrapPass = null,
                         wrapCLI = null,
-                        wrapRecovery = identity.wrapRecovery,
+                        wrapRecovery = target.wrapRecovery,
                         records = records,
                         // Receipts describe conflict copies of the library this vault is leaving.
                     ).removingLocalConflictInstallReceipts()
@@ -1624,8 +1756,8 @@ class SecureSnippetStore(
         // Only `alg`, `iterations` and `saltP` belong to a vault's identity; a `kdf` bag stays where it is.
         private fun identityKdf(kdf: VaultKdfParameters) = VaultKdfParameters(kdf.alg, kdf.iterations, kdf.saltP)
 
-        private fun isSameVault(document: VaultDocument, identity: LibraryVaultIdentity): Boolean =
-            document.kid == identity.kid && document.vaultSalt == identity.vaultSalt
+        private fun isSameVault(document: VaultDocument, scope: VaultScope): Boolean =
+            document.kid == scope.kid && document.vaultSalt == scope.vaultSalt
 
         /** A record goes back to the ordinary library only when everything in its bag is understood. */
         private fun supportsDemotion(values: Map<String, *>): Boolean = values.keys.all { key ->

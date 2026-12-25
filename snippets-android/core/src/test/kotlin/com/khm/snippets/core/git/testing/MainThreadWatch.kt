@@ -65,6 +65,8 @@ class MainThreadWatch : Closeable {
             "com.khm.snippets.core.git.GitObjectCache", "com.khm.snippets.core.git.GitPlainSnippetFile", "com.khm.snippets.core.git.GitCommitPlanner",
             "com.khm.snippets.core.git.GitZlib", "com.khm.snippets.core.git.GitDelta",
             "com.khm.snippets.core.git.testing.BlockingPipe",
+            "com.khm.snippets.core.icloud.CloudKitAnswers", "com.khm.snippets.core.icloud.CloudKitRequests",
+            "com.khm.snippets.core.icloud.ICloudUnreadableRecords",
         )
 
         // Checked first: holding a request or response value is not work.

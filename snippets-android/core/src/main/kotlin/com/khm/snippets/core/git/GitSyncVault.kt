@@ -1,6 +1,5 @@
 package com.khm.snippets.core.git
 
-import com.khm.snippets.core.crypto.Base64Url
 import com.khm.snippets.core.crypto.Hkdf
 import com.khm.snippets.core.crypto.NonceSource
 import com.khm.snippets.core.crypto.SnippetCrypto
@@ -62,7 +61,7 @@ object GitSyncVault {
         datasetId: UUID,
         nonces: NonceSource = NonceSource.System,
     ): ByteArray {
-        if (!isWellFormed(identity)) throw Failure.InvalidEnvelope()
+        if (!identity.scope.isWellFormed) throw Failure.InvalidEnvelope()
         // Every text is a token without quotes or backslashes, so it needs no escaping.
         val payload = Utf8.encode(
             "{\"kdf\":{\"alg\":\"${identity.kdf.alg}\",\"iterations\":${identity.kdf.iterations}," +
@@ -89,7 +88,7 @@ object GitSyncVault {
         val plaintext = wiping(key(material, aad)) { GitSealedKeyFile.open(it, combined, aad) }
             ?: throw Failure.IncorrectKey()
         val identity = GitJsonObject.parse(plaintext)?.let(::identity)
-        if (identity == null || !isWellFormed(identity)) throw Failure.InvalidEnvelope()
+        if (identity == null || !identity.scope.isWellFormed) throw Failure.InvalidEnvelope()
         return identity
     }
 
@@ -108,23 +107,6 @@ object GitSyncVault {
             wrapRecovery = payload.text("wrapRecovery") ?: return null,
         )
     }
-
-    /**
-     * The shape every writer produces. A reader refuses anything else, so a file can never
-     * smuggle an oversized or unprintable value into `vault.json`.
-     */
-    private fun isWellFormed(identity: LibraryVaultIdentity): Boolean =
-        isToken(identity.kid, 128) &&
-            identity.vaultSaltBytes?.size == SnippetCrypto.SALT_BYTE_COUNT &&
-            isToken(identity.kdf.alg, 64) &&
-            identity.kdf.iterations in 1L..100_000_000L &&
-            isToken(identity.kdf.saltP, 128) &&
-            Base64Url.decode(identity.kdf.saltP) != null &&
-            isToken(identity.wrapRecovery, 1_024)
-
-    /** Printable ASCII without quotes or backslashes, which has one JSON spelling in every encoder. */
-    private fun isToken(text: String, limit: Int): Boolean =
-        text.length in 1..limit && text.all { it in '\u0021'..'\u007e' && it != '"' && it != '\\' }
 
     private fun additionalData(datasetId: UUID): ByteArray =
         Utf8.encode("snippets-git-vault-v1\u0000${Uuids.lowercase(datasetId)}")
