@@ -1,0 +1,191 @@
+package com.khm.snippets.core.sync.journal
+
+import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.MergeFailure
+import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.SyncJournal.ConflictRequirement
+import com.khm.snippets.core.sync.journal.SyncJournal.Entry
+import com.khm.snippets.core.sync.journal.SyncJournal.Offered
+import com.khm.snippets.core.wire.SyncEnvelope
+import java.util.UUID
+
+// Scope resets, reviewed recovery and forgetting a vault. The operations are documented
+// where they are public, in `SyncJournal`.
+
+internal fun JournalDraft.resetForAccountChange(
+    current: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    deviceId: String,
+    now: Double,
+    discoverSecureCarriers: Boolean,
+) {
+    prepareEdgesForReset(current, confirmed, discoverSecureCarriers)
+    reconcileIntent(current, confirmed, deviceId, now, emptySet())
+    // A reviewed ancestor carried into another account could make a tombstone delete an
+    // unrelated record with the same id there.
+    transformEntries { Entry(it.desired, offered = null, generation = it.generation) }
+    reviewedRecoveryFingerprint = null
+    leaveBackendScope()
+    desireEverything(current)
+}
+
+internal fun JournalDraft.resetForLibraryRecovery(
+    current: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    deviceId: String,
+    now: Double,
+    discoverSecureCarriers: Boolean,
+) {
+    prepareEdgesForReset(current, confirmed, discoverSecureCarriers)
+    // Before reconciling: an old offer or acceptance would turn a copy or source missing
+    // from the recovered library into a deletion, as it does in Swift.
+    leaveBackendScope { it.with(hasReachedLibrary = it.copyId in current) }
+    // What the recovered library lacks and the journal knows is kept, not deleted; and an
+    // empty ancestor leaves no old value whose absence could become a tombstone.
+    val recovered = HashMap(current)
+    for ((id, entry) in entries) if (id !in recovered) recovered[id] = entry.desired
+    reconcileIntent(recovered, SyncBase.EMPTY, deviceId, now, emptySet())
+    transformEntries { it.with(offered = null) }
+    desireEverything(current)
+}
+
+private fun JournalDraft.prepareEdgesForReset(
+    current: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    discoverSecureCarriers: Boolean,
+) {
+    reconcileEdges(current, confirmed, emptySet(), discoverSecureCarriers)
+    recoverPlainEdges(current)
+    // A copy that exists only as a carrier is finished from the old scope's inbox, which
+    // the reset is about to throw away.
+    if (dependencies.values.any { edge -> edge.requirements.values.any { it.snapshot == null } }) {
+        throw MergeFailure.MalformedContentConflict()
+    }
+}
+
+/** Forgets every offer and acceptance of the graph; the frozen copies and sources stay. */
+private inline fun JournalDraft.leaveBackendScope(change: (ConflictRequirement) -> ConflictRequirement = { it }) {
+    for ((sourceId, edge) in dependencies.toList()) {
+        put(
+            sourceId,
+            edge.with(
+                requirements = edge.requirements.mapValues { change(it.value.with(offered = null, acceptedRecordVersion = null)) },
+                sourceOffered = null,
+            ),
+        )
+    }
+}
+
+private fun JournalDraft.desireEverything(current: Map<UUID, SyncEnvelope>) {
+    for ((id, envelope) in current) if (entries[id] == null) put(id, Entry(envelope, offered = null, generation = 1))
+}
+
+internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
+    leaveBackendScope()
+    // An edge publishes its ids by itself. An ordinary offer left beside it would come
+    // out when the edge is done and roll the record back.
+    for ((sourceId, edge) in dependencies) {
+        entries[sourceId]?.let { put(sourceId, it.with(offered = null)) }
+        for (requirement in edge.requirements.values) {
+            entries[requirement.copyId]?.let { put(requirement.copyId, it.with(offered = null)) }
+        }
+    }
+    for ((id, envelope) in confirmed.envelopes) {
+        if (id in dependencies || ownerOf(id) != null) continue
+        val version = confirmed.recordVersion(id)
+        val entry = entries[id]
+        if (entry == null) {
+            put(id, Entry(envelope, Offered(envelope, 1, version), generation = 1))
+        } else if (entry.offered == null) {
+            put(id, entry.with(offered = Offered(envelope, entry.generation, version)))
+        }
+    }
+}
+
+internal fun JournalDraft.reconcileReview(
+    current: Map<UUID, SyncEnvelope>,
+    reviewed: SyncBase,
+    deviceId: String,
+    now: Double,
+) {
+    // `null` exactly when there is no reviewed fence.
+    val fingerprint = reviewed.nonDestructiveReviewFingerprint() ?: return
+    if (reviewedRecoveryFingerprint != fingerprint) beginReview(reviewed, fingerprint, deviceId, now)
+
+    val journalOnly = entries.filter { (id, entry) -> !entry.reviewedLocalSnapshotKnown && id !in current }
+    reconcileEdges(current, SyncBase.EMPTY, emptySet(), true)
+    reconcileIntent(current, SyncBase.EMPTY, deviceId, now, emptySet())
+    // Reconciling drops a value that was never offered and is absent. Here that means it
+    // survived in the journal only, not that the user deleted it after the review.
+    for ((id, entry) in journalOnly) if (entries[id] == null) put(id, entry)
+    // An earlier attempt may have written some of those values to the library and died
+    // before the journal said so; their presence now proves it.
+    markReviewed(current.values, replacing = false)
+}
+
+private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, deviceId: String, now: Double) {
+    val prior = reviewed.preRecoveryConfirmedEnvelopes
+    val before = HashMap(entries)
+
+    if (prior != null) {
+        resetForAccountChange(reviewed.envelopes, SyncBase(envelopes = prior), deviceId, now, true)
+    } else {
+        resetForLibraryRecovery(reviewed.envelopes, SyncBase.EMPTY, deviceId, now, true)
+    }
+
+    reviewedRecoveryFingerprint = fingerprint
+    transformEntries { entry ->
+        val id = entry.desired.id
+        val ancestor = reviewed.envelope(id)
+        when {
+            ancestor != null -> entry.withReview(ancestor, known = true, prior?.get(id), before[id]?.offered?.envelope)
+            // Repair reviewed an intact library, so the absence of a record that was known
+            // before is a fact. A recovered library leaves it unknown.
+            prior != null && (id in before || id in prior) ->
+                entry.withReview(null, known = true, prior[id], before[id]?.offered?.envelope)
+            else -> entry.withReview(null, known = false)
+        }
+    }
+}
+
+internal fun JournalDraft.markReviewed(envelopes: Collection<SyncEnvelope>, replacing: Boolean) {
+    for (envelope in envelopes) {
+        if (envelope.deleted) continue
+        val entry = entries[envelope.id] ?: continue
+        if (replacing) {
+            put(envelope.id, entry.withReview(envelope, known = true))
+        } else if (!entry.reviewedLocalSnapshotKnown) {
+            put(envelope.id, entry.withReview(envelope, known = true, entry.preReviewMergeAncestor, entry.preReviewOffer))
+        }
+    }
+}
+
+internal fun JournalDraft.forgetSecure(forgottenIds: Set<UUID>) {
+    transformEntries { entry ->
+        if (entry.desired.id in forgottenIds || entry.desired.secure) {
+            null
+        } else {
+            val offered = entry.offered?.takeUnless { it.envelope.secure }
+            entry.with(
+                desired = withoutSecureCarriers(entry.desired),
+                offered = offered?.let {
+                    val envelope = withoutSecureCarriers(it.envelope)
+                    if (envelope === it.envelope) it else Offered(envelope, it.generation, it.recordVersion)
+                },
+            )
+        }
+    }
+    // Kept, such an edge would recreate what was deliberately forgotten.
+    for ((sourceId, edge) in dependencies.toList()) {
+        val isSecure = sourceId in forgottenIds || edge.sourceSnapshot.secure || edge.requirements.values.any {
+            it.copyId in forgottenIds || it.carrierValue != null || it.snapshot?.secure == true
+        }
+        if (isSecure) removeDependency(sourceId)
+    }
+}
+
+/** Members of a newer format stay: this build cannot tell what they hold. */
+private fun withoutSecureCarriers(envelope: SyncEnvelope): SyncEnvelope {
+    if (envelope.x.keys.none(ConflictCopies::isContentConflictV1Extension)) return envelope
+    return envelope.copy(x = envelope.x.filterKeys { !ConflictCopies.isContentConflictV1Extension(it) })
+}
