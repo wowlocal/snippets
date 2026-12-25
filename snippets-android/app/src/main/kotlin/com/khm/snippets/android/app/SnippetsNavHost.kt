@@ -16,9 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.EntryProviderScope
+import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SinglePaneSceneStrategy
@@ -26,16 +26,20 @@ import androidx.navigation3.ui.NavDisplay
 import com.khm.snippets.android.feature.editor.EditorDestination
 import com.khm.snippets.android.feature.editor.EditorEmptyPane
 import com.khm.snippets.android.feature.library.LibraryDestination
+import com.khm.snippets.android.feature.secure.SecureSettingsDestination
+import com.khm.snippets.android.feature.settings.AboutSettingsDestination
+import com.khm.snippets.android.feature.settings.AppearanceSettingsDestination
+import com.khm.snippets.android.feature.settings.BackupSettingsScreen
+import com.khm.snippets.android.feature.settings.DiagnosticsSettingsDestination
+import com.khm.snippets.android.feature.settings.NoticesDestination
+import com.khm.snippets.android.feature.settings.SettingsHighlight
+import com.khm.snippets.android.feature.settings.SettingsHomeDestination
 import com.khm.snippets.android.nav.AppNavigator
-import com.khm.snippets.android.nav.BackupNewPasswordRoute
 import com.khm.snippets.android.nav.EditorRoute
-import com.khm.snippets.android.nav.ExportRoute
-import com.khm.snippets.android.nav.ImportRoute
 import com.khm.snippets.android.nav.LibraryRoute
 import com.khm.snippets.android.nav.Panes
 import com.khm.snippets.android.nav.PlaceholderScreen
 import com.khm.snippets.android.nav.Route
-import com.khm.snippets.android.nav.RouteSavedStateConfiguration
 import com.khm.snippets.android.nav.SettingsAboutRoute
 import com.khm.snippets.android.nav.SettingsAppearanceRoute
 import com.khm.snippets.android.nav.SettingsBackupRoute
@@ -62,9 +66,8 @@ import com.khm.snippets.android.ui.theme.SnippetsTheme
  * their route name; whoever builds one replaces its line here.
  */
 @Composable
-fun SnippetsNavHost(container: AppContainer, layout: WindowLayout) {
-    val backStack = rememberNavBackStack(RouteSavedStateConfiguration, LibraryRoute)
-    val navigator = remember(backStack) { AppNavigator(backStack) }
+fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, navigator: AppNavigator, layout: WindowLayout) {
+    val highlight = remember { SettingsHighlight() }
     val twoPane = remember(layout) { TwoPaneSceneStrategy<NavKey>(layout) }
     val reducedMotion = SnippetsTheme.reducedMotion
     val slidePx = with(LocalDensity.current) { Dimens.sharedAxisOffset.roundToPx() }
@@ -88,22 +91,21 @@ fun SnippetsNavHost(container: AppContainer, layout: WindowLayout) {
                 EditorDestination(route, container, navigator, layout)
             }
             entry<SettingsRoute>(metadata = Panes.list(width = { it.settingsPaneWidth }, placeholder = { Box(Modifier.fillMaxSize()) })) {
-                PlaceholderScreen(it, onBack = back)
+                SettingsHomeDestination(container, navigator, layout, highlight)
             }
             settingsPane<SettingsSyncRoute>(back, layout)
-            settingsPane<SettingsSecureRoute>(back, layout)
-            settingsPane<SettingsBackupRoute>(back, layout)
-            settingsPane<SettingsAppearanceRoute>(back, layout)
-            settingsPane<SettingsDiagnosticsRoute>(back, layout)
-            settingsPane<SettingsAboutRoute>(back, layout)
+            entry<SettingsSecureRoute>(metadata = Panes.detail()) { SecureSettingsDestination(container, navigator, layout, highlight, back) }
+            entry<SettingsBackupRoute>(metadata = Panes.detail()) { BackupSettingsScreen(layout, highlight, container.transfers::send, back) }
+            entry<SettingsAppearanceRoute>(metadata = Panes.detail()) { AppearanceSettingsDestination(container, layout, highlight, back) }
+            entry<SettingsDiagnosticsRoute>(metadata = Panes.detail()) { DiagnosticsSettingsDestination(container, layout, highlight, back) }
+            entry<SettingsAboutRoute>(metadata = Panes.detail()) {
+                AboutSettingsDestination(container, layout, highlight, onOpenNotices = { navigator.navigate(SettingsNoticesRoute) }, back)
+            }
             // Pushed inside the detail pane, so they keep their Up arrow there.
+            entry<SettingsNoticesRoute>(metadata = Panes.detail()) { NoticesDestination(container, layout, back) }
             settingsPane<SettingsSyncGitRoute>(back, layout, nested = true)
             settingsPane<SettingsSyncCloudRoute>(back, layout, nested = true)
-            settingsPane<SettingsNoticesRoute>(back, layout, nested = true)
             entry<SyncReviewRoute> { PlaceholderScreen(it, onBack = back) }
-            entry<BackupNewPasswordRoute> { PlaceholderScreen(it, onBack = back) }
-            entry<ImportRoute> { PlaceholderScreen(it, onBack = back) }
-            entry<ExportRoute> { PlaceholderScreen(it, onBack = back) }
         },
     )
 }

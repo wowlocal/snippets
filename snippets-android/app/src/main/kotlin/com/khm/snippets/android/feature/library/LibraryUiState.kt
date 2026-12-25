@@ -142,4 +142,8 @@ sealed interface LibraryEffect {
     data class Announce(val message: UiText) : LibraryEffect
     data object OpenSecuritySettings : LibraryEffect
     data object ShowKeyboardShortcuts : LibraryEffect
+
+    /** Focus the search field and show the keyboard. */
+    data object FocusSearch : LibraryEffect
+    data object ScrollToTop : LibraryEffect
 }

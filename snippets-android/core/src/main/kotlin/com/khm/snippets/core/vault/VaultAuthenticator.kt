@@ -3,7 +3,7 @@ package com.khm.snippets.core.vault
 /**
  * Why the device owner is being asked to authenticate. The app phrases the prompt;
  * [text] is the English wording the Apple apps show, for parity and for logs that name no
- * snippet ([text] of [Reveal] and [Copy] contains a snippet name: never log those two).
+ * snippet ([text] of [Reveal], [Copy] and [Insert] contains a snippet name: never log those).
  *
  * A prompt the user can connect to an action is one they do not learn to approve by
  * reflex, so every call site states its own reason.
@@ -15,6 +15,9 @@ sealed class VaultAuthenticationReason(val text: String) {
 
     /** Copy a secure snippet. Always prompts. */
     class Copy(val displayName: String) : VaultAuthenticationReason("Copy $displayName")
+
+    /** Hand a secure snippet to another app that asked for text. Always prompts. Android only. */
+    class Insert(val displayName: String) : VaultAuthenticationReason("Insert $displayName")
 
     object MakeSecure : VaultAuthenticationReason("Make this snippet secure")
 

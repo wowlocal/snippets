@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
@@ -252,25 +251,4 @@ internal fun countdownSentence(template: String, name: String): CountdownSentenc
 private fun remainingOf(state: CountdownUi, now: Long): Long = when (state) {
     is CountdownUi.Running -> (state.deadlineMillis - now).coerceAtLeast(0)
     CountdownUi.Cleared -> 0
-}
-
-@Preview(name = "Countdown, light", widthDp = 375)
-@Composable
-private fun SecureCopyCountdownPreviewLight() = PreviewSurface(darkTheme = false, padded = false) { CountdownPreviewContent() }
-
-@Preview(name = "Countdown, dark", widthDp = 375)
-@Composable
-private fun SecureCopyCountdownPreviewDark() = PreviewSurface(darkTheme = true, padded = false) { CountdownPreviewContent() }
-
-@Composable
-private fun CountdownPreviewContent() {
-    Column {
-        SecureCopyCountdown(
-            state = CountdownUi.Running(name = "Atlas API token", deadlineMillis = 42_000),
-            onClearNow = {},
-            nowMillis = { 0 },
-            announce = false,
-        )
-        SecureCopyCountdown(state = CountdownUi.Cleared, onClearNow = {}, announce = false)
-    }
 }

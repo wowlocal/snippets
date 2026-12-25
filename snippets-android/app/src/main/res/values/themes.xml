@@ -3,6 +3,14 @@
     <!-- Window theme only; all UI is drawn by Compose (see ui/theme/Theme.kt). -->
     <style name="Theme.Snippets" parent="android:Theme.Material.Light.NoActionBar" />
 
+    <!-- Insert Snippet floats over the calling app; its sheet brings its own scrim. -->
+    <style name="Theme.Snippets.Translucent" parent="Theme.Snippets">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
     <style name="Theme.Snippets.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>

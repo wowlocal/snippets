@@ -1,10 +1,10 @@
 package com.khm.snippets.android.feature.library
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +33,8 @@ import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.AppShortcut
+import com.khm.snippets.android.platform.openSecuritySettings
+import com.khm.snippets.android.ui.components.SnackbarKind
 import com.khm.snippets.android.ui.components.rememberAnnouncer
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.model.SnippetRowAction
@@ -66,6 +68,7 @@ fun LibraryDestination(
     val activity = LocalActivity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
 
     LaunchedEffect(selectedId) { viewModel.onSelectionChanged(selectedId) }
 
@@ -81,10 +84,26 @@ fun LibraryDestination(
             is LibraryEffect.ShowSnackbar -> snackbars.show(effect.request)
             is LibraryEffect.Haptic -> haptics.perform(effect.haptic)
             is LibraryEffect.Announce -> announcer.announce(effect.message.resolve(context.resources))
-            LibraryEffect.OpenSecuritySettings -> context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            LibraryEffect.OpenSecuritySettings -> context.openSecuritySettings()
             LibraryEffect.ShowKeyboardShortcuts -> activity?.requestShowKeyboardShortcuts()
+            LibraryEffect.FocusSearch -> {
+                // The field may still be entering with the screen.
+                awaitFrame()
+                searchFocus.requestFocusIfAttached()
+                keyboard?.show()
+            }
+            LibraryEffect.ScrollToTop -> listState.scrollToItem(0)
         }
     }
+
+    DisposableEffect(viewModel, snackbars) {
+        viewModel.onVisibilityChanged(true)
+        onDispose {
+            viewModel.onVisibilityChanged(false)
+            snackbars.dismiss(SnackbarKind.Tip)
+        }
+    }
+    LaunchedEffect(container.overlays) { container.overlays.dismissals.collect { viewModel.dismissOverlays() } }
 
     // Rule 4 of back: a query is cleared first. Tag filters stay.
     BackHandler(enabled = viewModel.query.isNotEmpty() && state.sheet == null && state.dialog == null) {
@@ -148,6 +167,7 @@ fun LibraryDestination(
         onSelect = { id -> navigator.openEditor(id) },
         searchFocus = searchFocus,
         firstRowFocus = firstRowFocus,
+        listState = listState,
         onRowFocused = { id ->
             val movedBetweenRows = focusedRowId != null
             focusedRowId = id

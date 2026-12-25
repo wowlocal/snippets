@@ -18,6 +18,9 @@ sealed interface AuthReason {
     data object GitReplaceKeys : AuthReason
     data object GitMoveSecureSnippets : AuthReason
 
+    /** An action a provider has already phrased as a prompt title. */
+    data class Other(val title: String) : AuthReason
+
     /** Copy and reveal skip the explicit confirmation step; everything else requires it. */
     val requiresConfirmation: Boolean
         get() = this !is CopySnippet && this !is RevealSnippet
@@ -31,10 +34,23 @@ sealed interface AuthResult {
     data object Cancelled : AuthResult
 
     /** Lockout, timeout or unavailable hardware, with the system's own message. */
-    data class Blocked(val systemMessage: String) : AuthResult
+    data class Blocked(val systemMessage: String, val cause: AuthBlock = AuthBlock.Unavailable) : AuthResult
+
+    /** The device has no screen lock, so there is nothing to authenticate with. */
+    data object NoScreenLock : AuthResult
 
     /** The attempt was not approved. */
     data object NotApproved : AuthResult
+}
+
+/** Why the system refused to authenticate anybody now. */
+enum class AuthBlock {
+    /** Too many failed attempts: for a while, or until the screen lock is used. */
+    Lockout,
+    Timeout,
+
+    /** The hardware is missing, busy or not trusted at the moment. */
+    Unavailable,
 }
 
 /**
@@ -47,6 +63,12 @@ sealed interface AuthResult {
 interface DeviceAuthenticator {
     /** False when the device has no screen lock (`KeyguardManager.isDeviceSecure`). */
     val isDeviceSecure: Boolean
+
+    /**
+     * A prompt is up that covers the app with an activity of its own, as the screen-lock step of
+     * API 28-29 does. Our activity is then stopped although the user has not left.
+     */
+    val isPromptAnActivity: Boolean get() = false
 
     suspend fun authenticate(reason: AuthReason): AuthResult
 }

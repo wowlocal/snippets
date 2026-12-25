@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.sensitiveContent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.CodeFormat
@@ -190,24 +189,5 @@ fun SecretCopyAction(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-    }
-}
-
-@Preview(name = "Secret block, light", widthDp = 375)
-@Composable
-private fun SecretBlockPreviewLight() = PreviewSurface(darkTheme = false) { SecretBlockPreviewContent() }
-
-@Preview(name = "Secret block, dark", widthDp = 375)
-@Composable
-private fun SecretBlockPreviewDark() = PreviewSurface(darkTheme = true) { SecretBlockPreviewContent() }
-
-@Composable
-private fun SecretBlockPreviewContent() {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        SecretBlock("7K2M9QXD4FTRHV3NP8WC6YJAB5G")
-        SecretCopyAction("Copy", onCopy = {}, copiedMessage = "Copied. It clears from the clipboard in 5 minutes.")
-        SecretBlock("482 913", variant = SecretVariant.Comparison)
-        SecretBlock("SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8", variant = SecretVariant.Fingerprint)
-        SecretBlock("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl snippets", variant = SecretVariant.PublicKey)
     }
 }

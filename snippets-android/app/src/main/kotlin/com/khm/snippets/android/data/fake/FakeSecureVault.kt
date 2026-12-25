@@ -14,6 +14,7 @@ import com.khm.snippets.android.data.VaultUnavailableCause
 import com.khm.snippets.android.platform.AuthReason
 import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.platform.DeviceAuthenticator
+import com.khm.snippets.core.crypto.RecoveryKey
 import com.khm.snippets.core.model.Snippet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -62,7 +63,7 @@ class FakeSecureVault(
     @Volatile var syncIsOn: Boolean = false
 
     /** Next recovery key handed out, so tests can assert on it. */
-    @Volatile var nextRecoveryKey: String = "7K2M9QXD4FTRHV3NP8WC6YJAB5G"
+    @Volatile var nextRecoveryKey: String = RecoveryKey.encode(ByteArray(RecoveryKey.BYTE_COUNT) { (it * 37 + 61).toByte() })
 
     override val state: StateFlow<VaultState> = published.asStateFlow()
 
@@ -228,14 +229,12 @@ class FakeSecureVault(
         controls.pause()
         if (!vaultExists) return VaultResult.Failure(VaultError.NoKey)
         if (!details.hasRecoveryKey) return VaultResult.Failure(VaultError.NoRecoveryKey)
-        val symbols = recoveryKey.filterNot { it == '-' || it.isWhitespace() }.uppercase()
-        symbols.firstOrNull { !it.isLetterOrDigit() }?.let {
-            return VaultResult.Failure(VaultError.RecoveryKeyInvalidCharacter(it.toString()))
+        val matches = try {
+            RecoveryKey.decode(recoveryKey).contentEquals(RecoveryKey.decode(nextRecoveryKey))
+        } catch (failure: RecoveryKey.Failure) {
+            return VaultResult.Failure(recoveryKeyError(failure))
         }
-        if (symbols.length != nextRecoveryKey.length) {
-            return VaultResult.Failure(VaultError.RecoveryKeyWrongLength(nextRecoveryKey.length, symbols.length))
-        }
-        if (symbols != nextRecoveryKey) return VaultResult.Failure(VaultError.RecoveryKeyMismatch)
+        if (!matches) return VaultResult.Failure(VaultError.RecoveryKeyMismatch)
         keyOnDevice = true
         refresh()
         VaultResult.Success(Unit)
@@ -276,6 +275,13 @@ class FakeSecureVault(
         if (!vaultExists) setVault(exists = true)
     }
 
+    /** A one-use authentication for a backup: ends the session, prompts, opens nothing. Null is success. */
+    internal suspend fun authenticateOnce(reason: AuthReason): VaultResult<Nothing>? {
+        if (!authenticator.isDeviceSecure) return VaultResult.Failure(VaultError.ScreenLockRequired)
+        lock(VaultLockCause.OneUseAuthentication)
+        return mutex.withLock { authenticate(reason) }
+    }
+
     private fun unavailability(): VaultError? = when {
         unreadable -> VaultError.Unknown
         !authenticator.isDeviceSecure -> VaultError.ScreenLockRequired
@@ -292,6 +298,7 @@ class FakeSecureVault(
             AuthResult.Success -> null
             AuthResult.Cancelled -> VaultResult.Cancelled
             AuthResult.NotApproved -> VaultResult.Failure(VaultError.AuthenticationNotApproved)
+            AuthResult.NoScreenLock -> VaultResult.Failure(VaultError.ScreenLockRequired)
             is AuthResult.Blocked -> VaultResult.Failure(VaultError.AuthenticationBlocked(result.systemMessage))
         }
 
@@ -330,6 +337,12 @@ class FakeSecureVault(
         sessionDeadline = null
         lastLock = cause
         refresh()
+    }
+
+    private fun recoveryKeyError(failure: RecoveryKey.Failure): VaultError = when (failure) {
+        is RecoveryKey.Failure.WrongLength -> VaultError.RecoveryKeyWrongLength(RecoveryKey.CHARACTER_COUNT, failure.count)
+        is RecoveryKey.Failure.InvalidCharacter -> VaultError.RecoveryKeyInvalidCharacter(failure.character)
+        else -> VaultError.RecoveryKeyTypo
     }
 
     companion object {

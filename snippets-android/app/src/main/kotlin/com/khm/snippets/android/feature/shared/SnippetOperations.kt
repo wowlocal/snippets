@@ -2,6 +2,7 @@ package com.khm.snippets.android.feature.shared
 
 import com.khm.snippets.android.data.BodyPurpose
 import com.khm.snippets.android.data.Deletion
+import com.khm.snippets.android.data.LibraryEntry
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.Outcome
@@ -11,6 +12,12 @@ import com.khm.snippets.android.data.UndoToken
 import com.khm.snippets.android.data.VaultError
 import com.khm.snippets.android.data.VaultResult
 import com.khm.snippets.android.platform.ClipboardService
+import com.khm.snippets.core.diagnostics.DiagnosticDeliveryOutcome
+import com.khm.snippets.core.diagnostics.DiagnosticEvent
+import com.khm.snippets.core.diagnostics.DiagnosticKeyword
+import com.khm.snippets.core.diagnostics.DiagnosticSnippetKind
+import com.khm.snippets.core.diagnostics.DiagnosticVaultAction
+import com.khm.snippets.core.diagnostics.Diagnostics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -28,6 +35,21 @@ sealed interface CopyResult {
     /** The entry no longer exists. */
     data object Missing : CopyResult
     data class Failed(val error: VaultError) : CopyResult
+}
+
+/** How taking the text of an entry for another app ended (screens-system.md §1.3). */
+sealed interface InsertResult {
+    /** @param text The resolved text. For a secure entry it must reach nothing but the caller's result. */
+    class Text(val text: String, val wasSecure: Boolean) : InsertResult {
+        override fun toString(): String = "Text(<hidden>)"
+    }
+
+    data class NothingToInsert(val name: String) : InsertResult
+
+    /** The authentication prompt was dismissed: silent. */
+    data object Cancelled : InsertResult
+    data object Missing : InsertResult
+    data class Failed(val error: VaultError) : InsertResult
 }
 
 /** How making a snippet secure or ordinary ended (screens-secure.md §4). */
@@ -56,6 +78,7 @@ class SnippetOperations(
     private val clipboard: ClipboardService,
     private val recoveryKeys: RecoveryKeyPresenter,
     private val appScope: CoroutineScope,
+    private val diagnostics: Diagnostics = Diagnostics.None,
 ) {
     private val locallyRemoved = ArrayDeque<UUID>()
 
@@ -65,7 +88,22 @@ class SnippetOperations(
      * clip is marked sensitive and cleared after 60 seconds.
      */
     suspend fun copy(id: UUID): CopyResult {
-        val entry = library.snapshot.value.entry(id) ?: return CopyResult.Missing
+        val entry = library.snapshot.value.entry(id)
+        val result = if (entry == null) CopyResult.Missing else copy(entry)
+        val outcome = when (result) {
+            is CopyResult.Copied -> DiagnosticDeliveryOutcome.COPIED
+            is CopyResult.NothingToCopy -> DiagnosticDeliveryOutcome.EMPTY
+            CopyResult.Cancelled -> DiagnosticDeliveryOutcome.CANCELLED
+            CopyResult.Missing -> DiagnosticDeliveryOutcome.MISSING
+            is CopyResult.Failed -> DiagnosticDeliveryOutcome.FAILED
+        }
+        val kind = if (entry?.isSecure == true) DiagnosticSnippetKind.SECURE else DiagnosticSnippetKind.ORDINARY
+        diagnostics.record(DiagnosticEvent.SnippetCopy(outcome, kind, entry?.takeIf { it.isSecure }?.let { DiagnosticKeyword(it.keyword) }))
+        return result
+    }
+
+    private suspend fun copy(entry: LibraryEntry): CopyResult {
+        val id = entry.id
         val name = entry.displayName
         if (!entry.isSecure) {
             val text = resolved(entry.snippet.content)
@@ -82,6 +120,32 @@ class SnippetOperations(
             is VaultResult.Success -> if (result.value) CopyResult.Copied(name, wasSecure = true) else CopyResult.NothingToCopy(name)
             VaultResult.Cancelled -> CopyResult.Cancelled
             is VaultResult.Failure -> if (result.error == VaultError.SnippetMissing) CopyResult.Missing else CopyResult.Failed(result.error)
+        }
+    }
+
+    /**
+     * The text of an entry for the app that asked for it (`Insert Snippet` with an editable
+     * selection). A secure entry authenticates every time (`Insert “…”`), and its text goes to
+     * the caller directly: it never touches the clipboard.
+     *
+     * @param onSecureText Called right after the owner approved, before the body is resolved: the
+     *   moment from which the window must not be captured.
+     */
+    suspend fun textToInsert(id: UUID, onSecureText: () -> Unit): InsertResult {
+        val entry = library.snapshot.value.entry(id) ?: return InsertResult.Missing
+        if (!entry.isSecure) {
+            val text = resolved(entry.snippet.content)
+            return if (text.isEmpty()) InsertResult.NothingToInsert(entry.displayName) else InsertResult.Text(text, wasSecure = false)
+        }
+        val result = vault.withBodyOnce(id, BodyPurpose.Insert) { body ->
+            onSecureText()
+            resolved(body)
+        }
+        return when (result) {
+            is VaultResult.Success ->
+                if (result.value.isEmpty()) InsertResult.NothingToInsert(entry.displayName) else InsertResult.Text(result.value, wasSecure = true)
+            VaultResult.Cancelled -> InsertResult.Cancelled
+            is VaultResult.Failure -> if (result.error == VaultError.SnippetMissing) InsertResult.Missing else InsertResult.Failed(result.error)
         }
     }
 
@@ -139,7 +203,7 @@ class SnippetOperations(
                     when (val commit = vault.commitVaultSetup(pending)) {
                         is VaultResult.Failure -> return ConversionResult.SetupFailed(commit.error)
                         VaultResult.Cancelled -> return ConversionResult.Cancelled
-                        is VaultResult.Success -> Unit
+                        is VaultResult.Success -> diagnostics.record(DiagnosticEvent.VaultAction(DiagnosticVaultAction.CREATED))
                     }
                 }
             }

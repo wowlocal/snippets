@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -41,7 +40,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -222,34 +220,5 @@ fun FullScreenDialogHost(
                 content(false)
             }
         }
-    }
-}
-
-@Preview(name = "Full-screen dialog, compact", widthDp = 375, heightDp = 480)
-@Composable
-private fun FullScreenDialogPreviewCompact() = PreviewSurface(darkTheme = false, padded = false) {
-    FullScreenDialogPreviewContent(compact = true)
-}
-
-@Preview(name = "Full-screen dialog, large, dark", widthDp = 700, heightDp = 480)
-@Composable
-private fun FullScreenDialogPreviewLarge() = PreviewSurface(darkTheme = true) {
-    FullScreenDialogPreviewContent(compact = false)
-}
-
-@Composable
-private fun FullScreenDialogPreviewContent(compact: Boolean) {
-    FullScreenDialogScaffold(
-        title = "Restore Vault Key",
-        onClose = {},
-        compact = compact,
-        bottomBar = { SnippetsButton("Restore", onClick = {}, modifier = Modifier.fillMaxWidth()) },
-    ) {
-        Text(
-            text = "Enter the recovery key created when Secure Snippets was set up.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Box(Modifier.size(Spacing.xl))
     }
 }

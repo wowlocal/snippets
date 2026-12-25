@@ -1,7 +1,5 @@
 package com.khm.snippets.android.feature.editor
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +28,7 @@ import com.khm.snippets.android.nav.EditorRoute
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.platform.SecureWindowEffect
+import com.khm.snippets.android.platform.openSecuritySettings
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.model.SecurePanelState
 import kotlinx.coroutines.android.awaitFrame
@@ -77,10 +76,12 @@ fun EditorDestination(
                 focusManager.clearFocus()
             }
             EditorEffect.FocusSecureBody -> focusSecureBody = true
-            EditorEffect.OpenSecuritySettings -> context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            EditorEffect.OpenSecuritySettings -> context.openSecuritySettings()
             is EditorEffect.OpenSettings -> navigator.openSettings(effect.pane, isTwoPane)
         }
     }
+
+    LaunchedEffect(container.overlays) { container.overlays.dismissals.collect { viewModel.onDismissDialog() } }
 
     val panel = viewModel.securePanel
     SecureWindowEffect(active = panel is SecurePanelState.Revealed || panel == SecurePanelState.Unlocking)

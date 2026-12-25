@@ -12,16 +12,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation3.runtime.rememberNavBackStack
+import com.khm.snippets.android.data.AppSettings
 import com.khm.snippets.android.data.ThemePreference
-import com.khm.snippets.android.data.UndoToken
+import com.khm.snippets.android.feature.incoming.IncomingHost
 import com.khm.snippets.android.feature.secure.RecoveryKeyHost
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
+import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.rememberAppSnackbars
+import com.khm.snippets.android.feature.transfer.TransferHost
+import com.khm.snippets.android.nav.AppNavigator
+import com.khm.snippets.android.nav.LibraryRoute
 import com.khm.snippets.android.nav.LocalWindowLayout
+import com.khm.snippets.android.nav.RouteSavedStateConfiguration
 import com.khm.snippets.android.nav.windowLayoutOf
 import com.khm.snippets.android.ui.components.rememberSnackbarController
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.ThemeMode
+import kotlinx.coroutines.launch
 
 /**
  * The root of the UI: theme from Settings › Appearance, the window layout of DESIGN.md §4, the
@@ -32,15 +40,7 @@ import com.khm.snippets.android.ui.theme.ThemeMode
  */
 @Composable
 fun SnippetsApp(container: AppContainer) {
-    val appearance by container.settings.appearance.collectAsStateWithLifecycle()
-    SnippetsTheme(
-        themeMode = when (appearance.theme) {
-            ThemePreference.System -> ThemeMode.System
-            ThemePreference.Light -> ThemeMode.Light
-            ThemePreference.Dark -> ThemeMode.Dark
-        },
-        dynamicColor = appearance.useDynamicColor,
-    ) {
+    AppTheme(container.settings) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -48,13 +48,45 @@ fun SnippetsApp(container: AppContainer) {
                 .semantics { testTagsAsResourceId = true },
         ) {
             val layout = windowLayoutOf(maxWidth, maxHeight)
+            val backStack = rememberNavBackStack(RouteSavedStateConfiguration, LibraryRoute)
+            val navigator = remember(backStack) { AppNavigator(backStack) }
             val controller = rememberSnackbarController()
-            val onUndo: (UndoToken) -> Unit = remember(container) { { token -> container.operations.undoDelete(token) } }
-            val snackbars = rememberAppSnackbars(controller, onUndo)
+            val onAction: (SnackbarAction) -> Unit = remember(container, navigator) { { perform(it, container, navigator) } }
+            val snackbars = rememberAppSnackbars(controller, onAction)
             CompositionLocalProvider(LocalWindowLayout provides layout, LocalAppSnackbars provides snackbars) {
-                SnippetsNavHost(container, layout)
+                SnippetsNavHost(container, backStack, navigator, layout)
+                // Flows that run on top of whatever screen is open.
+                TransferHost(container)
+                IncomingHost(container, navigator)
                 RecoveryKeyHost(container.recoveryKeys, container.clipboard)
             }
         }
+    }
+}
+
+/** The theme of Settings › Appearance, for every activity. */
+@Composable
+fun AppTheme(settings: AppSettings, content: @Composable () -> Unit) {
+    val appearance by settings.appearance.collectAsStateWithLifecycle()
+    SnippetsTheme(
+        themeMode = when (appearance.theme) {
+            ThemePreference.System -> ThemeMode.System
+            ThemePreference.Light -> ThemeMode.Light
+            ThemePreference.Dark -> ThemeMode.Dark
+        },
+        dynamicColor = appearance.useDynamicColor,
+        content = content,
+    )
+}
+
+/** Runs the action of a snackbar, whichever screen asked for it. */
+private fun perform(action: SnackbarAction, container: AppContainer, navigator: AppNavigator) {
+    when (action) {
+        is SnackbarAction.Undo -> container.operations.undoDelete(action.token)
+        is SnackbarAction.DiscardCreated -> {
+            navigator.closeEditor(action.id.toString())
+            container.appScope.launch { container.operations.delete(action.id) }
+        }
+        is SnackbarAction.ShareDocument -> container.shareSheet.shareDocument(action.uri, action.mimeType)
     }
 }

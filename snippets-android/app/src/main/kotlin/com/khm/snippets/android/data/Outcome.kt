@@ -26,8 +26,6 @@ data class TextRange(val start: Int, val end: Int) {
 /**
  * A clock that only moves forward and keeps counting while the device sleeps, in milliseconds
  * from an arbitrary origin (`SystemClock.elapsedRealtime()` on a device). Deadlines of the vault
- * session and of timed clips are measured on it.
+ * session and of timed clips are measured on it. It is the clock `:core` takes.
  */
-fun interface MonotonicClock {
-    fun nowMillis(): Long
-}
+typealias MonotonicClock = com.khm.snippets.core.vault.MonotonicClock

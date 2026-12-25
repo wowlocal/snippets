@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -20,9 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
@@ -65,6 +66,7 @@ enum class SettingsRowKind {
  * @param working An action row shows a 16 dp spinner and ignores taps while it runs.
  * @param highlighted Turning true flashes the container in `primaryContainer` (a settings
  *   search result): held 400 ms, faded over 300 ms.
+ * @param startInset How far the caller has inset the row from the pane's edges (a selected row).
  */
 @Composable
 fun SettingsRow(
@@ -77,6 +79,7 @@ fun SettingsRow(
     detailIsError: Boolean = false,
     working: Boolean = false,
     highlighted: Boolean = false,
+    startInset: Dp = 0.dp,
     onClick: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -98,24 +101,14 @@ fun SettingsRow(
     val leadingIcon = if (kind == SettingsRowKind.Attention) SnippetsIcon.Warning else icon
     val clickable = kind != SettingsRowKind.Value && kind != SettingsRowKind.Disabled && !working
 
-    val highlight = remember { Animatable(0f) }
-    LaunchedEffect(highlighted) {
-        if (highlighted) {
-            highlight.snapTo(1f)
-            delay(Motion.HIGHLIGHT_HOLD.toLong())
-            highlight.animateTo(0f, tween(Motion.HIGHLIGHT_FADE, easing = Motion.EasingStandard))
-        } else {
-            highlight.snapTo(0f)
-        }
-    }
-    val highlightColor = colors.primaryContainer
-
     ListItem(
         headlineContent = {
             Text(text = title, modifier = Modifier.testTag(tag + TestTags.Settings.TITLE), color = headlineColor)
         },
         modifier = modifier
-            .background(highlightColor.copy(alpha = highlight.value))
+            .settingsFlash(highlighted)
+            // A selected row is inset from the pane's edges; its content keeps its place.
+            .layoutInset(startInset)
             .then(if (clickable) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .testTag(tag),
         supportingContent = detail?.let {
@@ -147,6 +140,35 @@ fun SettingsRow(
     )
 }
 
+/** The flash of a search result: `primaryContainer`, held 400 ms, faded over 300 ms (components.md §12). */
+@Composable
+fun Modifier.settingsFlash(highlighted: Boolean): Modifier {
+    val highlight = remember { Animatable(0f) }
+    LaunchedEffect(highlighted) {
+        if (highlighted) {
+            highlight.snapTo(1f)
+            delay(Motion.HIGHLIGHT_HOLD.toLong())
+            highlight.animateTo(0f, tween(Motion.HIGHLIGHT_FADE, easing = Motion.EasingStandard))
+        } else {
+            highlight.snapTo(0f)
+        }
+    }
+    return background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = highlight.value))
+}
+
+/** Lets the row reach [inset] beyond its container on both sides, so its text does not move. */
+private fun Modifier.layoutInset(inset: Dp): Modifier = if (inset == 0.dp) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val extra = inset.roundToPx()
+        val placeable = measurable.measure(
+            constraints.copy(minWidth = constraints.maxWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra),
+        )
+        layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+    }
+}
+
 /**
  * A settings row with a switch; the whole row toggles. Test tags are `settings.row.<key>` with
  * `.title`, `.detail` and `.switch`.
@@ -161,36 +183,16 @@ fun SettingsSwitchRow(
     icon: SnippetsIcon? = null,
     detail: String? = null,
     enabled: Boolean = true,
+    highlighted: Boolean = false,
 ) {
     SwitchRow(
         title = title,
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = modifier,
+        modifier = modifier.settingsFlash(highlighted),
         tag = TestTags.settingsRow(key),
         supportingText = detail,
         enabled = enabled,
         icon = icon,
     )
-}
-
-@Preview(name = "Settings rows, light", widthDp = 375)
-@Composable
-private fun SettingsRowPreviewLight() = PreviewSurface(darkTheme = false, padded = false) { SettingsRowPreviewContent() }
-
-@Preview(name = "Settings rows, dark", widthDp = 375)
-@Composable
-private fun SettingsRowPreviewDark() = PreviewSurface(darkTheme = true, padded = false) { SettingsRowPreviewContent() }
-
-@Composable
-private fun SettingsRowPreviewContent() {
-    Column {
-        SettingsRow(key = "sync", title = "Sync", icon = SnippetsIcon.Sync, detail = "On. Last synced at 9:04 PM.")
-        SettingsRow(key = "lock-now", title = "Lock Now", kind = SettingsRowKind.Action, working = true)
-        SettingsRow(key = "repair", title = "Repair Sync", kind = SettingsRowKind.Attention, detail = "Rebuilds the sync state on this device.")
-        SettingsRow(key = "remove-vault", title = "Remove Secure Snippets from This Device", kind = SettingsRowKind.Destructive, icon = SnippetsIcon.Delete)
-        SettingsRow(key = "provider", title = "Sync Provider", kind = SettingsRowKind.Disabled, detail = "Turn off Sync This Library first.")
-        SettingsRow(key = "github", title = "Snippets on GitHub", kind = SettingsRowKind.Link, icon = SnippetsIcon.Info)
-        SettingsSwitchRow(key = "sync-library", title = "Sync This Library", checked = true, onCheckedChange = {})
-    }
 }

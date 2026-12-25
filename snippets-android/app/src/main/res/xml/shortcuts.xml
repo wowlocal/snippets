@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcuts (screens-system.md §5), in this order. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_new"
+        android:shortcutId="new-snippet"
+        android:shortcutLongLabel="@string/launcher_shortcut_new"
+        android:shortcutShortLabel="@string/launcher_shortcut_new">
+        <intent
+            android:action="com.khm.snippets.android.action.NEW_SNIPPET"
+            android:targetClass="com.khm.snippets.android.MainActivity"
+            android:targetPackage="@string/application_id" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_clipboard"
+        android:shortcutId="new-from-clipboard"
+        android:shortcutLongLabel="@string/launcher_shortcut_clipboard_long"
+        android:shortcutShortLabel="@string/launcher_shortcut_clipboard">
+        <intent
+            android:action="com.khm.snippets.android.action.NEW_FROM_CLIPBOARD"
+            android:targetClass="com.khm.snippets.android.MainActivity"
+            android:targetPackage="@string/application_id" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_search"
+        android:shortcutId="search"
+        android:shortcutLongLabel="@string/launcher_shortcut_search_long"
+        android:shortcutShortLabel="@string/launcher_shortcut_search">
+        <intent
+            android:action="com.khm.snippets.android.action.SEARCH"
+            android:targetClass="com.khm.snippets.android.MainActivity"
+            android:targetPackage="@string/application_id" />
+    </shortcut>
+</shortcuts>

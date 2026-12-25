@@ -29,15 +29,23 @@ sealed interface UiText {
     /** Sentences that follow each other, separated by one space. */
     @Immutable
     data class Sentences(val parts: List<UiText>) : UiText
+
+    /** One part per line: a heading and its list. */
+    @Immutable
+    data class Lines(val parts: List<UiText>) : UiText
 }
 
 fun uiText(@StringRes id: Int, vararg args: Any): UiText = UiText.Res(id, args.toList())
+
+/** The plural [id] for [quantity], which is also its only argument. */
+fun uiPlural(@PluralsRes id: Int, quantity: Int): UiText = UiText.Plural(id, quantity)
 
 fun UiText.resolve(resources: Resources): String = when (this) {
     is UiText.Res -> if (args.isEmpty()) resources.getString(id) else resources.getString(id, *resolvedArgs(args, resources))
     is UiText.Plural -> resources.getQuantityString(id, quantity, *resolvedArgs(args, resources))
     is UiText.Raw -> value
     is UiText.Sentences -> parts.joinToString(" ") { it.resolve(resources) }
+    is UiText.Lines -> parts.joinToString("\n") { it.resolve(resources) }
 }
 
 @Composable

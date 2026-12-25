@@ -3,6 +3,7 @@ package com.khm.snippets.android.platform
 import com.khm.snippets.android.data.MonotonicClock
 import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.theme.Motion
+import com.khm.snippets.core.vault.SecureClipboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -16,7 +17,11 @@ class PlatformInfo(val sdkInt: Int = android.os.Build.VERSION.SDK_INT) {
     /** Android 13+ confirms every copy with its own overlay, so the app adds no snackbar. */
     val showsSystemCopyConfirmation: Boolean get() = sdkInt >= ANDROID_13
 
+    /** Material You colours exist from Android 12 on. */
+    val hasDynamicColor: Boolean get() = sdkInt >= ANDROID_12
+
     private companion object {
+        const val ANDROID_12 = 31
         const val ANDROID_13 = 33
     }
 }
@@ -44,6 +49,7 @@ class ClipboardService(
     private var secureToken: ClipToken? = null
     private var secureJob: Job? = null
     private var secretJob: Job? = null
+    private var expired: ClipToken? = null
 
     /** The countdown row to show, or null. Both the library and the editor draw it. */
     val countdown: StateFlow<CountdownUi?> = countdownState.asStateFlow()
@@ -67,9 +73,8 @@ class ClipboardService(
     }
 
     /** A secure body: sensitive clip, countdown row, cleared at the deadline. */
-    fun copySecure(name: String, text: String) {
+    fun copySecure(name: String, text: String, lifetime: Long = secureClipLifetimeMillis) {
         forgetSecureClip()
-        val lifetime = secureClipLifetimeMillis
         val token = clipboard.write(text, sensitive = true)
         val deadline = clock.nowMillis() + lifetime
         secureToken = token
@@ -117,7 +122,28 @@ class ClipboardService(
     private fun clearUnlessReplaced(token: ClipToken): Boolean {
         if (clipboard.ownership(token) == ClipOwnership.Replaced) return false
         clipboard.clear()
+        expired = token
         return true
+    }
+
+    /**
+     * The window has focus again, so the clipboard can be read: a clip whose clearing the
+     * platform refused in the background (open-questions.md 2) is cleared now.
+     */
+    fun onForegrounded() {
+        val token = expired ?: return
+        expired = null
+        if (clipboard.ownership(token) == ClipOwnership.Ours) clipboard.clear()
+    }
+
+    /**
+     * This clipboard as `core.vault.SnippetCopier` uses it, for one copy of the snippet called
+     * [displayName]: the countdown row names it, the clip never does. Use on the main thread.
+     */
+    fun forSnippet(displayName: String): SecureClipboard = object : SecureClipboard {
+        override fun currentText(): String? = readText()
+        override fun writeOrdinaryText(text: String) = copyOrdinary(text)
+        override fun writeSecureText(text: String, lifetimeMillis: Long) = copySecure(displayName, text, lifetimeMillis)
     }
 
     private fun forgetSecureClip() {

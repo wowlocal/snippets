@@ -32,6 +32,16 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
         }
     }
 
+    /** Back to the library, whatever is open; then [id] in the editor. For content from outside. */
+    fun openFromOutside(id: String, focusBody: Boolean = false) {
+        returnToLibrary()
+        openEditor(id, focusBody)
+    }
+
+    fun returnToLibrary() {
+        while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
+
     /** Leaves the editor of [id], if it is on top. */
     fun closeEditor(id: String) {
         val top = backStack.lastOrNull()
@@ -47,6 +57,28 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
         navigate(SettingsRoute)
         val detail = pane ?: if (isTwoPane) SettingsSyncRoute else null
         if (detail != null && detail != SettingsRoute) navigate(detail)
+    }
+
+    /**
+     * Shows a pane of Settings: pushed on a phone, in place of the current one in two panes, so
+     * back never walks through the panes that were looked at.
+     */
+    fun openSettingsPane(pane: SettingsDestination, isTwoPane: Boolean) {
+        if (isTwoPane) while (backStack.size > 1 && paneRoleOf(backStack.last()) == PaneRole.Detail) backStack.removeAt(backStack.lastIndex)
+        navigate(pane)
+    }
+
+    /** The pane of Settings the detail pane shows, whatever is pushed inside it. */
+    val settingsPane: SettingsDestination?
+        get() {
+            val list = backStack.lastIndexOf(SettingsRoute)
+            return if (list < 0) null else backStack.getOrNull(list + 1) as? SettingsDestination
+        }
+
+    /** Up in the Settings list: leaves Settings together with every pane of it. */
+    fun leaveSettings() {
+        val list = backStack.lastIndexOf(SettingsRoute)
+        if (list > 0) while (backStack.size > list) backStack.removeAt(backStack.lastIndex)
     }
 
     /** Back and Up: the same decision as the system back button. */

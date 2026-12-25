@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher shortcuts name their target package; debug builds override it with their suffix. -->
+    <string name="application_id" translatable="false">com.khm.snippets.android</string>
+</resources>
