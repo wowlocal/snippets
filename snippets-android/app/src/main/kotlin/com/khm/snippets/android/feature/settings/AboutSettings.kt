@@ -196,7 +196,7 @@ private fun NoticeItem(notice: OpenSourceNotice, container: AppContainer) {
     AnimatedVisibility(visible = expanded) {
         val resources = LocalResources.current
         val text by produceState("", notice) {
-            value = withContext(container.dispatchers.io) { resources.openRawResource(notice.license.textRes).bufferedReader().use { it.readText() } }
+            value = withContext(container.dispatchers.io) { notice.license.text(resources) }
         }
         Text(
             text = text,
