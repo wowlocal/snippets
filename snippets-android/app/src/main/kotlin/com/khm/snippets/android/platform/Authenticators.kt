@@ -90,6 +90,10 @@ class DeviceVaultAuthenticator(private val authenticator: DeviceAuthenticator) :
         VaultAuthenticationReason.CreateRecoveryKey -> AuthReason.CreateRecoveryKey
         VaultAuthenticationReason.ExportBackup -> AuthReason.ExportBackup
         VaultAuthenticationReason.ImportBackup -> AuthReason.ImportBackup
+        VaultAuthenticationReason.ShareVaultWithGitLibrary -> AuthReason.GitCreateRecoveryCode
+        VaultAuthenticationReason.NewGitRecoveryCode -> AuthReason.GitNewRecoveryCode
+        VaultAuthenticationReason.ReplaceGitKeys -> AuthReason.GitReplaceKeys
+        VaultAuthenticationReason.FollowReplacedGitKeys -> AuthReason.GitMoveSecureSnippets
         is VaultAuthenticationReason.Other -> AuthReason.Other(reason.text)
     }
 }
