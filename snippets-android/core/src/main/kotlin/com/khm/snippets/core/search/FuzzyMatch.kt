@@ -1,6 +1,7 @@
 package com.khm.snippets.core.search
 
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 
 /**
  * Subsequence matching over case- and diacritic-folded `Character`s, with an optional

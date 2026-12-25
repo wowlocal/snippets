@@ -93,6 +93,58 @@ class FoundationJsonTest {
         }
     }
 
+    /** Every row is what `JSONDecoder().decode(Int64.self)` answered on macOS 27.2; `null` is an error. */
+    @Test
+    fun integersDecodeAsFoundationDecodesInt64() {
+        val measured = listOf(
+            "1" to 1L, "1.0" to 1L, "1e0" to 1L, "10e-1" to 1L, "0.1e1" to 1L, "-0" to 0L, "-0.0" to 0L, "0e99999999999999" to 0L, "1e-400" to 0L,
+            "1.0000000000000000001" to 1L, "0.0000000000000000000001e22" to 1L, "1.5" to null, "1e-20" to null, "1e999" to null,
+            "9223372036854775807" to Long.MAX_VALUE, "9223372036854775808" to null, "-9223372036854775808" to Long.MIN_VALUE, "-9223372036854775809" to null,
+            // Only plain digits reach the ends of the range.
+            "9223372036854775807.0" to null, "-9223372036854775808.0" to null, "9223372036854774784.0" to 9223372036854774784L, "9223372036854775295.0" to 9223372036854775295L,
+            "-9223372036854775296.0" to -9223372036854775296L, "1e18" to 1_000_000_000_000_000_000L, "1e19" to null,
+            // Beyond 2^53, where a double would round.
+            "9007199254740993" to 9007199254740993L, "9007199254740993.0" to 9007199254740993L, "9.007199254740993e15" to 9007199254740993L, "-90071992547409930e-1" to -9007199254740993L,
+            "0.9007199254740993e16" to 9007199254740993L, "9007199254740993000000000000000000000000000000000000e-36" to 9007199254740993L,
+            "0.00000000000000000000000000000000000000000000000000900719925474099300e66" to 9007199254740993L,
+            "9007199254740993.00000000000000000000000000000000000001" to 9007199254740993L, "9007199254740992.5" to 9007199254740992L, "12345678901234567.8" to 12345678901234567L,
+            "31902513165810010.6004" to null, "243635304056.369049048100e6" to null, "-54000368210340500007e-2" to null,
+            "01" to null, "-01" to null, "-" to null, "1." to null, "12345678901234567890123" to null,
+        )
+        for ((spelling, expected) in measured) {
+            val number = assertIs<FoundationJsonNode.Number>(parse(spelling))
+            assertEquals(spelling, number.spelling)
+            if (expected == null) assertFailsWith<FoundationJsonException>(spelling) { number.longValue() } else assertEquals(expected, number.longValue(), spelling)
+        }
+    }
+
+    @Test
+    fun theKeysOfAnObjectAreListedInFileOrderAsFirstSpelled() {
+        val members = assertIs<FoundationJsonNode.Object>(parse("{\"z\":1,\"e\\u0301\":2,\"a\":3,\"é\":4,\"z\":5}")).members()
+        assertEquals(listOf("z", "e\u0301", "a"), members.all.map { it.key })
+        assertEquals(listOf(1L, 2L, 3L), members.all.map { assertIs<FoundationJsonNode.Number>(it.value).longValue() })
+        assertEquals(emptyList(), assertIs<FoundationJsonNode.Object>(parse("{}")).members().all.toList())
+    }
+
+    @Test
+    fun theCompactLayoutIsOneLine() {
+        fun written(value: JsonValue) = String(FoundationJsonWriter.compact(value), Charsets.UTF_8)
+        assertEquals("[]", written(JsonValue.array()))
+        assertEquals("{}", written(JsonValue.obj()))
+        assertEquals("\"a\\/b\"", written(JsonValue.of("a/b")))
+        assertEquals(
+            "{\"a\":[1,null,true,{\"x\":0.5}],\"b\":{\"c\":[]},\"é\":false}",
+            written(
+                JsonValue.obj(
+                    "é" to JsonValue.of(false),
+                    "b" to JsonValue.obj("c" to JsonValue.array()),
+                    "a" to JsonValue.array(JsonValue.of(1), JsonValue.Null, JsonValue.of(true), JsonValue.obj("x" to JsonValue.of(0.5))),
+                ),
+            ),
+        )
+        assertFailsWith<FoundationJsonWriter.NonFiniteNumber> { written(JsonValue.of(Double.NaN)) }
+    }
+
     @Test
     fun theFirstOfTwoEqualKeysWinsAndEqualIsCanonicalEquivalence() {
         val members = assertIs<FoundationJsonNode.Object>(parse("{\"a\":1,\"a\":2,\"\\u0061\":3,\"é\":4,\"e\\u0301\":5}")).members()

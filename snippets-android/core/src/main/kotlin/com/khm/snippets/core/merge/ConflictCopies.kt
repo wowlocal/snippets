@@ -10,8 +10,8 @@ import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.crypto.Uuids
 import com.khm.snippets.core.model.SnippetDisplayOrder
 import com.khm.snippets.core.model.SnippetTagging
-import com.khm.snippets.core.search.SwiftStrings
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.Collections
 import java.util.UUID

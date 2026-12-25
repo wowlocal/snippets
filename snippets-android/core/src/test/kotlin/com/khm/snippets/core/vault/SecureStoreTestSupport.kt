@@ -2,26 +2,16 @@ package com.khm.snippets.core.vault
 
 import com.khm.snippets.core.clock.Hlc
 import com.khm.snippets.core.codec.SnippetLibraryCodec
+import com.khm.snippets.core.library.LibraryTransaction
 import com.khm.snippets.core.model.Snippet
+import com.khm.snippets.core.state.SyncState
+import com.khm.snippets.core.state.SyncStateFile
 import java.nio.file.Files
 import java.util.UUID
 import kotlin.coroutines.EmptyCoroutineContext
 
 /** Simulates the process dying at this point: not an `Exception`, so no rollback code catches it. */
 internal class SimulatedCrash : Error("the process died here")
-
-/** Keeps the move marker in memory, as `Sync/state.json` does on disk, and records what was written. */
-internal class RecordingMarkers : MoveMarkerStore {
-    var current: MoveMarker = MoveMarker.None
-    val written = ArrayList<MoveMarker>()
-
-    override fun read(): MoveMarker = current
-
-    override fun write(marker: MoveMarker) {
-        current = marker
-        written.add(marker)
-    }
-}
 
 /** A sync bookkeeping that records the calls the store makes and can refuse or fail any of them. */
 internal class RecordingSync : SecureSyncBookkeeping {
@@ -99,7 +89,6 @@ internal class Components(
     val keys: FaultyKeyStore = FaultyKeyStore(),
     val policy: MutablePolicy = MutablePolicy(),
     val sync: RecordingSync = RecordingSync(),
-    val markers: RecordingMarkers = RecordingMarkers(),
     idleWindowMillis: Long = VaultSession.DEFAULT_IDLE_WINDOW_MILLIS,
 ) {
     val io = FaultyIo()
@@ -110,9 +99,14 @@ internal class Components(
     /** Seconds since 2001, read by the store for `updatedAt`. */
     var now: Double = at(1000.0)
 
+    init {
+        // As every launch does before it builds the store: the move marker lives in this file.
+        SyncStateFile(scratch.locations).loadOrCreate(1_000) { SyncState(THIS_DEVICE) }
+    }
+
     val store = SecureSnippetStore(
         session, keys, scratch.locations, deviceId = THIS_DEVICE,
-        policy = policy, sync = sync, markers = markers, io = io, now = { now },
+        policy = policy, sync = sync, io = io, libraryIo = io, now = { now },
     )
 
     val reveal = VaultAuthenticationReason.Reveal("a snippet")
@@ -123,6 +117,9 @@ internal class Components(
 
     fun library(): List<Snippet> =
         if (scratch.library.isFile) SnippetLibraryCodec.decode(Files.readAllBytes(scratch.library.toPath())) else emptyList()
+
+    /** The move marker as the next launch would read it from `Sync/state.json`. */
+    fun marker(): LibraryTransaction.CrashMarker = LibraryTransaction(scratch.locations).pendingMarker()
 
     fun libraryText(): String = String(Files.readAllBytes(scratch.library.toPath()), Charsets.UTF_8)
 
@@ -140,7 +137,7 @@ internal class Components(
 
     /** A second stack on the same files and key store: the app after a restart. */
     fun restarted(label: String = "restart"): Components =
-        Components(label, scratch = scratch, keys = keys, policy = policy, sync = sync, markers = markers)
+        Components(label, scratch = scratch, keys = keys, policy = policy, sync = sync)
 
     fun destroy() = scratch.destroy()
 }

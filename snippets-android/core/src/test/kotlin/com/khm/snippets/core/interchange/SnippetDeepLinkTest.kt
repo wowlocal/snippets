@@ -183,15 +183,11 @@ class SnippetDeepLinkTest {
      * 352 links through Swift: whether `URL(string:)` takes the text at all, `canHandle`,
      * `isCreationLink`, and the snippet or the error. Text Swift's `URL(string:)` refuses
      * never reaches `SnippetDeepLink` there; here it is an unsupported link.
-     *
-     * One row differs by design, see the comment on the integer decoder: a `version` of
-     * 9223372036854775807 is `invalidPayload` here and `unsupportedVersion` in Swift.
      */
     @Test
     fun linksAreJudgedAsSwiftJudgesThem() {
         val rows = UtilitiesFixture.rows("swift-links.tsv")
         assertEquals(352, rows.size)
-        var deviations = 0
         for (row in rows) {
             val url = UtilitiesFixture.text(row[0])
             val label = UtilitiesFixture.scalars(if (url.length > 300) url.take(300) + "…" else url)
@@ -209,16 +205,27 @@ class SnippetDeepLinkTest {
                 continue
             }
             val actual = assertFailsWith<SnippetDeepLink.Failure>(label) { SnippetDeepLink.snippet(url) }.error
-            val wanted = error(row[5])
-            if (wanted == SnippetDeepLink.Error.UNSUPPORTED_VERSION && actual == SnippetDeepLink.Error.INVALID_PAYLOAD) {
-                val payload = String(Base64Url.decode(url.substringAfter("data=")) ?: fail(label), Charsets.UTF_8)
-                assertTrue(payload.contains("\"version\":9223372036854775807}"), label)
-                deviations += 1
-                continue
-            }
-            assertEquals(wanted, actual, label)
+            assertEquals(error(row[5]), actual, label)
         }
-        assertEquals(1, deviations)
+    }
+
+    /** Hosts with a U+FEFF or other mapped text, as `URL(string:)?.host` reads them (measured, macOS 27.2). */
+    @Test
+    fun aHostIsMappedOnlyWhereItIsWrittenRaw() {
+        val bom = "\uFEFF"
+        val accepted = listOf(
+            "${bom}share", "$bom${bom}share", "s${bom}hare", "share$bom", "${bom}SHARE", "${bom}share:80", "x@${bom}share", "${bom}x@share",
+            "%EF%BB%BFshare", "$bom%EF%BB%BFshare", "$bom%53hare", "${bom}sh%61re", "\uFF53hare", "\u00ADshare", "\u200Bshare",
+        )
+        for (host in accepted) assertTrue(SnippetDeepLink.canHandle("snippets://$host?data=x"), UtilitiesFixture.scalars(host))
+        assertTrue(SnippetDeepLink.isCreationLink("snippets://${bom}new?name=a"))
+        assertTrue(SnippetDeepLink.isCreationLink("snippets://$bom%4eew?name=a"))
+        val refused = listOf(
+            // An escape is decoded after the mapping, and only one U+FEFF at the start is dropped.
+            "%EF%BB%BF%EF%BB%BFshare", "$bom%EF%BB%BF%EF%BB%BFshare", "sh%EF%BB%BFare", "share%EF%BB%BF", "%EF%BD%93hare", "%C2%ADshare", "%E2%80%8Bshare",
+            bom, "%EF%BB%BF", "[${bom}share]", "[%73hare]", "[%EF%BB%BFshare]", "$bom%FFshare", "sh${bom}are%",
+        )
+        for (host in refused) assertFalse(SnippetDeepLink.canHandle("snippets://$host?data=x"), UtilitiesFixture.scalars(host))
     }
 
     /** Six snippets with every kind of character that needs a JSON escape, as `JSONEncoder` spells them. */

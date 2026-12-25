@@ -2,8 +2,8 @@ package com.khm.snippets.core.assist
 
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
-import com.khm.snippets.core.search.SwiftStrings
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 
 /**
  * How one keyword relates to another enabled keyword, in the terms of the expansion

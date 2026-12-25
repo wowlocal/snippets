@@ -1,10 +1,12 @@
 package com.khm.snippets.core.vault
 
 import com.khm.snippets.core.canonical.JsonValue
+import com.khm.snippets.core.crypto.AesGcm
 import com.khm.snippets.core.crypto.KeyWrap
 import com.khm.snippets.core.crypto.RecoveryKey
 import com.khm.snippets.core.crypto.SnippetCrypto
 import com.khm.snippets.core.crypto.filled
+import com.khm.snippets.core.library.LibraryTransaction.CrashMarker
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.IOException
@@ -20,6 +22,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -723,7 +726,7 @@ class SecureSnippetStoreTest {
         assertFalse(c.store.isSecure(id(2)))
         assertEquals(emptyList(), c.vaultOnDisk()!!.records)
         assertFailsWith<SecureSnippetStore.Failure.NotSecure> { c.store.demote(id(2)) }
-        assertEquals(MoveMarker.None, c.markers.current)
+        assertSame(CrashMarker.None, c.marker())
     }
 
     /** `testPromotionDoesNotCopyUnnamedSnippetBodyIntoPlaintextNameMetadata` */
@@ -747,27 +750,31 @@ class SecureSnippetStoreTest {
         c.writeLibrary(snippet(1), snippet(2))
         c.session.unlock(c.reveal).fill(0)
         val events = ArrayList<String>()
-        c.io.afterWrite = { events.add("file:${it.name}") }
+        c.io.afterWrite = { events.add(if (it.name == "state.json") "marker:${c.marker()}" else "file:${it.name}") }
         c.sync.onEvent = { events.add("sidecar:${it.substringBefore(':')}") }
-        val markersBefore = c.markers.written.size
 
         c.store.promote(id(2))
         assertEquals(
             listOf(
                 "sidecar:move", "sidecar:promotion", // the ciphertext sidecar entry, before any primary file moves
                 "file:snippets.json", // the intermediate library, which still holds the source
+                "marker:${CrashMarker.Promoting(id(2))}",
                 "file:vault.json", // the destination
                 "file:snippets.json", // the source goes last
+                "marker:None",
             ),
             events,
         )
-        assertEquals(listOf(MoveMarker.Promoting(id(2)), MoveMarker.None), c.markers.written.drop(markersBefore))
 
         events.clear()
-        val markersMid = c.markers.written.size
         c.store.demote(id(2))
-        assertEquals(listOf("sidecar:move", "sidecar:demotion", "file:snippets.json", "file:vault.json"), events)
-        assertEquals(listOf(MoveMarker.Demoting(id(2)), MoveMarker.None), c.markers.written.drop(markersMid))
+        assertEquals(
+            listOf(
+                "sidecar:move", "sidecar:demotion", "file:snippets.json",
+                "marker:${CrashMarker.Demoting(id(2))}", "file:vault.json", "marker:None",
+            ),
+            events,
+        )
     }
 
     /** Each failure point of a promotion: the snippet is in at least one file afterwards, and reconcile completes it. */
@@ -779,7 +786,10 @@ class SecureSnippetStoreTest {
                 c.writeLibrary(snippet(1), snippet(2, content = "PROMOTE-BODY"))
                 kotlinx.coroutines.runBlocking { c.session.unlock(c.reveal) }.fill(0)
                 var writes = 0
-                c.io.beforeWrite = { _, _ -> if (++writes == failingWrite) throw IOException("write $failingWrite failed") }
+                // The marker's writes are best effort and tested on their own.
+                c.io.beforeWrite = { file, _ ->
+                    if (file.name != "state.json" && ++writes == failingWrite) throw IOException("write $failingWrite failed")
+                }
 
                 assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.promote(id(2)) }
                 c.io.beforeWrite = { _, _ -> }
@@ -796,7 +806,7 @@ class SecureSnippetStoreTest {
                     // The vault landed, the source was not removed: a duplicate with a marker.
                     else -> {
                         assertTrue(inLibrary && inVault, "write $failingWrite")
-                        assertEquals(MoveMarker.Promoting(id(2)), c.markers.current)
+                        assertEquals(CrashMarker.Promoting(id(2)), c.marker())
                     }
                 }
 
@@ -813,7 +823,7 @@ class SecureSnippetStoreTest {
                     kotlinx.coroutines.runBlocking { restarted.session.unlock(restarted.reveal) }.fill(0)
                     assertEquals("PROMOTE-BODY", restarted.store.content(id(2)))
                 }
-                if (failingWrite == 3) assertEquals(MoveMarker.None, restarted.markers.current)
+                if (failingWrite == 3) assertSame(CrashMarker.None, restarted.marker())
             } finally {
                 c.destroy()
             }
@@ -833,15 +843,42 @@ class SecureSnippetStoreTest {
         c.io.beforeWrite = { _, _ -> }
 
         assertTrue(c.library().any { it.id == id(2) } && c.vaultOnDisk()!!.records.any { it.id == id(2) }, "a duplicate, never a loss")
-        assertEquals(MoveMarker.Demoting(id(2)), c.markers.current)
+        assertEquals(CrashMarker.Demoting(id(2)), c.marker())
 
         val restarted = c.restarted("demote-restart")
         assertEquals(1, restarted.store.reconcileInterruptedMove())
         assertEquals("DEMOTE-BODY", restarted.library().single { it.id == id(2) }.content, "the user asked for an ordinary snippet")
         assertEquals(emptyList(), restarted.vaultOnDisk()!!.records)
         assertFalse(restarted.store.isSecure(id(2)))
-        assertEquals(MoveMarker.None, restarted.markers.current)
+        assertSame(CrashMarker.None, restarted.marker())
         assertEquals(0, restarted.store.reconcileInterruptedMove(), "reconcile is idempotent")
+    }
+
+    /** Trying again instead of restarting finishes the demotion and leaves one row, with the later of the two copies. */
+    @Test fun retryingAFailedDemotionLeavesOneCopyWithTheLatestBody() {
+        for (editedAfterwards in listOf("neither", "ordinary", "secure")) withComponents("demote-retry-$editedAfterwards") { c ->
+            c.createVault()
+            c.writeLibrary(snippet(1), snippet(2, content = "first body"))
+            c.session.unlock(c.reveal).fill(0)
+            c.store.promote(id(2))
+            c.now = at(2_000.0)
+            c.io.beforeWrite = { file, _ -> if (file == c.scratch.vault) throw IOException("vault write failed") }
+            assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.demote(id(2)) }
+            c.io.beforeWrite = { _, _ -> }
+
+            c.now = at(3_000.0)
+            when (editedAfterwards) {
+                "ordinary" -> c.writeLibrary(*c.library().map { if (it.id == id(2)) it.copy(content = "later body", updatedAt = c.now) else it }.toTypedArray())
+                "secure" -> c.store.setContent("later body", id(2))
+            }
+            c.now = at(4_000.0)
+            c.store.demote(id(2))
+
+            assertEquals(listOf(id(2), id(1)), c.library().map { it.id }, editedAfterwards)
+            assertEquals(if (editedAfterwards == "neither") "first body" else "later body", c.library().first().content, editedAfterwards)
+            assertEquals(emptyList(), c.vaultOnDisk()!!.records, editedAfterwards)
+            assertSame(CrashMarker.None, c.marker())
+        }
     }
 
     /** With no marker at all the vault wins: plaintext of a secret left in snippets.json is the worse mistake. */
@@ -852,7 +889,7 @@ class SecureSnippetStoreTest {
         c.store.promote(id(2))
         // The plaintext copy reappears (an old backup of snippets.json restored over the file).
         c.writeLibrary(snippet(1), snippet(2, content = "DUPLICATE-BODY"))
-        c.markers.current = MoveMarker.None
+        assertSame(CrashMarker.None, c.marker())
 
         assertEquals(1, c.store.reconcileInterruptedMove())
 
@@ -1282,6 +1319,38 @@ class SecureSnippetStoreTest {
         val asked = c.owner.count.get()
         c.store.resealIntoLibraryVault(identity, code, reason)
         assertEquals(asked, c.owner.count.get())
+    }
+
+    /** Only the code's own failures are an incorrect code: never a cipher that does not work, or a damaged wrap. */
+    @Test fun aFailureOfTheCipherOrTheWrapIsNotAnIncorrectRecoveryCode() = withComponents("unwrap-failures") { c ->
+        val code = RecoveryKey.generate()
+        val identity = identityOf(RealVault("k-library"), code)
+        val reason = VaultAuthenticationReason.Other("Move secure snippets to the library's new key")
+
+        suspend fun check(steps: suspend (suspend (LibraryVaultIdentity, ByteArray) -> Unit) -> Unit) {
+            steps { published, recovery -> c.store.joinLibraryVault(published, recovery) }
+            c.createVault()
+            c.session.unlock(c.reveal).fill(0)
+            c.store.addSecure("one", "one", "body".toByteArray(), emptyList(), true, false)
+            c.session.lock()
+            steps { published, recovery -> c.store.resealIntoLibraryVault(published, recovery, reason) }
+        }
+        check { attempt ->
+            val before = c.scratch.bytes()
+            val keysBefore = c.keys.inner.storedKeyIds
+            val original = AesGcm.transformation
+            AesGcm.transformation = "AES/GCM/NoSuchPadding"
+            try {
+                assertFailsWith<SnippetCrypto.Failure.CryptoUnavailable> { attempt(identity, code) }
+            } finally {
+                AesGcm.transformation = original
+            }
+            assertFailsWith<SecureSnippetStore.LibraryVaultFailure.IncorrectRecoveryCode> { attempt(identity, RecoveryKey.generate()) }
+            assertFailsWith<SecureSnippetStore.LibraryVaultFailure.IncorrectRecoveryCode> { attempt(identity, ByteArray(3)) }
+            assertFailsWith<SecureSnippetStore.LibraryVaultFailure.Unreadable> { attempt(identity.copy(wrapRecovery = "v1.damaged"), code) }
+            assertContentEquals(before, c.scratch.bytes())
+            assertEquals(keysBefore, c.keys.inner.storedKeyIds)
+        }
     }
 
     @Test fun secureSnippetsWhoseKeyIsGoneCannotBeMovedUnderAnotherKey() = withComponents("reseal-keyless") { c ->
