@@ -109,7 +109,12 @@ class SecureSnippetStore(
         class InvalidSetupTicket : Failure("that secure-snippet setup has already finished")
         class RecoveryUnavailable : Failure("this vault has no recovery key")
         class InvalidUtf8 : Failure("the secure snippet is not valid UTF-8")
-        class Transaction(val detail: String) : Failure(detail)
+        open class Transaction(val detail: String) : Failure(detail)
+
+        /** The record carries metadata of a newer build that an ordinary snippet could not keep. */
+        class NewerMetadata : Transaction(
+            "this secure snippet contains metadata from a newer build; update Snippets before making it non-secure",
+        )
 
         /** The vault is here and its key is not (Swift: `sharedVaultKeyMissing`). Restore it with the recovery key or a backup. */
         class VaultKeyMissing : Failure("the secure-snippets key is not on this device")
@@ -1327,10 +1332,7 @@ class SecureSnippetStore(
                 if (index < 0) throw Failure.NotSecure()
                 val record = vault.records[index]
                 if (!supportsDemotion(record.x)) {
-                    throw Failure.Transaction(
-                        "this secure snippet contains metadata from a newer build; update " +
-                            "Snippets before making it non-secure",
-                    )
+                    throw Failure.NewerMetadata()
                 }
                 // Decrypt the locked snapshot that is about to be removed, not the copy in
                 // memory: that one may predate a concurrent edit of the body.
