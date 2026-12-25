@@ -58,7 +58,7 @@ Orchestrator's running plan. Updated as waves finish.
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
 | `sync.engine` | in progress (`android/engine`) |
 | `git` (SSH connector, setup) | in progress (`android/git-setup`) |
-| `store` | in progress (`android/store`) |
+| `store` | done; not wired to the app yet |
 | `sync.app` (bridge, coordinator, provider selection) | after engine and store |
 | `icloud` | designed (`spec/05-icloud.md`); waits for the owner's experiments E1-E6 |
 | `cloud` (Snippets Cloud) | last |
@@ -98,6 +98,12 @@ Orchestrator's running plan. Updated as waves finish.
   library changed mid-round), the next round publishes the copy's deletion. Checkpoint repair also
   drops an edit that was offered but never reached the server. Six smaller journal/engine defects
   in the same report. Fixed in Kotlin; the owner was asked about the Apple apps on 2026-12-25.
+- **Swift undo can bring back plaintext** (Mac and iPad; checked with the real
+  `SyncMerge.rebaseSnapshot`): a snippet edited in this session and then made secure keeps its
+  earlier plaintext in the undo history, and undo writes it back beside the secure record. Fix:
+  erase the snippet from the history on promotion. Kotlin already does.
+- Swift writes an encrypted backup without pending edits when they cannot be saved, silently (read,
+  not reproduced; Kotlin refuses the backup).
 - After a move of a secure snippet fails without a crash, Swift keeps both copies until relaunch
   and an edit to the losing copy is dropped.
 - Plain-text Git: a hand-made copy that keeps the `-<id8>.md` ending and sorts first takes over the
@@ -111,6 +117,10 @@ Orchestrator's running plan. Updated as waves finish.
 - App UI is built against contracts with fakes first, then wired to `:core`.
 
 ## Follow-ups queue (small, do in a consolidation pass)
+
+- App wiring: `restore` returning `Success(false)` means already restored; the store does not treat
+  a draft of only spaces as blank (the app's fake does); `flush()` rewrites the whole file, so
+  measure it on a slow phone; `BackupMerge.plan` compares every pair and is slow for large backups.
 
 - `core.merge.ConflictCopies` refuses conflict dates before 1582 for ordinary copies, which would
   stop sync; use Foundation's date like the projection does for secure copies.
