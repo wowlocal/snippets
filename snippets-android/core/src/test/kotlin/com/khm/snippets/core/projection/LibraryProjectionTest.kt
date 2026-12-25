@@ -247,6 +247,18 @@ class LibraryProjectionTest {
         assertFailsWith<MergeFailure.MalformedContentConflict> { LibraryProjection.vaultRecord(wrong) }
     }
 
+    @Test fun selfConsistentV1VariantWithUnapprovedSourceExtensionFailsBeforeVaultCarrier() {
+        val conflict = SecureConflict()
+        val members = LinkedHashMap(conflict.variantValue.objectOrNull!!)
+        members["x"] = JsonValue.Object(members.getValue("x").objectOrNull!! + ("futureNested" to text("must remain wire-only")))
+        members.remove("copyID")
+        val fingerprint = SyncEnvelope.sha256Hex(CanonicalJson.encode(JsonValue.Object(members)))
+        members["copyID"] = text(ConflictCopies.copyId(conflict.variant.sourceId, fingerprint).toString())
+        val selfConsistent = conflict.survivor.withoutConflict(conflict)
+            .withExtension(ConflictCopies.CONTENT_CONFLICT_V1_EXTENSION_PREFIX + fingerprint, JsonValue.Object(members))
+        assertFailsWith<MergeFailure.MalformedContentConflict> { LibraryProjection.vaultRecord(selfConsistent) }
+    }
+
     @Test fun structurallyWellFormedFutureVariantIsOpaquePreservedAndBlocksDeletion() {
         val conflict = SecureConflict()
         val futureKey = "contentConflict.v2." + "a".repeat(64)

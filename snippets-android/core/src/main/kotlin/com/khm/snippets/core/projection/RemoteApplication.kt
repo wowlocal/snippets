@@ -331,7 +331,7 @@ object RemoteApplication {
         val keyring = if (variants.isEmpty() && unauthenticated.isEmpty()) null else keyringFor(vault, key) ?: return allDeferred()
         checkEvidence(preparedEvidence, variants, heldCopyIntents, keyring, vault, everyIntentNeedsVault = true)
 
-        if (expectedPrimary.any { (id, expected) -> library.primaryState(id) != expected }) {
+        if (!library.matches(expectedPrimary)) {
             return Applied(
                 library, deferredIds = prepared.deferredIds, incompatibleVaultIds = prepared.incompatibleVaultIds,
                 retryIds = sorted(applicable.map { it.id }),
@@ -399,7 +399,7 @@ object RemoteApplication {
         if (vault == null || keyring == null) return Applied(library, deferredIds = sources.map { it.id })
         val variants = variantsOf(sources)
         checkEvidence(preparedEvidence, variants, heldCopyIntents, keyring, vault, everyIntentNeedsVault = false)
-        if (expectedPrimary.any { (id, expected) -> library.primaryState(id) != expected }) {
+        if (!library.matches(expectedPrimary)) {
             return Applied(library, retryIds = sorted(sources.map { it.id }))
         }
         val work = Work(library)
@@ -635,6 +635,7 @@ object RemoteApplication {
      * echo of what the vault holds: that was authenticated when it was installed.
      */
     private fun needsAuthentication(envelope: SyncEnvelope, isCopy: Boolean, vault: VaultDocument?): Boolean {
+        if (!isCopy && !isUnstampedLive(envelope)) return false
         val record = vault?.record(envelope.id)
         if (isCopy && (record == null || !LibraryProjection.matchesExactSecurePrimary(envelope, record, vault.kid))) return true
         return isUnstampedLive(envelope) && (vault == null || !isUnstampedEcho(envelope, vault))

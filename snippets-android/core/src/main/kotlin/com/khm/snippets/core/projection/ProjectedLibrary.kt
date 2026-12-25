@@ -36,8 +36,9 @@ class ProjectedLibrary private constructor(
          *
          * @param vaultLoaded whether the running vault store holds a vault. When it does
          *   and [library] has none, the file vanished underneath it.
-         * @param sidecar the sidecar as loaded; when the file is missing, the one this
-         *   process last wrote, or `null` to use [agreed] in its place.
+         * @param sidecar the sidecar as loaded; when the file is missing, the last one this
+         *   process got from here or from [ProjectionSidecar.afterApplying], written or not;
+         *   `null` when there is none, which uses [agreed] in its place.
          * @param agreed the confirmed base overlaid with the journal's pending intent.
          * @throws LibrarySyncFailure instead of a projection in which records are missing
          *   because their file is, or that carries conflict data no device could accept.
@@ -79,23 +80,7 @@ class ProjectedLibrary private constructor(
             val receipts = if (vault == null) emptyMap() else vault.localConflictInstallReceipts
                 ?: throw LibrarySyncFailure(LibrarySyncFailure.Problem.CONFLICT_RECEIPTS_MALFORMED)
 
-            return ProjectedLibrary(envelopes, primaryStates(library), receipts, metadata.replacedBy(envelopes))
-        }
-
-        /** [LibrarySnapshot.primaryState] of every id, in one pass. */
-        private fun primaryStates(library: LibrarySnapshot): Map<UUID, PrimaryState> {
-            val states = HashMap<UUID, PrimaryState>()
-            for (snippet in library.snippets) if (snippet.id !in states) states[snippet.id] = PrimaryState.Plain(snippet)
-            val vault = library.vault ?: return states
-            for (record in vault.records) {
-                when (val known = states[record.id]) {
-                    null -> states[record.id] = PrimaryState.Secure(record, vault.kid, vault.vaultSalt)
-                    is PrimaryState.Plain ->
-                        states[record.id] = PrimaryState.Duplicate(known.snippet, record, vault.kid, vault.vaultSalt)
-                    else -> Unit
-                }
-            }
-            return states
+            return ProjectedLibrary(envelopes, library.primaryStates(), receipts, metadata.replacedBy(envelopes))
         }
     }
 }

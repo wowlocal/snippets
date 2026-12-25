@@ -305,7 +305,10 @@ class ProjectionInteropTest {
                 if (pushed == 0 && now == submitted) return if (compare) compare() else Unit
                 submitted = now
             }
-            error("the devices never settle")
+            error(
+                "the devices never settle; waiting here ${kotlin.waiting}, last pushed " +
+                    kotlin.lastPushed.map { "$it x=${it.x.keys.map { key -> key.take(24) }}" },
+            )
         }
 
         private fun compare() {

@@ -12,7 +12,7 @@ import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.merge.SwiftSemantics
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
-import com.khm.snippets.core.search.SwiftStrings
+import com.khm.snippets.core.text.SwiftStrings
 import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.vault.VaultRecord
 import com.khm.snippets.core.wire.SyncEnvelope
@@ -121,14 +121,14 @@ object LibraryProjection {
         mergedKnowledge(
             weaker = projected?.takeIf { isExactPlain(it, fields) },
             stronger = agreed?.takeIf { isExactPlain(it, fields) },
-        )?.let { return it.copy(x = withoutVaultMembers(it.x)) }
+        )?.let { return withoutVaultMembers(it) }
 
         val known = mergedKnowledge(weaker = projected, stronger = agreed)
         return SyncEnvelope(
             id = snippet.id,
             hlc = localClock(snippet.updatedAt, stored = null, ancestor = known?.hlc, deviceId = deviceId),
             origin = deviceId, secure = false, deleted = false, fields = fields,
-            x = withoutVaultMembers(known?.x ?: emptyMap()),
+            x = known?.let(::withoutVaultMembers)?.x ?: emptyMap(),
         )
     }
 
@@ -379,11 +379,17 @@ object LibraryProjection {
         if (weaker == null) return stronger
         if (stronger == null) return weaker
         val newest = if (weaker.hlc >= stronger.hlc) weaker else stronger
+        // The usual case. Keeping the instance lets the sidecar reuse what it has encoded.
+        if (sameBag(weaker.x, stronger.x)) return newest
         val extensions = LinkedHashMap(newest.x)
         mergeExtensions(weaker.x, extensions, authoritative = false)
         mergeExtensions(stronger.x, extensions, authoritative = true)
         return newest.copy(x = extensions)
     }
+
+    /** Whether two bags hold the same strings and nothing else, so that their union is either of them. */
+    private fun sameBag(first: Map<String, JsonValue>, second: Map<String, JsonValue>): Boolean =
+        first.size == second.size && first.all { (key, value) -> value.utf8OrNull != null && second[key] == value }
 
     private fun mergeExtensions(
         source: Map<String, JsonValue>,
@@ -404,11 +410,12 @@ object LibraryProjection {
      * The hash and the vault id describe sealed bytes. Known from before a demotion, they
      * would lie about a plain body and wedge the next three-way merge.
      */
-    private fun withoutVaultMembers(extensions: Map<String, JsonValue>): Map<String, JsonValue> {
-        val kept = LinkedHashMap(extensions)
+    private fun withoutVaultMembers(envelope: SyncEnvelope): SyncEnvelope {
+        if (listOf(VAULT_CONTENT_HASH, VAULT_KEY_ID).none { SwiftSemantics.get(envelope.x, it) != null }) return envelope
+        val kept = LinkedHashMap(envelope.x)
         SwiftSemantics.set(kept, VAULT_CONTENT_HASH, null)
         SwiftSemantics.set(kept, VAULT_KEY_ID, null)
-        return kept
+        return envelope.copy(x = kept)
     }
 
     /**

@@ -50,6 +50,10 @@ internal class KotlinDevice(
     var waiting: Set<UUID> = emptySet()
         private set
 
+    /** What the last round pushed: for the message of a test in which two devices never settle. */
+    var lastPushed: List<SyncEnvelope> = emptyList()
+        private set
+
     private fun write(next: LibrarySnapshot) {
         library = next.reread()
     }
@@ -161,11 +165,10 @@ internal class KotlinDevice(
         write(applied.library)
         sidecar = before.sidecar.afterApplying(applied.appliedEnvelopes)
         waiting = (prepared.deferredIds + applied.deferredIds).toSet()
-        for (remote in changed) {
-            if (remote.id in waiting) continue
-            agreed[remote.id] = remote
-            versions[remote.id] = fetched.getValue(remote.id).recordVersion
-        }
+        for (remote in changed) if (remote.id !in waiting) agreed[remote.id] = remote
+        // Also for a record that came back unchanged: the Swift engine submits a source again
+        // to release it after its copy, and only the generation is new.
+        for (record in fetched.values) if (record.id !in waiting) versions[record.id] = record.recordVersion
         return push(backend)
     }
 
@@ -194,6 +197,7 @@ internal class KotlinDevice(
         } + agreed.values.filter {
             !it.deleted && it.id !in waiting && it.id !in current && !ConflictCopies.hasUnresolvedContentConflict(it)
         }.map(::deletion)
+        lastPushed = pending
         if (pending.isEmpty()) return 0
         val accepted = backend.push(pending.map { WireCodec.seal(it, sealer).copy(recordVersion = versions[it.id]) })
         val stored = backend.fetch().associateBy { it.id }

@@ -37,6 +37,28 @@ data class LibrarySnapshot(
         }
     }
 
+    /** [primaryState] of every id, in one pass. */
+    internal fun primaryStates(): Map<UUID, PrimaryState> {
+        val states = HashMap<UUID, PrimaryState>()
+        for (snippet in snippets) if (snippet.id !in states) states[snippet.id] = PrimaryState.Plain(snippet)
+        if (vault == null) return states
+        for (record in vault.records) {
+            when (val known = states[record.id]) {
+                null -> states[record.id] = PrimaryState.Secure(record, vault.kid, vault.vaultSalt)
+                is PrimaryState.Plain ->
+                    states[record.id] = PrimaryState.Duplicate(known.snippet, record, vault.kid, vault.vaultSalt)
+                else -> Unit
+            }
+        }
+        return states
+    }
+
+    /** Whether every id of [expected] still holds what it held then. */
+    internal fun matches(expected: Map<UUID, PrimaryState>): Boolean {
+        val states = primaryStates()
+        return expected.all { (id, state) -> (states[id] ?: PrimaryState.Absent) == state }
+    }
+
     override fun toString(): String = "LibrarySnapshot(snippets=${snippets.size}, records=${vault?.records?.size})"
 }
 

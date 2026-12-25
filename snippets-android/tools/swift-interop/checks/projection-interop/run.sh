@@ -37,7 +37,7 @@ export PROJECTION_INTEROP_TOOL="$here/.build/debug/projection-interop"
 (cd "$here" && xcrun swift build)
 
 status=0
-(cd "$android" && ./gradlew :core:test --rerun -q --tests 'com.khm.snippets.core.projection.ProjectionInteropTest') || status=$?
+(cd "$android" && ./gradlew :core:test --rerun -q --tests 'com.khm.snippets.core.projection.ProjectionInteropTest.live*') || status=$?
 cat "$work/report.txt" "$work/sync-report.txt" || true
 if [ "$refresh" = 1 ] && [ "$status" = 0 ]; then
     mkdir -p "$android/core/src/test/resources/fixtures/projection"

@@ -17,6 +17,7 @@ import org.junit.Test
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Generated libraries through the wire and back, on devices with and without the vault key. */
@@ -65,7 +66,8 @@ class ProjectionRoundTripTest {
 
     private fun apply(library: LibrarySnapshot, envelopes: List<SyncEnvelope>, key: VaultKey) =
         RemoteApplication.apply(
-            RemoteApplication.prepare(envelopes, library, key).applicable, library, key, envelopes.associate { it.id to library.primaryState(it.id) },
+            RemoteApplication.prepare(envelopes, library, key).applicable, library, key,
+            library.primaryStates().let { states -> envelopes.associate { it.id to (states[it.id] ?: PrimaryState.Absent) } },
         )
 
     @Test fun aLibraryArrivesIdenticalOnAnEmptyDeviceWithAndWithoutItsKey() {
@@ -91,6 +93,32 @@ class ProjectionRoundTripTest {
                 assertEquals(sidecar, again.sidecar)
             }
         }
+    }
+
+    /** Prints its numbers; the bound only catches work that grows with the square of the library. */
+    @Test fun aLibraryOfTwentyThousandRecordsIsProjectedAndFiledQuickly() {
+        val count = 10_000
+        val sealed = shared.seal(id(1), "body")
+        val library = LibrarySnapshot(
+            (0 until count).map { Snippet(id(it), "Snippet $it", "kw$it", "body $it", listOf("work"), createdAt = 8e8, updatedAt = 8e8 + it) },
+            shared.document(
+                (count until 2 * count).map {
+                    VaultRecord(id(it), "Secure $it", "kw$it", createdAt = 8e8, updatedAt = 8e8 + it, hlc = Hlc.of(1_785_312_000_000, 0, DEVICE_A), contentHash = "h", sealed = sealed)
+                },
+            ),
+        )
+        val start = System.nanoTime()
+        val first = ProjectedLibrary.project(library, true, null, emptyMap(), DEVICE_A)
+        val second = ProjectedLibrary.project(library, true, first.sidecar, first.envelopes, DEVICE_A)
+        val projected = System.nanoTime()
+        for ((id, envelope) in first.envelopes) assertSame(envelope, second.envelopes[id], "an unchanged record is not built again")
+        val envelopes = first.envelopes.values.toList()
+        val empty = LibrarySnapshot(emptyList(), shared.document())
+        val filed = apply(empty, envelopes, VaultKey.Locked).library
+        assertEquals(2 * count, apply(filed, envelopes, VaultKey.Locked).library.liveIds.size)
+        val applied = System.nanoTime()
+        println("Projection of ${2 * count} records twice: ${(projected - start) / 1_000_000} ms, filed twice: ${(applied - projected) / 1_000_000} ms")
+        assertTrue(applied - start < 30_000_000_000L, "pathologically slow")
     }
 
     @Test fun aDeviceWithoutAVaultKeepsNothingSecretAndCatchesUpOnceItJoins() {
