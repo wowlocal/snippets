@@ -29,7 +29,18 @@ sealed class VaultAuthenticationReason(val text: String) {
 
     object ImportBackup : VaultAuthenticationReason("Import secure snippets from an encrypted backup")
 
-    /** Any other action, already phrased. Used by providers (publishing or re-sealing a library's vault). */
+    /** Creating a Git library that will carry this device's secure snippets. */
+    object ShareVaultWithGitLibrary :
+        VaultAuthenticationReason("Include your secure snippets in the new library’s recovery code")
+
+    object NewGitRecoveryCode : VaultAuthenticationReason("Create a new recovery code for your Git library")
+
+    object ReplaceGitKeys : VaultAuthenticationReason("Replace the keys of your Git library")
+
+    /** Reconnecting to a Git library whose keys were replaced on another device. */
+    object FollowReplacedGitKeys : VaultAuthenticationReason("Move your secure snippets to the library’s new key")
+
+    /** Any other action, already phrased. Used by providers. */
     class Other(text: String) : VaultAuthenticationReason(text)
 
     override fun toString(): String = javaClass.simpleName

@@ -57,12 +57,12 @@ Orchestrator's running plan. Updated as waves finish.
 | `vault`, `backup` | done; on `LibraryTransaction` |
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
 | `sync.engine` | in progress (`android/engine`) |
-| `git` (SSH connector, setup) | in progress (`android/git-setup`) |
+| `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
 | `store` | done; not wired to the app yet |
 | `sync.app` (bridge, coordinator, provider selection) | after engine and store |
 | `icloud` | designed (`spec/05-icloud.md`); waits for the owner's experiments E1-E6 |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | shell, library, editor done; platform security, secure, settings, backup, system screens in progress (`android/app`); then real data, Git and iCloud screens |
+| `:app` | all screens except Sync, Git and iCloud done; real store, vault and backup being connected (`android/wire`) |
 
 ## To tell the user at the end
 
@@ -98,6 +98,10 @@ Orchestrator's running plan. Updated as waves finish.
   library changed mid-round), the next round publishes the copy's deletion. Checkpoint repair also
   drops an edit that was offered but never reached the server. Six smaller journal/engine defects
   in the same report. Fixed in Kotlin; the owner was asked about the Apple apps on 2026-12-25.
+- **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
+  Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
+  Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
+  device holds its keys. Kotlin keeps them.
 - **Swift undo can bring back plaintext** (Mac and iPad; checked with the real
   `SyncMerge.rebaseSnapshot`): a snippet edited in this session and then made secure keeps its
   earlier plaintext in the undo history, and undo writes it back beside the secure record. Fix:

@@ -169,7 +169,7 @@ class GitSmartHttpClient(
     companion object {
         const val USER_AGENT = "git/2.0 (Snippets)"
 
-        private const val MAXIMUM_REDIRECTS = 16
+        internal const val MAXIMUM_REDIRECTS = 16
         private val REDIRECT_STATUSES = setOf(301, 302, 303, 307, 308)
         private val DECIMAL = Regex("""[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?""")
 
@@ -203,7 +203,7 @@ class GitSmartHttpClient(
             source.scheme == target.scheme && source.host == target.host && source.port == target.port
 
         /** The address to request next, or null when the response is to be judged by its status. */
-        private fun redirectTarget(method: String, original: String, current: String, response: GitHttpResponse): String? {
+        internal fun redirectTarget(method: String, original: String, current: String, response: GitHttpResponse): String? {
             if (response.status !in REDIRECT_STATUSES) return null
             val location = response.header("Location") ?: return null
             val resolved = try {
@@ -215,7 +215,7 @@ class GitSmartHttpClient(
             return resolved.takeIf { permitsRedirect(method, original, it) }
         }
 
-        private fun mediaType(response: GitHttpResponse): String? =
+        internal fun mediaType(response: GitHttpResponse): String? =
             response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
 
         /** Seconds only (an HTTP date falls back to the default), default 30, clamped to 1...3600. */

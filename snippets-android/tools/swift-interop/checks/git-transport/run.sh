@@ -3,6 +3,7 @@
 #
 #   tools/swift-interop/checks/git-transport/run.sh            # everything
 #   tools/swift-interop/checks/git-transport/run.sh interop    # taking turns on one repository
+#   tools/swift-interop/checks/git-transport/run.sh setup      # libraries made by GitSyncSetup
 #   tools/swift-interop/checks/git-transport/run.sh codec      # damaged and hand-made files
 #
 # interop  GitSwiftInteropTest: both implementations share bare repositories served by
@@ -10,6 +11,9 @@
 #          side, key files opened by the other, turns of edits and deletions, simultaneous
 #          pushes, files edited by hand, replaced keys. After every turn both hold the same
 #          records, versions and cursors, and `git fsck --strict` is clean.
+# setup    GitSyncSetupInteropTest: a library made by the Kotlin setup is joined by Swift with
+#          nothing but its recovery code, the vault and a secure snippet included, also after
+#          New Recovery Code and Replace Keys; and the reverse.
 # codec    GitCodecDifferentialTest: thousands of generated manifests, record files, key
 #          files and Markdown files, each read by both. GIT_CODEC_DIFFERENTIAL_SEED and
 #          GIT_CODEC_DIFFERENTIAL_COUNT pass through.
@@ -22,10 +26,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 android=$(cd "$here/../../../.." && pwd)
 tests=com.khm.snippets.core.git
 case "${1:-all}" in
-    all) set -- --tests "$tests.GitSwiftInteropTest" --tests "$tests.GitCodecDifferentialTest" ;;
+    all) set -- --tests "$tests.GitSwiftInteropTest" --tests "$tests.GitSyncSetupInteropTest" \
+        --tests "$tests.GitCodecDifferentialTest" ;;
     interop) set -- --tests "$tests.GitSwiftInteropTest" ;;
+    setup) set -- --tests "$tests.GitSyncSetupInteropTest" ;;
     codec) set -- --tests "$tests.GitCodecDifferentialTest" ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
 esac
 
