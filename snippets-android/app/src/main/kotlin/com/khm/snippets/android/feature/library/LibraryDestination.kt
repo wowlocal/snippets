@@ -17,6 +17,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.lifecycle.Lifecycle
@@ -65,6 +66,7 @@ fun LibraryDestination(
     val haptics = rememberSnippetsHaptics()
     val announcer = rememberAnnouncer()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val activity = LocalActivity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -83,7 +85,7 @@ fun LibraryDestination(
             is LibraryEffect.OpenSettings -> navigator.openSettings(effect.pane, isTwoPane)
             is LibraryEffect.ShowSnackbar -> snackbars.show(effect.request)
             is LibraryEffect.Haptic -> haptics.perform(effect.haptic)
-            is LibraryEffect.Announce -> announcer.announce(effect.message.resolve(context.resources))
+            is LibraryEffect.Announce -> announcer.announce(effect.message.resolve(resources))
             LibraryEffect.OpenSecuritySettings -> context.openSecuritySettings()
             LibraryEffect.ShowKeyboardShortcuts -> activity?.requestShowKeyboardShortcuts()
             LibraryEffect.FocusSearch -> {

@@ -10,7 +10,7 @@
         <intent
             android:action="com.khm.snippets.android.action.NEW_SNIPPET"
             android:targetClass="com.khm.snippets.android.MainActivity"
-            android:targetPackage="@string/application_id" />
+            android:targetPackage="com.khm.snippets.android" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -21,7 +21,7 @@
         <intent
             android:action="com.khm.snippets.android.action.NEW_FROM_CLIPBOARD"
             android:targetClass="com.khm.snippets.android.MainActivity"
-            android:targetPackage="@string/application_id" />
+            android:targetPackage="com.khm.snippets.android" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -32,6 +32,6 @@
         <intent
             android:action="com.khm.snippets.android.action.SEARCH"
             android:targetClass="com.khm.snippets.android.MainActivity"
-            android:targetPackage="@string/application_id" />
+            android:targetPackage="com.khm.snippets.android" />
     </shortcut>
 </shortcuts>

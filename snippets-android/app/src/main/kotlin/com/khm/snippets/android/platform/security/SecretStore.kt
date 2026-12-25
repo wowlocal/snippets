@@ -114,7 +114,7 @@ class KeystoreSecretStore internal constructor(
     }
 
     override fun remove(name: String) = changing(DiagnosticStorageOperation.REMOVE) {
-        AtomicFileWriter.removeDurablyIfPresent(file(name).also { folder.mkdirs() })
+        if (folder.exists()) AtomicFileWriter.removeDurablyIfPresent(file(name))
     }
 
     private inline fun changing(operation: DiagnosticStorageOperation, block: () -> Unit) = synchronized(lock) {

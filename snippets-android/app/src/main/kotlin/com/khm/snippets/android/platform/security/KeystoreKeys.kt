@@ -2,7 +2,6 @@ package com.khm.snippets.android.platform.security
 
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.KeyProtection
@@ -17,7 +16,6 @@ import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -54,14 +52,14 @@ internal enum class KeyStatus {
 }
 
 /**
- * AES-256-GCM keys of the Android Keystore: non-exportable, in StrongBox where the device has one
- * and takes the key, else in the TEE. The Keystore draws every nonce.
+ * AES-256-GCM keys of the Android Keystore: non-exportable, the vault's in StrongBox where the
+ * device has one and takes the key (API 31+), else in the TEE. The Keystore draws every nonce.
  *
  * All functions block (binder, secure hardware). They throw [GeneralSecurityException] or
  * [ProviderException]; [UserNotAuthenticatedException] and [KeyPermanentlyInvalidatedException]
  * are the two a caller treats specially.
  */
-internal class KeystoreKeys(private val sdkInt: Int = Build.VERSION.SDK_INT) {
+internal class KeystoreKeys {
 
     fun aliases(prefix: String): List<String> = keyStore().aliases().toList().filter { it.startsWith(prefix) }
 
@@ -94,24 +92,15 @@ internal class KeystoreKeys(private val sdkInt: Int = Build.VERSION.SDK_INT) {
             val key = SecretKeySpec(material, KeyProperties.KEY_ALGORITHM_AES)
             // The guarded half first: a crash in between leaves no half that looks usable for storing.
             importPreferringStrongBox(unwrapAlias, key) { unwrapProtection(binding, it) }
-            importPreferringStrongBox(wrapAlias, key) { strongBox ->
-                KeyProtection.Builder(KeyProperties.PURPOSE_ENCRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setIsStrongBoxBacked(strongBox)
-                    .build()
-            }
+            importPreferringStrongBox(wrapAlias, key) { protection(KeyProperties.PURPOSE_ENCRYPT, it).build() }
         } finally {
             material.fill(0)
         }
     }
 
     private fun unwrapProtection(binding: AuthenticationBinding, strongBox: Boolean): KeyProtection {
-        val builder = KeyProtection.Builder(KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setIsStrongBoxBacked(strongBox)
-        if (binding == AuthenticationBinding.Keystore && sdkInt >= Build.VERSION_CODES.R) {
+        val builder = protection(KeyProperties.PURPOSE_DECRYPT, strongBox)
+        if (binding == AuthenticationBinding.Keystore && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setUserAuthenticationRequired(true).setUserAuthenticationParameters(
                 AUTHENTICATION_VALIDITY_SECONDS,
                 KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
@@ -120,17 +109,28 @@ internal class KeystoreKeys(private val sdkInt: Int = Build.VERSION.SDK_INT) {
         return builder.build()
     }
 
+    private fun protection(purpose: Int, strongBox: Boolean): KeyProtection.Builder {
+        val builder = KeyProtection.Builder(purpose)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setIsStrongBoxBacked(true)
+        return builder
+    }
+
+    /** An imported key can be asked into a StrongBox from API 31 on; before that it is the TEE's. */
     private fun importPreferringStrongBox(alias: String, key: SecretKey, protection: (strongBox: Boolean) -> KeyProtection) {
         val store = keyStore()
         val entry = KeyStore.SecretKeyEntry(key)
-        try {
-            store.setEntry(alias, entry, protection(true))
-        } catch (_: GeneralSecurityException) {
-            // No StrongBox, or one that refuses this key: the TEE. A real problem fails again here.
-            store.setEntry(alias, entry, protection(false))
-        } catch (_: ProviderException) {
-            store.setEntry(alias, entry, protection(false))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                store.setEntry(alias, entry, protection(true))
+                return
+            } catch (_: GeneralSecurityException) {
+                // No StrongBox, or one that refuses this key: the TEE. A real problem fails again below.
+            } catch (_: ProviderException) {
+            }
         }
+        store.setEntry(alias, entry, protection(false))
     }
 
     /**
@@ -167,18 +167,6 @@ internal class KeystoreKeys(private val sdkInt: Int = Build.VERSION.SDK_INT) {
         val cipher = decryptCipher(alias, sealed.copyOf(NONCE_BYTES))
         cipher.updateAAD(additionalData)
         return cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES)
-    }
-
-    /** Whether secure hardware holds the key; for diagnostics and tests. */
-    fun isInSecureHardware(alias: String): Boolean {
-        val key = key(alias)
-        val info = SecretKeyFactory.getInstance(key.algorithm, PROVIDER).getKeySpec(key, KeyInfo::class.java) as KeyInfo
-        @Suppress("DEPRECATION")
-        return if (sdkInt >= Build.VERSION_CODES.S) {
-            info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
-        } else {
-            info.isInsideSecureHardware
-        }
     }
 
     private fun decryptCipher(alias: String, nonce: ByteArray): Cipher =

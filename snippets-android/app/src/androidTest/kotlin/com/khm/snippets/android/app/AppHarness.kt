@@ -48,7 +48,7 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     /** [start] without setting the content, for a test that composes [App] itself. */
     fun prepare(demo: Boolean = true, configure: AppContainer.() -> Unit = {}) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            container = AppContainer(context)
+            container = AppContainer(context, hermetic = true)
             if (demo) container.fakes.seed(DemoLibrary.standard())
             container.configure()
         }

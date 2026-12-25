@@ -23,6 +23,7 @@ class FakeBackends(
     now: () -> Double = AppleTime::now,
     val authenticator: FakeDeviceAuthenticator = FakeDeviceAuthenticator(),
     prompt: DeviceAuthenticator = authenticator,
+    val diagnostics: FakeDiagnosticsArchive = FakeDiagnosticsArchive(),
 ) {
     val controls = FakeControls()
     val store = FakeLibraryStore(now)
@@ -31,7 +32,6 @@ class FakeBackends(
     val sync = FakeSyncController(controls, now)
     val settings = FakeAppSettings()
     val backup = FakeLibraryBackup(store, vault, controls)
-    val diagnostics = FakeDiagnosticsArchive()
 
     /** Replaces the library with [entries]; a secure entry among them brings a locked vault. */
     fun seed(entries: List<SeedEntry>) {

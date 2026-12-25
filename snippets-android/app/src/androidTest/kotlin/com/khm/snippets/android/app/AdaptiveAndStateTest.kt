@@ -1,8 +1,6 @@
 package com.khm.snippets.android.app
 
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,9 +19,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.feature.library.LibraryTags
@@ -94,12 +89,7 @@ class AdaptiveAndStateTest {
     fun processDeathRestoresBackStackQueryFiltersAndTabButNoSecret() {
         val tester = StateRestorationTester(rule)
         app.prepare()
-        tester.setContent {
-            // A fresh ViewModel store after the restore: ViewModels are rebuilt from saved state,
-            // as after process death.
-            val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
-            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) { app.App() }
-        }
+        tester.setContent { RestorableOwner { app.App() } }
         app.chip("work").performClick()
         rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).performTextInput("token")
         app.waitForCount("1 of 9 snippets")

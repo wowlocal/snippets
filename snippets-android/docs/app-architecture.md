@@ -117,7 +117,8 @@ backup import store a key without having asked, and the design gives them no pro
 AES key cannot be free in one direction only, so its bytes are drawn in the app and imported under
 two aliases (`KeyProtection`): `.wrap` only encrypts, `.unwrap` only decrypts and demands the
 owner. The bytes are in memory for that one call, next to the vault key they are about to wrap.
-StrongBox is tried first, then the TEE.
+StrongBox is tried first (API 31+, where an import can
+ask for it), then the TEE.
 
 What the platform does to these keys, and what the app sees:
 

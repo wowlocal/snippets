@@ -138,13 +138,14 @@ fun SettingsPaneScaffold(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding),
-            contentAlignment = Alignment.TopCenter,
+            // In a detail pane the rows start under the pane's title.
+            contentAlignment = if (layout.isTwoPane) Alignment.TopStart else Alignment.TopCenter,
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = Dimens.contentMaxWidthMedium)
                     .fillMaxWidth()
-                    .padding(horizontal = if (layout.widthClass == WidthClass.Compact) Spacing.none else Spacing.s)
+                    .padding(horizontal = if (layout.isTwoPane || layout.widthClass == WidthClass.Compact) Spacing.none else Spacing.s)
                     .padding(bottom = Dimens.listBottomPadding),
                 verticalArrangement = Arrangement.Top,
                 content = content,

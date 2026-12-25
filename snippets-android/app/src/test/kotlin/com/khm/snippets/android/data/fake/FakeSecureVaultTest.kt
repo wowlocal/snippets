@@ -1,5 +1,6 @@
 package com.khm.snippets.android.data.fake
 
+import com.khm.snippets.core.crypto.RecoveryKey
 import com.khm.snippets.android.data.BodyPurpose
 import com.khm.snippets.android.data.VaultDetails
 import com.khm.snippets.android.data.VaultError
@@ -195,8 +196,17 @@ class FakeSecureVaultTest {
         val vault = vault()
         vault.setVault(exists = true, keyOnDevice = false)
         assertEquals(VaultResult.Failure(VaultError.RecoveryKeyWrongLength(27, 3)), vault.restoreKey("abc"))
-        assertEquals(VaultResult.Failure(VaultError.RecoveryKeyMismatch), vault.restoreKey("A".repeat(27)))
-        assertEquals(VaultResult.Success(Unit), vault.restoreKey("7k2m-9qxd-4ftr-hv3n-p8wc-6yja-b5g"))
+        assertEquals(VaultResult.Failure(VaultError.RecoveryKeyMismatch), vault.restoreKey(RecoveryKey.formatted(ByteArray(16) { 1 })))
+        assertEquals(VaultResult.Success(Unit), vault.restoreKey(RecoveryKey.grouped(vault.nextRecoveryKey).lowercase()))
         assertEquals(VaultState.Locked(), vault.state.value)
+    }
+
+    @Test
+    fun aMistypedRecoveryKeyIsATypo() = runTest {
+        val vault = vault()
+        vault.setVault(exists = true, keyOnDevice = false)
+        val typo = vault.nextRecoveryKey.let { (if (it[0] == 'A') "B" else "A") + it.drop(1) }
+        assertEquals(VaultResult.Failure(VaultError.RecoveryKeyTypo), vault.restoreKey(typo))
+        assertEquals(VaultResult.Failure(VaultError.RecoveryKeyInvalidCharacter("!")), vault.restoreKey("!" + vault.nextRecoveryKey.drop(1)))
     }
 }

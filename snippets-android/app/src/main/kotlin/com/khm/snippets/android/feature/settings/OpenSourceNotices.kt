@@ -5,6 +5,7 @@ import com.khm.snippets.android.R
 /** A licence whose text ships with the app. */
 enum class OpenSourceLicense(val shortName: String, val textRes: Int) {
     Apache2("Apache-2.0", R.raw.license_apache_2_0),
+    Mpl2("MPL-2.0", R.raw.license_mpl_2_0),
     Ofl11("OFL-1.1", R.raw.license_ofl_1_1),
 }
 
@@ -33,4 +34,6 @@ val OpenSourceNotices: List<OpenSourceNotice> = listOf(
     ),
     OpenSourceNotice("material-symbols", "Material Symbols", "Copyright Google LLC", OpenSourceLicense.Apache2),
     OpenSourceNotice("okhttp", "OkHttp and Okio", "Copyright Square, Inc.", OpenSourceLicense.Apache2, listOf("com.squareup.okhttp3", "com.squareup.okio")),
+    // OkHttp carries it as an asset.
+    OpenSourceNotice("public-suffix-list", "Public Suffix List", "Mozilla Foundation, https://publicsuffix.org", OpenSourceLicense.Mpl2),
 )

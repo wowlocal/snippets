@@ -5,8 +5,7 @@ import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 
 /**
  * A text the UI will show, described without resolving it: ViewModels and mappers name the
@@ -50,9 +49,8 @@ fun UiText.resolve(resources: Resources): String = when (this) {
 
 @Composable
 fun UiText.resolve(): String {
-    // Reading the configuration makes the text follow a locale or font change.
-    LocalConfiguration.current
-    return resolve(LocalContext.current.resources)
+    // Follows a locale or font change.
+    return resolve(LocalResources.current)
 }
 
 private fun resolvedArgs(args: List<Any>, resources: Resources): Array<Any> =

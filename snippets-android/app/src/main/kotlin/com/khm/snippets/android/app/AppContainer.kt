@@ -100,7 +100,7 @@ class AppContainer(
     val windowFocus = MutableStateFlow(false)
 
     private val scriptedAuthenticator = FakeDeviceAuthenticator()
-    private val memoryDiagnostics = if (hermetic) FakeDiagnosticsArchive() else null
+    private val memoryDiagnostics = FakeDiagnosticsArchive()
     private val diagnosticsLog = if (hermetic) {
         null
     } else {
@@ -114,8 +114,8 @@ class AppContainer(
     }
 
     /** Where every layer records its typed events (`core.diagnostics`). */
-    val diagnostics: Diagnostics = diagnosticsLog ?: memoryDiagnostics!!
-    val diagnosticsArchive: DiagnosticsArchive = diagnosticsLog?.let { FileDiagnosticsArchive(it, dispatchers.io) } ?: memoryDiagnostics!!
+    val diagnostics: Diagnostics = diagnosticsLog ?: memoryDiagnostics
+    val diagnosticsArchive: DiagnosticsArchive = diagnosticsLog?.let { FileDiagnosticsArchive(it, dispatchers.io) } ?: memoryDiagnostics
 
     /** The system prompt; `ui-testing-auth` and [hermetic] tests answer it from a script. */
     val authenticator = AppAuthenticator(
@@ -133,7 +133,7 @@ class AppContainer(
     /** For sync: library keys and tokens that background work reads without the owner. */
     val secrets: SecretStore by lazy { KeystoreSecretStore(appContext, diagnostics) }
 
-    val fakes = FakeBackends(appScope, clock, authenticator = scriptedAuthenticator, prompt = authenticator)
+    val fakes = FakeBackends(appScope, clock, authenticator = scriptedAuthenticator, prompt = authenticator, diagnostics = memoryDiagnostics)
     val settings: AppSettings = if (hermetic) fakes.settings else PreferencesAppSettings(appContext)
     val library: LibraryRepository get() = fakes.library
     val vault: SecureVault get() = fakes.vault

@@ -14,6 +14,17 @@ independent of the Apple event validator. See the
 [Linux log controls](../snippets-linux/README.md#local-diagnostic-logs) and
 [implementation evidence](linux/IMPLEMENTATION.md).
 
+The Kotlin Android app (`snippets-android`) has a backend of its own,
+`core.diagnostics.DiagnosticsFileLog`, with the same line format, retention and export
+limits, kept in the app's no-backup storage. Its closed vocabulary records app start and
+foreground changes, storage and Keystore failures (a family and a number), the purpose and
+outcome of owner prompts, copy and `Insert Snippet` outcomes, vault actions, outcomes of
+links, shared text and opened documents, import, export and backup results with counts, and
+sync states with halt codes. As on Apple platforms a secure snippet's keyword may be
+included; an ordinary keyword never is. It never records the calling app or the selection of
+`Insert Snippet`, a document's name or address, or the text of a system message. Nothing is
+mirrored to logcat. The export validator (`DiagnosticSchema`) is independent of the Apple one.
+
 The app keeps at most 14 days, rolls at 1 MiB or 24 hours, retains at most 64
 archives, and caps the log directory at 24 MiB. The diagnostics directory is excluded
 from backup; directories use owner-only permissions, files use owner read/write, and

@@ -106,7 +106,8 @@ class KeystoreVaultKeyStore internal constructor(
     override fun delete(keyId: String) = synchronized(lock) {
         guarded(DiagnosticStorageOperation.REMOVE) {
             // The file first: without it the pair opens nothing, and a pair left behind is harmless.
-            AtomicFileWriter.removeDurablyIfPresent(file(keyId))
+            // Without the folder nothing was ever stored, and there is no directory to make durable.
+            if (folder.exists()) AtomicFileWriter.removeDurablyIfPresent(file(keyId))
             keys.aliases(aliasPrefix(keyId)).forEach(keys::delete)
         }
     }

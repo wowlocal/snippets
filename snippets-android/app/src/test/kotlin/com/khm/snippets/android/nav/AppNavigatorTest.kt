@@ -61,6 +61,26 @@ class AppNavigatorTest {
     }
 
     @Test
+    fun aPaneReplacesTheOldOneInTwoPanesAndStacksOnAPhone() {
+        navigator.openSettings(pane = null, isTwoPane = true)
+        navigator.navigate(SettingsSyncGitRoute)
+        assertEquals(SettingsSyncRoute, navigator.settingsPane)
+        navigator.openSettingsPane(SettingsSecureRoute, isTwoPane = true)
+        assertEquals(listOf(LibraryRoute, SettingsRoute, SettingsSecureRoute), stack)
+        navigator.openSettingsPane(SettingsSyncRoute, isTwoPane = false)
+        assertEquals(listOf(LibraryRoute, SettingsRoute, SettingsSecureRoute, SettingsSyncRoute), stack)
+        navigator.leaveSettings()
+        assertEquals(listOf<NavKey>(LibraryRoute), stack)
+    }
+
+    @Test
+    fun contentFromOutsideOpensOverTheLibraryWhateverWasOpen() {
+        navigator.openSettings(pane = SettingsSecureRoute, isTwoPane = false)
+        navigator.openFromOutside("a")
+        assertEquals(listOf(LibraryRoute, EditorRoute("a")), stack)
+    }
+
+    @Test
     fun navigateDoesNotDuplicateTheTop() {
         navigator.navigate(SyncReviewRoute)
         navigator.navigate(SyncReviewRoute)

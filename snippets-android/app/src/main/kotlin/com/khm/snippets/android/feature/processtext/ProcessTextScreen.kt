@@ -1,5 +1,6 @@
 package com.khm.snippets.android.feature.processtext
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,10 +8,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -91,13 +93,28 @@ fun ProcessTextSurface(layout: WindowLayout, secure: Boolean, onClose: () -> Uni
         }
         .testTag(ProcessTextTags.SCREEN)
     if (layout.isTwoPane) {
-        Dialog(onDismissRequest = onClose, properties = DialogProperties(securePolicy = policy, usePlatformDefaultWidth = false)) {
-            Surface(
-                modifier = root.width(Dimens.pickerDialogWidth).heightIn(max = Dimens.pickerDialogHeight).height(Dimens.pickerDialogHeight),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surface,
+        // The window reaches under the keyboard, so the surface can end above it.
+        val properties = DialogProperties(securePolicy = policy, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        Dialog(onDismissRequest = onClose, properties = properties) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(onClose) { detectTapGestures { onClose() } }
+                    .safeDrawingPadding()
+                    .padding(vertical = Spacing.s),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(modifier = Modifier.padding(top = Spacing.s)) { content() }
+                Surface(
+                    modifier = root
+                        .width(Dimens.pickerDialogWidth)
+                        .height(Dimens.pickerDialogHeight)
+                        // Taps beside a control stay inside; only the scrim closes.
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Box(modifier = Modifier.padding(top = Spacing.s)) { content() }
+                }
             }
         }
         return
