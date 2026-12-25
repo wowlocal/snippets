@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.theme.Dimens
 import kotlinx.coroutines.CoroutineScope
@@ -221,29 +220,5 @@ private fun SnippetsSnackbar(
                 .semantics { contentDescription = spoken },
             style = MaterialTheme.typography.bodyMedium,
         )
-    }
-}
-
-@Preview(name = "Snackbar, light", widthDp = 375)
-@Composable
-private fun SnackbarPreviewLight() = PreviewSurface(darkTheme = false) { SnackbarPreviewContent() }
-
-@Preview(name = "Snackbar, dark", widthDp = 375)
-@Composable
-private fun SnackbarPreviewDark() = PreviewSurface(darkTheme = true) { SnackbarPreviewContent() }
-
-@Composable
-private fun SnackbarPreviewContent() {
-    Snackbar(
-        action = {
-            TextButton(
-                onClick = {},
-                colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor),
-            ) {
-                Text("Undo")
-            }
-        },
-    ) {
-        Text("Deleted “Quick reply”.")
     }
 }

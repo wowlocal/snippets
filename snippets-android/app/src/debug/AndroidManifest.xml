@@ -12,6 +12,13 @@
             android:exported="true"
             android:theme="@style/Theme.Snippets"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- The secret store in a second process, for the process-death test. -->
+        <provider
+            android:name=".testing.SecretProbeProvider"
+            android:authorities="${applicationId}.secret-probe"
+            android:exported="false"
+            android:process=":probe" />
     </application>
 
 </manifest>

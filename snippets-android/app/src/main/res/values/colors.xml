@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#1F2A44</color>
+    <!-- Launcher shortcuts: primaryContainer and onPrimaryContainer of the light scheme. -->
+    <color name="shortcut_background">#E4DFFF</color>
+    <color name="shortcut_foreground">#3C24C5</color>
 </resources>

@@ -1,5 +1,6 @@
 package com.khm.snippets.android
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
@@ -9,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import com.khm.snippets.android.app.AppContainer
+import com.khm.snippets.android.app.IncomingIntents
 import com.khm.snippets.android.app.LaunchOptionsReader
 import com.khm.snippets.android.app.SnippetsApp
 import com.khm.snippets.android.data.LibraryAvailability
@@ -31,14 +33,30 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         container.applyLaunchOptions(LaunchOptionsReader.read(intent))
+        container.resumedActivity.follow(this)
+        // Recreated: the request of this intent was handled by the instance before.
+        if (savedInstanceState == null) IncomingIntents.read(intent)?.let(container.incoming::offer)
         splash.setKeepOnScreenCondition { container.library.snapshot.value.availability == LibraryAvailability.Loading }
         captureMonitor = ScreenCaptureMonitor(this, container.screenCapture)
         setContent { SnippetsApp(container) }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        IncomingIntents.read(intent)?.let(container.incoming::offer)
+    }
+
     override fun onStart() {
         super.onStart()
         captureMonitor.start()
+        container.onAppForegrounded()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        container.windowFocus.value = hasFocus
+        if (hasFocus) container.clipboard.onForegrounded()
     }
 
     override fun onStop() {

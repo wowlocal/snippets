@@ -1,8 +1,6 @@
 package com.khm.snippets.android.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -12,14 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.model.TextHighlight
 import com.khm.snippets.android.ui.model.highlightedString
 import com.khm.snippets.android.ui.model.shiftHighlights
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.SnippetsTheme
-import com.khm.snippets.android.ui.theme.Spacing
 
 /**
  * A keyword drawn as `\keyword` (components.md §2). Not a chip and not clickable; its semantics
@@ -65,22 +61,4 @@ fun KeywordToken(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
-}
-
-@Preview(name = "Keyword token, light")
-@Composable
-private fun KeywordTokenPreviewLight() = PreviewSurface(darkTheme = false) { KeywordTokenPreviewContent() }
-
-@Preview(name = "Keyword token, dark")
-@Composable
-private fun KeywordTokenPreviewDark() = PreviewSurface(darkTheme = true) { KeywordTokenPreviewContent() }
-
-@Composable
-private fun KeywordTokenPreviewContent() {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        KeywordToken("notes")
-        KeywordToken("notes", enabled = false)
-        KeywordToken("notes", onSelectedRow = true)
-        KeywordToken("atlas-token", highlights = listOf(TextHighlight(0, 2), TextHighlight(6, 7)))
-    }
 }

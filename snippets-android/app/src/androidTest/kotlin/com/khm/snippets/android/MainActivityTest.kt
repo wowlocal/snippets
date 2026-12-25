@@ -27,7 +27,7 @@ class MainActivityTest {
     private val application = instrumentation.targetContext.applicationContext as SnippetsApplication
 
     private fun launch(demo: Boolean): ActivityScenario<MainActivity> {
-        instrumentation.runOnMainSync { application.replaceContainer(AppContainer(application)) }
+        instrumentation.runOnMainSync { application.replaceContainer(AppContainer(application, hermetic = true)) }
         val intent = Intent(application, MainActivity::class.java)
         if (demo) intent.putExtra(LaunchOptionsReader.EXTRA_DEMO_SEED, "standard")
         return ActivityScenario.launch(intent)

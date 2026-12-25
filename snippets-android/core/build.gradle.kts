@@ -43,3 +43,32 @@ tasks.withType<Test>().configureEach {
     // default, because several builds often share this machine; -PtestForks=4 when it is idle.
     maxParallelForks = providers.gradleProperty("testForks").orElse("2").get().toInt()
 }
+
+// The tests that answer differently on another runtime (crypto providers, Unicode tables, number
+// formatting), for `:app`'s instrumented tests: the same classes and fixtures, on a device.
+val deviceTestJar by tasks.registering(Jar::class) {
+    archiveClassifier = "device-tests"
+    from(sourceSets.test.get().output) {
+        include("com/khm/snippets/core/crypto/**")
+        include("com/khm/snippets/core/canonical/**")
+        include("com/khm/snippets/core/text/**")
+        include("com/khm/snippets/core/review/**")
+        include("com/khm/snippets/core/json/SwiftVectors*")
+        include("fixtures/foundation/**", "fixtures/linux/**", "fixtures/review-*/**", "vectors/swift/**")
+        // Starts a second JVM.
+        exclude("com/khm/snippets/core/review/foundation/TableStartup*")
+        // Millions of cases, minutes on a device. They passed there once (API 35); the smaller
+        // corpora over the same code stay.
+        exclude("com/khm/snippets/core/review/crypto/SwiftDoubleMassTest*")
+        exclude("com/khm/snippets/core/text/FoundationPrecomposedTest*")
+        exclude("com/khm/snippets/core/text/FoundationTextCorpusTest*")
+        exclude("com/khm/snippets/core/review/foundation/AtomicWriteAdversarialTest*")
+    }
+}
+
+val deviceTests by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+artifacts.add(deviceTests.name, deviceTestJar)

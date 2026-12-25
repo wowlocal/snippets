@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- API 35+: report recordings of the window, so a revealed secure body can hide itself. -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
@@ -17,14 +18,72 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Snippets">
 
+        <!--
+            singleTask: a link, a share or a document opened from another app reaches the one
+            running library instead of a second one inside the other app's task.
+        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.Snippets.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <!-- snippets://share and snippets://new; always reviewed before anything is stored. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="snippets" />
+                <data android:host="share" />
+                <data android:host="new" />
+            </intent-filter>
+            <intent-filter android:label="@string/intent_share_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- A backup or a JSON export opened from a file manager. -->
+            <intent-filter android:label="@string/intent_open_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.khm.snippets.encrypted-backup" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+            <!-- By name, whatever type the provider reports. A dot in the path needs a pattern of its own. -->
+            <intent-filter android:label="@string/intent_open_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.snippetsbackup" />
+                <data android:pathPattern=".*\\..*\\.snippetsbackup" />
+                <data android:pathPattern=".*\\..*\\..*\\.snippetsbackup" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ProcessTextActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/process_text_title"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Snippets.Translucent"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

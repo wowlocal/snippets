@@ -35,7 +35,23 @@ object Utf8 {
     fun encode(characters: CharArray): ByteArray = encode(CharBuffer.wrap(characters), strict = false)!!
 
     /** `null` when [text] holds an unpaired surrogate, for bytes that must round-trip exactly. */
-    fun encodeStrict(text: CharSequence): ByteArray? = encode(CharBuffer.wrap(text), strict = true)
+    fun encodeStrict(text: CharSequence): ByteArray? = if (isWellFormed(text)) encode(CharBuffer.wrap(text), strict = true) else null
+
+    /**
+     * Whether every surrogate in [text] has its partner. Checked here because Android's encoder
+     * replaces an unpaired surrogate even when it is told to report it (measured on API 35).
+     */
+    private fun isWellFormed(text: CharSequence): Boolean {
+        var index = 0
+        while (index < text.length) {
+            val unit = text[index]
+            index += 1
+            if (!unit.isSurrogate()) continue
+            if (unit.isLowSurrogate() || index == text.length || !text[index].isLowSurrogate()) return false
+            index += 1
+        }
+        return true
+    }
 
     /**
      * Encodes into one buffer of `3 × length` bytes, which is enough for any UTF-16 input

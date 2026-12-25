@@ -109,11 +109,18 @@ class LibrarySnapshot private constructor(
     }
 }
 
-/** What a new entry starts with. All blank makes a blank draft. */
+/**
+ * What a new entry starts with. All blank makes a blank draft.
+ *
+ * @param keyword Sanitised by the repository. Only a creation link brings one.
+ * @param isEnabled False for content from outside: it never becomes an active trigger by itself.
+ */
 data class NewSnippet(
     val name: String = "",
     val content: String = "",
     val tags: List<String> = emptyList(),
+    val keyword: String = "",
+    val isEnabled: Boolean = true,
 )
 
 /**
@@ -177,6 +184,12 @@ sealed interface LibraryError {
 
     data object EmptyImport : LibraryError
 
-    /** The import was refused as a whole. [count] conflicts were found (ids or keywords). */
-    data class ImportConflicts(val count: Int) : LibraryError
+    /** The import was refused as a whole. */
+    data class ImportConflicts(val conflicts: List<ImportConflict>) : LibraryError
+
+    /** The library changed after the user reviewed what a link would replace. */
+    data object ChangedSinceReview : LibraryError
+
+    /** A recovery was asked for a library that can be read again. */
+    data object RecoveryNotRequired : LibraryError
 }

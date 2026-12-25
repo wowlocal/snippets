@@ -10,6 +10,7 @@ import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.UndoToken
 import com.khm.snippets.core.interchange.SnippetDeepLink
+import com.khm.snippets.core.interchange.SnippetLinkReview
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
@@ -36,14 +37,18 @@ class FakeLibraryRepository(
 
     override suspend fun create(draft: NewSnippet): Outcome<UUID, LibraryError> = write {
         val tags = SnippetTagging.normalizedTags(draft.tags)
-        val isBlank = draft.name.isBlank() && draft.content.isBlank() && tags.isEmpty()
+        val keyword = Snippet.sanitizedKeyword(draft.keyword)
+        val isBlank = draft.name.isBlank() && draft.content.isBlank() && tags.isEmpty() && keyword.isEmpty()
         store.mutate {
             val remembered = blankDraftId?.let { id -> ordinary.firstOrNull { it.id == id } }
             if (isBlank && remembered != null && remembered.isBlankDraft()) {
                 return@mutate Outcome.Success(remembered.id)
             }
             val now = store.now()
-            val snippet = Snippet(name = draft.name, keyword = "", content = draft.content, tags = tags, createdAt = now, updatedAt = now)
+            val snippet = Snippet(
+                name = draft.name, keyword = keyword, content = draft.content, tags = tags,
+                isEnabled = draft.isEnabled, createdAt = now, updatedAt = now,
+            )
             ordinary.add(0, snippet)
             blankDraftId = if (isBlank) snippet.id else blankDraftId
             Outcome.Success(snippet.id)
@@ -163,33 +168,46 @@ class FakeLibraryRepository(
     override suspend fun importSnippets(snippets: List<Snippet>): Outcome<Int, LibraryError> = write {
         if (snippets.isEmpty()) return@write Outcome.Failure(LibraryError.EmptyImport)
         store.mutate {
-            val secureKeywords = secure.values.map { foldedKeyword(it.shell) }.filter { it.isNotEmpty() }.toSet()
-            val conflicts = snippets.count { it.id in secure || foldedKeyword(it) in secureKeywords }
-            if (conflicts > 0) return@mutate Outcome.Failure(LibraryError.ImportConflicts(conflicts))
-            for (incoming in snippets) {
-                val normalized = incoming.copy(
-                    keyword = incoming.normalizedKeyword,
-                    tags = SnippetTagging.normalizedTags(incoming.tags),
-                    updatedAt = maxOf(incoming.updatedAt, incoming.createdAt),
-                )
-                val sameId = ordinaryIndex(normalized.id)
-                val keyword = foldedKeyword(normalized)
-                val sameKeyword = if (keyword.isEmpty()) -1 else ordinary.indexOfFirst { foldedKeyword(it) == keyword }
-                when {
-                    sameId >= 0 -> ordinary[sameId] = normalized
-                    sameKeyword >= 0 -> {
-                        val existing = ordinary[sameKeyword]
-                        ordinary[sameKeyword] = normalized.copy(id = existing.id, createdAt = existing.createdAt)
-                    }
-                    else -> ordinary.add(0, normalized)
-                }
-            }
+            val conflicts = ImportRules.conflicts(snippets, ordinary, secure.values.map { it.shell })
+            if (conflicts.isNotEmpty()) return@mutate Outcome.Failure(LibraryError.ImportConflicts(conflicts))
+            for (incoming in snippets) ImportRules.upsert(ImportRules.normalized(incoming), ordinary)
             Outcome.Success(snippets.size)
         }
     }
 
+    override suspend fun importShared(snippet: Snippet, reviewedReplacement: Snippet?): Outcome<UUID, LibraryError> = write {
+        store.mutate {
+            if (SnippetLinkReview.replacementTarget(snippet, ordinary) != reviewedReplacement) {
+                return@mutate Outcome.Failure(LibraryError.ChangedSinceReview)
+            }
+            val conflicts = ImportRules.conflicts(listOf(snippet), ordinary, secure.values.map { it.shell })
+            if (conflicts.isNotEmpty()) return@mutate Outcome.Failure(LibraryError.ImportConflicts(conflicts))
+            Outcome.Success(ImportRules.upsert(ImportRules.normalized(snippet).copy(isEnabled = false), ordinary))
+        }
+    }
+
+    override suspend fun checkRecovery(snippets: List<Snippet>): Outcome<Int, LibraryError> {
+        controls.pause()
+        if (store.snapshot.value.availability != LibraryAvailability.Quarantined) return Outcome.Failure(LibraryError.RecoveryNotRequired)
+        val conflicts = store.read { ImportRules.conflicts(snippets, emptyList(), secure.values.map { it.shell }) }
+        return if (conflicts.isEmpty()) Outcome.Success(snippets.size) else Outcome.Failure(LibraryError.ImportConflicts(conflicts))
+    }
+
+    override suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError> {
+        val checked = checkRecovery(snippets)
+        if (checked is Outcome.Failure) return checked
+        controls.writeError?.let { return Outcome.Failure(it) }
+        store.mutate {
+            ordinary.clear()
+            snippets.mapTo(ordinary, ImportRules::normalized)
+            availability = LibraryAvailability.Ready
+        }
+        return checked
+    }
+
     override suspend fun exportableSnippets(): Outcome<List<Snippet>, LibraryError> {
         controls.pause()
+        if (store.snapshot.value.availability != LibraryAvailability.Ready) return Outcome.Failure(LibraryError.RecoveryRequired)
         return Outcome.Success(store.read { ordinary.toList() })
     }
 
@@ -224,8 +242,6 @@ class FakeLibraryRepository(
 
     private fun Snippet.isBlankDraft(): Boolean =
         name.isBlank() && normalizedKeyword.isEmpty() && content.isBlank() && tags.isEmpty()
-
-    private fun foldedKeyword(snippet: Snippet): String = SnippetTagging.filterKey(snippet.normalizedKeyword)
 
     private companion object {
         const val MAX_UNDO_TOKENS = 50

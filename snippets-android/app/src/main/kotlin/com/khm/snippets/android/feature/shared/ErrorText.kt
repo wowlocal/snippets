@@ -1,6 +1,7 @@
 package com.khm.snippets.android.feature.shared
 
 import com.khm.snippets.android.R
+import com.khm.snippets.android.data.ImportConflict
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.VaultError
 
@@ -31,9 +32,31 @@ fun libraryErrorText(error: LibraryError): UiText = when (error) {
     LibraryError.NotFound -> uiText(R.string.error_snippet_missing)
     LibraryError.RecoveryRequired -> uiText(R.string.error_library_recovery_required)
     LibraryError.WriteFailed -> uiText(R.string.error_library_write_failed)
+    LibraryError.EmptyImport -> uiText(R.string.error_import_empty)
+    is LibraryError.ImportConflicts -> importConflictText(error.conflicts)
+    LibraryError.ChangedSinceReview -> uiText(R.string.error_link_library_changed)
+    LibraryError.RecoveryNotRequired -> uiText(R.string.error_recovery_not_required)
     LibraryError.NotAvailableForSecure,
     LibraryError.UndoUnavailable,
-    LibraryError.EmptyImport,
-    is LibraryError.ImportConflicts,
     -> uiText(R.string.error_generic)
+}
+
+/** `Import conflict: …` for one, a bulleted list for several (screens-settings-data.md §10.2). */
+fun importConflictText(conflicts: List<ImportConflict>): UiText {
+    val single = conflicts.singleOrNull()
+    if (single != null) return uiText(R.string.error_import_conflict, conflictText(single))
+    return UiText.Lines(listOf(uiText(R.string.error_import_conflicts)) + conflicts.map { uiText(R.string.error_import_conflict_item, conflictText(it)) })
+}
+
+private fun conflictText(conflict: ImportConflict): UiText = when (conflict) {
+    is ImportConflict.DuplicateId -> uiText(R.string.import_conflict_duplicate_id, conflict.firstName, conflict.secondName)
+    is ImportConflict.DuplicateKeyword -> uiText(R.string.import_conflict_duplicate_keyword, conflict.keyword, conflict.firstName, conflict.secondName)
+    is ImportConflict.IdIsSecure -> uiText(R.string.import_conflict_id_secure, conflict.incomingName)
+    is ImportConflict.KeywordIsSecure ->
+        uiText(R.string.import_conflict_keyword_secure, conflict.incomingName, conflict.keyword, conflict.secureName)
+    is ImportConflict.KeywordIsTaken ->
+        uiText(R.string.import_conflict_keyword_taken, conflict.incomingName, conflict.idMatchName, conflict.keyword, conflict.ownerName)
+    is ImportConflict.SecureIdIsOrdinary -> uiText(R.string.import_conflict_secure_id, conflict.incomingName, conflict.ordinaryName)
+    is ImportConflict.SecureKeywordIsTaken ->
+        uiText(R.string.import_conflict_secure_keyword, conflict.incomingName, conflict.keyword, conflict.ownerName)
 }

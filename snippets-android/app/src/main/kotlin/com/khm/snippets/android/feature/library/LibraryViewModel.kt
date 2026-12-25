@@ -36,22 +36,23 @@ import com.khm.snippets.android.feature.shared.CopyResult
 import com.khm.snippets.android.feature.shared.EffectChannel
 import com.khm.snippets.android.feature.shared.ErrorRecovery
 import com.khm.snippets.android.feature.shared.Feedback
+import com.khm.snippets.android.feature.shared.LibraryCommand
 import com.khm.snippets.android.feature.shared.LibrarySyncUi
+import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.feature.shared.SyncCardAction
 import com.khm.snippets.android.feature.shared.SyncMenuAction
 import com.khm.snippets.android.feature.shared.SyncOptIn
 import com.khm.snippets.android.feature.shared.SyncPresentation
+import com.khm.snippets.android.feature.shared.TransferRequest
+import com.khm.snippets.android.feature.shared.TransferRequests
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.feature.shared.errorDialog
 import com.khm.snippets.android.feature.shared.libraryErrorText
 import com.khm.snippets.android.feature.shared.toUuidOrNull
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
-import com.khm.snippets.android.nav.BackupNewPasswordRoute
-import com.khm.snippets.android.nav.ExportRoute
-import com.khm.snippets.android.nav.ImportRoute
 import com.khm.snippets.android.nav.SettingsSyncGitRoute
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
@@ -100,6 +101,8 @@ class LibraryViewModel(
     private val operations: SnippetOperations,
     private val clipboard: ClipboardService,
     private val time: TimeFormatter,
+    private val transfers: TransferRequests,
+    private val commands: Flow<LibraryCommand>,
     private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel(), LibraryActions {
     private class Listing(val snapshot: LibrarySnapshot, val result: LibraryQueryResult, val rows: List<SnippetRowUi>)
@@ -113,6 +116,8 @@ class LibraryViewModel(
     private var selectedId: String? = null
     private var copiedJob: Job? = null
     private var spinnerJob: Job? = null
+    private var tipJob: Job? = null
+    private var isOnScreen = false
 
     val uiState: StateFlow<LibraryUiState> = state.asStateFlow()
 
@@ -135,6 +140,34 @@ class LibraryViewModel(
                 .collect(::onListing)
         }
         viewModelScope.launch { sync.status.collect { publish() } }
+        viewModelScope.launch { commands.collect(::onCommand) }
+    }
+
+    private fun onCommand(command: LibraryCommand) {
+        when (command) {
+            LibraryCommand.ShowEverything -> {
+                dismissOverlays()
+                onClearQuery()
+                setFilters(emptyList())
+            }
+            LibraryCommand.FocusSearch -> {
+                dismissOverlays()
+                effectChannel.send(LibraryEffect.FocusSearch)
+            }
+            LibraryCommand.ScrollToTop -> effectChannel.send(LibraryEffect.ScrollToTop)
+        }
+    }
+
+    /** Content from outside is about to be shown: nothing of the library stays open over it. */
+    fun dismissOverlays() = state.update { it.copy(sheet = null, dialog = null) }
+
+    /**
+     * The library came on screen or left it. The swipe tip is about the rows, so it is only ever
+     * shown over them: leaving takes a pending tip along, and it is offered again next time.
+     */
+    fun onVisibilityChanged(visible: Boolean) {
+        isOnScreen = visible
+        if (!visible) tipJob?.cancel()
     }
 
     // region Search and filters
@@ -318,11 +351,11 @@ class LibraryViewModel(
 
     // region More menu, sync row, pull to refresh
 
-    override fun onImport() = effectChannel.send(LibraryEffect.Navigate(ImportRoute))
+    override fun onImport() = transfers.send(TransferRequest.Import)
 
-    override fun onExport() = effectChannel.send(LibraryEffect.Navigate(ExportRoute))
+    override fun onExport() = transfers.send(TransferRequest.ExportForSharing)
 
-    override fun onEncryptedBackup() = effectChannel.send(LibraryEffect.Navigate(BackupNewPasswordRoute))
+    override fun onEncryptedBackup() = transfers.send(TransferRequest.EncryptedBackup)
 
     override fun onOpenSettings() = effectChannel.send(LibraryEffect.OpenSettings(null))
 
@@ -619,16 +652,16 @@ class LibraryViewModel(
     }
 
     private fun showSwipeTipOnce() {
-        if (settings.hints.value.swipeTipShown) return
-        viewModelScope.launch {
-            settings.markSwipeTipShown()
+        if (settings.hints.value.swipeTipShown || !isOnScreen || tipJob?.isActive == true) return
+        tipJob = viewModelScope.launch {
             delay(SWIPE_TIP_DELAY_MILLIS)
+            settings.markSwipeTipShown()
             effectChannel.send(snackbar(uiText(R.string.snackbar_swipe_tip), kind = SnackbarKind.Tip))
         }
     }
 
     private fun snackbar(message: UiText, kind: SnackbarKind = SnackbarKind.Result, undo: UndoToken? = null) =
-        LibraryEffect.ShowSnackbar(SnackbarRequest(message, kind, undo))
+        LibraryEffect.ShowSnackbar(SnackbarRequest(message, kind, undo?.let(SnackbarAction::Undo)))
 
     private fun withEntry(id: String, block: suspend (UUID, LibraryEntry) -> Unit) {
         val uuid = id.toUuidOrNull() ?: return
@@ -655,6 +688,8 @@ class LibraryViewModel(
                     operations = container.operations,
                     clipboard = container.clipboard,
                     time = container.timeFormatter,
+                    transfers = container.transfers,
+                    commands = container.libraryCommands.flow,
                     defaultDispatcher = container.dispatchers.default,
                 )
             }
