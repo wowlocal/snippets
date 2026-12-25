@@ -7,7 +7,7 @@ import com.khm.snippets.core.json.FoundationJsonException
 import com.khm.snippets.core.json.FoundationJsonNode
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.placeholders.RaycastPlaceholders
-import com.khm.snippets.core.search.SwiftStrings
+import com.khm.snippets.core.text.SwiftStrings
 import java.util.UUID
 
 /**

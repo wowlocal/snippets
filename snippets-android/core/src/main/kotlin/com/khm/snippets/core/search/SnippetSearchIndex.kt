@@ -4,6 +4,7 @@ import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetDisplayOrder
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 import java.text.Collator
 import java.util.Locale
 import java.util.UUID

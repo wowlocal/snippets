@@ -1,6 +1,4 @@
-package com.khm.snippets.core.search
-
-import com.khm.snippets.core.text.FoundationText
+package com.khm.snippets.core.text
 
 /**
  * The Swift `String` operations the utilities are written with, built on [FoundationText].

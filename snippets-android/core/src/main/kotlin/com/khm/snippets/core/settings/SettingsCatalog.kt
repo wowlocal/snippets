@@ -1,7 +1,7 @@
 package com.khm.snippets.core.settings
 
-import com.khm.snippets.core.search.SwiftStrings
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 
 /** A settings screen: something a search result can lead to. */
 interface SettingsScreen {

@@ -10,7 +10,7 @@ import com.khm.snippets.core.json.FoundationJsonNode
 import com.khm.snippets.core.json.FoundationJsonWriter
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
-import com.khm.snippets.core.search.SwiftStrings
+import com.khm.snippets.core.text.SwiftStrings
 import com.khm.snippets.core.text.FoundationText
 import java.io.ByteArrayOutputStream
 import java.net.IDN
