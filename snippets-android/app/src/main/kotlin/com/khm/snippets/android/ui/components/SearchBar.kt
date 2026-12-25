@@ -3,7 +3,6 @@ package com.khm.snippets.android.ui.components
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,7 +31,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
@@ -142,49 +140,53 @@ fun SearchField(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             leading(focused || query.isNotEmpty())
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = Spacing.xs)
-                    .focusRequester(focusRequester)
-                    .then(if (fieldTag != null) Modifier.testTag(fieldTag) else Modifier),
-                textStyle = textStyle,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Search,
-                ),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        keyboard?.hide()
-                        onSearch()
-                    },
-                ),
-                interactionSource = interactionSource,
-                cursorBrush = SolidColor(colors.primary),
-                decorationBox = { innerTextField ->
-                    // As tall as a touch target, so a tap anywhere beside the icons focuses the field.
-                    Box(
-                        modifier = Modifier.heightIn(min = Dimens.touchTarget),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = textStyle,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-            )
+            Box(modifier = Modifier.weight(1f)) {
+                NoSuggestionsInput {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.xs)
+                            .focusRequester(focusRequester)
+                            .then(if (fieldTag != null) Modifier.testTag(fieldTag) else Modifier),
+                        textStyle = textStyle,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Search,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                keyboard?.hide()
+                                onSearch()
+                            },
+                        ),
+                        interactionSource = interactionSource,
+                        cursorBrush = SolidColor(colors.primary),
+                        decorationBox = { innerTextField ->
+                            // As tall as a touch target, so a tap anywhere beside the icons focuses the field.
+                            Box(
+                                modifier = Modifier.heightIn(min = Dimens.touchTarget),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = placeholder,
+                                        style = textStyle,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                    )
+                }
+            }
             if (query.isNotEmpty()) {
                 SnippetsIconButton(
                     icon = SnippetsIcon.Close,
@@ -198,26 +200,5 @@ fun SearchField(
             }
             trailing()
         }
-    }
-}
-
-@Preview(name = "Search bar, light")
-@Composable
-private fun SearchBarPreviewLight() = PreviewSurface(darkTheme = false) { SearchBarPreviewContent() }
-
-@Preview(name = "Search bar, dark")
-@Composable
-private fun SearchBarPreviewDark() = PreviewSurface(darkTheme = true) { SearchBarPreviewContent() }
-
-@Composable
-private fun SearchBarPreviewContent() {
-    Column {
-        LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = {}, modifier = Modifier.fillMaxWidth())
-        LibrarySearchBar(
-            query = "atlas",
-            onQueryChange = {},
-            onMoreClick = {},
-            modifier = Modifier.fillMaxWidth().padding(top = Spacing.s),
-        )
     }
 }

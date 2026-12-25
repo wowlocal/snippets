@@ -1,6 +1,8 @@
 package com.khm.snippets.android.data.fake
 
+import com.khm.snippets.android.data.ImportConflict
 import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SnippetEdit
@@ -196,11 +198,41 @@ class FakeLibraryRepositoryTest {
     fun importConflictingWithASecureEntryIsRefusedWhole() = runTest {
         store.seed(listOf(seed(snippet(1, keyword = "tok"), secureBody = "s")))
         assertEquals(
-            LibraryError.ImportConflicts(1),
+            LibraryError.ImportConflicts(listOf(ImportConflict.KeywordIsSecure("Entry 5", "tok", "Entry 1"))),
             repository.importSnippets(listOf(snippet(5, keyword = "tok"), snippet(6))).errorOrNull(),
         )
         assertNull(repository.snapshot.value.entry(id(6)))
         assertEquals(LibraryError.EmptyImport, repository.importSnippets(emptyList()).errorOrNull())
+    }
+
+    @Test
+    fun aSharedSnippetReplacesOnlyWhatWasReviewedAndStaysDisabled() = runTest {
+        val existing = snippet(1, name = "Mine", keyword = "sig", content = "old")
+        store.seed(listOf(seed(existing)))
+        val incoming = snippet(7, name = "Theirs", keyword = "SIG", content = "new")
+        assertEquals(LibraryError.ChangedSinceReview, repository.importShared(incoming, reviewedReplacement = null).errorOrNull())
+        repository.update(id(1), SnippetEdit(content = "edited meanwhile"))
+        assertEquals(LibraryError.ChangedSinceReview, repository.importShared(incoming, existing).errorOrNull())
+        val now = repository.snapshot.value.entry(id(1))!!.snippet
+        assertEquals(id(1), repository.importShared(incoming, now).valueOrNull())
+        val replaced = repository.snapshot.value.entry(id(1))!!.snippet
+        assertEquals("new", replaced.content)
+        assertEquals(existing.createdAt, replaced.createdAt, 0.0)
+        assertTrue(!replaced.isEnabled)
+    }
+
+    @Test
+    fun recoveryReplacesTheQuarantinedLibraryOnlyWhileItIsQuarantined() = runTest {
+        store.seed(listOf(seed(snippet(2, keyword = "tok"), secureBody = "s")))
+        assertEquals(LibraryError.RecoveryNotRequired, repository.recoverWith(listOf(snippet(5))).errorOrNull())
+        store.setAvailability(LibraryAvailability.Quarantined)
+        assertTrue(repository.checkRecovery(listOf(snippet(5, keyword = "tok"))).errorOrNull() is LibraryError.ImportConflicts)
+        assertEquals(1, repository.checkRecovery(listOf(snippet(5))).valueOrNull())
+        assertEquals(LibraryAvailability.Quarantined, repository.snapshot.value.availability)
+        assertEquals(1, repository.recoverWith(listOf(snippet(5))).valueOrNull())
+        assertEquals(LibraryAvailability.Ready, repository.snapshot.value.availability)
+        // The secure entry is untouched.
+        assertEquals(setOf(id(2), id(5)), repository.snapshot.value.entries.map { it.id }.toSet())
     }
 
     @Test

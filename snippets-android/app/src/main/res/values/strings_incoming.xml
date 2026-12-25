@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Links, shared text, launcher shortcuts (screens-system.md §2, §3, §5). -->
+<resources>
+    <string name="link_title_create">Create Snippet From Link?</string>
+    <string name="link_title_import">Import Shared Snippet?</string>
+    <string name="link_title_replace">Replace Existing Snippet?</string>
+    <string name="link_accept_create">Create Disabled</string>
+    <string name="link_accept_import">Import Disabled</string>
+    <string name="link_accept_replace">Replace %1$s</string>
+    <string name="link_replace_warning">This will permanently replace “%1$s”. Review the incoming content before continuing.</string>
+    <string name="link_name">Name: %1$s</string>
+    <string name="link_keyword">Keyword: \\%1$s</string>
+    <string name="link_keyword_none">Keyword: No keyword</string>
+    <string name="link_tags">Tags: %1$s</string>
+    <string name="link_tags_none">None</string>
+    <string name="link_preview">Preview:</string>
+    <string name="link_preview_empty">(empty content)</string>
+    <string name="link_note_create">The snippet will be created disabled. Review it in the editor before enabling expansion.</string>
+    <string name="link_note_import">The imported snippet will stay disabled until you review and enable it.</string>
+
+    <string name="incoming_error_link_title">Couldn’t Open Link</string>
+    <string name="incoming_error_link_unsupported">This link is not a supported Snippets share link.</string>
+    <string name="incoming_error_link_missing">This share link is missing snippet data.</string>
+    <string name="incoming_error_link_malformed">This share link is malformed or corrupted.</string>
+    <string name="incoming_error_link_version">This share link was created by a newer version of Snippets.</string>
+    <string name="error_link_library_changed">Your library changed while this link was open. Review the link again before importing it.</string>
+    <string name="incoming_error_recovery">The library must be recovered before new snippets can be saved.</string>
+    <string name="incoming_error_empty_title">Nothing to Save</string>
+    <string name="incoming_error_empty">The shared item has no text.</string>
+    <string name="incoming_error_create_title">Couldn’t Create Snippet</string>
+    <string name="incoming_error_too_large">The shared text is too large for one snippet.</string>
+    <string name="incoming_shared_created">Snippet created from shared text.</string>
+
+    <!-- Intent filter labels -->
+    <string name="intent_share_label">Save to Snippets</string>
+    <string name="intent_open_label">Import into Snippets</string>
+
+    <!-- Launcher shortcuts -->
+    <string name="launcher_shortcut_new">New Snippet</string>
+    <string name="launcher_shortcut_clipboard">From Clipboard</string>
+    <string name="launcher_shortcut_clipboard_long">New from Clipboard</string>
+    <string name="launcher_shortcut_search">Search</string>
+    <string name="launcher_shortcut_search_long">Search Snippets</string>
+</resources>

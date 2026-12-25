@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,17 +37,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
-import com.khm.snippets.android.ui.model.RowPreviewUi
 import com.khm.snippets.android.ui.model.SnippetRowAction
 import com.khm.snippets.android.ui.model.SnippetRowLayout
 import com.khm.snippets.android.ui.model.SnippetRowUi
-import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.android.ui.model.rowMenuActions
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
@@ -360,28 +356,4 @@ class CopiedRowState internal constructor(private val scope: CoroutineScope) {
 fun rememberCopiedRowState(): CopiedRowState {
     val scope = rememberCoroutineScope()
     return remember(scope) { CopiedRowState(scope) }
-}
-
-@Preview(name = "Snippet list item, light", widthDp = 375)
-@Composable
-private fun SnippetListItemPreviewLight() = PreviewSurface(darkTheme = false, padded = false) { SnippetListItemPreviewContent() }
-
-@Preview(name = "Snippet list item, dark", widthDp = 375)
-@Composable
-private fun SnippetListItemPreviewDark() = PreviewSurface(darkTheme = true, padded = false) { SnippetListItemPreviewContent() }
-
-@Composable
-private fun SnippetListItemPreviewContent() {
-    val row = SnippetRowUi(
-        id = "1",
-        name = "Meeting notes",
-        time = "9:04 PM",
-        preview = RowPreviewUi.Text("Meeting notes — {date:yyyy-MM-dd}"),
-        keyword = "notes",
-        tags = listOf(TagUi("work", "work"), TagUi("notes", "notes"), TagUi("links", "links"), TagUi("a", "a")),
-    )
-    Column {
-        SnippetListItem(row = row, onClick = {}, onAction = {})
-        SnippetRowMenu(row = row, layout = SnippetRowLayout.SinglePane, expanded = false, onDismissRequest = {}, onAction = {})
-    }
 }

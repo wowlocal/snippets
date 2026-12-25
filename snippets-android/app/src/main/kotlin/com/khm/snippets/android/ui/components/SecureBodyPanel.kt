@@ -1,5 +1,6 @@
 package com.khm.snippets.android.ui.components
 
+import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +52,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
@@ -350,6 +350,34 @@ fun SecretTextInput(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Wraps a text field whose words are not prose (search, keywords, tags): the keyboard is asked
+ * for no word suggestions. Turning autocorrect off alone leaves the suggestion strip up.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun NoSuggestionsInput(content: @Composable () -> Unit) {
+    InterceptPlatformTextInput(
+        interceptor = { request, nextHandler ->
+            val plain = PlatformTextInputMethodRequest { outAttributes ->
+                request.createInputConnection(outAttributes).also {
+                    outAttributes.inputType = withoutSuggestions(outAttributes.inputType)
+                }
+            }
+            nextHandler.startInputMethod(plain)
+        },
+        content = content,
+    )
+}
+
+/** [inputType] with `TYPE_TEXT_FLAG_NO_SUGGESTIONS`; other classes than text have no such flag. */
+internal fun withoutSuggestions(inputType: Int): Int =
+    if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) {
+        inputType
+    } else {
+        inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT.inv() or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    }
+
 /** Swallows the hardware shortcuts that would copy or cut the selection. */
 private fun Modifier.blockCopyShortcuts(): Modifier = onPreviewKeyEvent { event ->
     val copyOrCut = event.isCtrlPressed && (event.key == Key.C || event.key == Key.X || event.key == Key.Insert)
@@ -387,21 +415,5 @@ private class PasteOnlyTextToolbar(private val delegate: TextToolbar) : TextTool
         onAutofillRequested: (() -> Unit)?,
     ) {
         showMenu(rect, onCopyRequested, onPasteRequested, onCutRequested, onSelectAllRequested)
-    }
-}
-
-@Preview(name = "Secure panel, light", widthDp = 375)
-@Composable
-private fun SecureBodyPanelPreviewLight() = PreviewSurface(darkTheme = false) { SecureBodyPanelPreviewContent() }
-
-@Preview(name = "Secure panel, dark", widthDp = 375)
-@Composable
-private fun SecureBodyPanelPreviewDark() = PreviewSurface(darkTheme = true) { SecureBodyPanelPreviewContent() }
-
-@Composable
-private fun SecureBodyPanelPreviewContent() {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
-        SecureBodyPanel(SecurePanelState.Locked(LockReason.IdleTimeout), onReveal = {}, onLock = {}, onBodyChange = {})
-        SecureBodyPanel(SecurePanelState.Revealed("sk-live-9f3"), onReveal = {}, onLock = {}, onBodyChange = {})
     }
 }

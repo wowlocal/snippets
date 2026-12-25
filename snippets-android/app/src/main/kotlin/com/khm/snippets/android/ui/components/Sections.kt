@@ -1,6 +1,5 @@
 package com.khm.snippets.android.ui.components
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
@@ -14,7 +13,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.theme.Dimens
 
@@ -94,22 +92,4 @@ fun LibraryCountFooter(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )
-}
-
-@Preview(name = "Sections, light")
-@Composable
-private fun SectionsPreviewLight() = PreviewSurface(darkTheme = false, padded = false) { SectionsPreviewContent() }
-
-@Preview(name = "Sections, dark")
-@Composable
-private fun SectionsPreviewDark() = PreviewSurface(darkTheme = true, padded = false) { SectionsPreviewContent() }
-
-@Composable
-private fun SectionsPreviewContent() {
-    Column {
-        PinnedHeader()
-        GroupDivider()
-        LibraryCountFooter(visibleCount = 42, totalCount = 42, filtered = false)
-        LibraryCountFooter(visibleCount = 3, totalCount = 42, filtered = true)
-    }
 }

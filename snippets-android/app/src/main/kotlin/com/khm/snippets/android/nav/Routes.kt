@@ -42,24 +42,6 @@ data object SyncReviewRoute : Route {
     override val routeName: String get() = "sync/review"
 }
 
-/** `backup/new-password`: the first step of Encrypted Backup (full-screen dialog). */
-@Serializable
-data object BackupNewPasswordRoute : Route {
-    override val routeName: String get() = "backup/new-password"
-}
-
-/** Start of the import flow (a system document picker, then its dialogs). */
-@Serializable
-data object ImportRoute : Route {
-    override val routeName: String get() = "import"
-}
-
-/** Start of Export for Sharing (a system document picker). */
-@Serializable
-data object ExportRoute : Route {
-    override val routeName: String get() = "export"
-}
-
 /** `settings` and its panes. */
 @Serializable
 sealed interface SettingsDestination : Route
@@ -124,9 +106,6 @@ val RouteSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigurat
             subclass(LibraryRoute::class)
             subclass(EditorRoute::class)
             subclass(SyncReviewRoute::class)
-            subclass(BackupNewPasswordRoute::class)
-            subclass(ImportRoute::class)
-            subclass(ExportRoute::class)
             subclass(SettingsRoute::class)
             subclass(SettingsSyncRoute::class)
             subclass(SettingsSyncGitRoute::class)

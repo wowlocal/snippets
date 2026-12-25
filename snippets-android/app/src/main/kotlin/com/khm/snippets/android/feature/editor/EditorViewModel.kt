@@ -37,6 +37,7 @@ import com.khm.snippets.android.feature.shared.CopyResult
 import com.khm.snippets.android.feature.shared.EffectChannel
 import com.khm.snippets.android.feature.shared.ErrorRecovery
 import com.khm.snippets.android.feature.shared.Feedback
+import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.feature.shared.UiText
@@ -697,7 +698,7 @@ class EditorViewModel(
     }
 
     private fun snackbar(message: UiText, undo: UndoToken? = null) =
-        effectChannel.send(EditorEffect.ShowSnackbar(SnackbarRequest(message, undo = undo)))
+        effectChannel.send(EditorEffect.ShowSnackbar(SnackbarRequest(message, action = undo?.let(SnackbarAction::Undo))))
 
     private fun showVaultFailure(title: Int, error: VaultError) {
         effectChannel.send(EditorEffect.Haptic(SnippetsHaptic.Rejected))

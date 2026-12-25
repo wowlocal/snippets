@@ -14,6 +14,8 @@ final class Device {
     let secure: SecureSnippetStore
     let bridge: SnippetLibraryBridge
     private var engine: SyncEngine?
+    /// The shipping iCloud transport over the Kotlin test's fake service, instead of the tool's own backend.
+    var iCloud: (any SyncTransport)?
 
     init(root: URL, request: Object) throws {
         self.root = root
@@ -200,7 +202,7 @@ final class Device {
     func restart() { engine = nil }
 
     func sync(over backend: InMemoryTransport, sealer: SnippetCryptoSealer) async -> String {
-        let engine = self.engine ?? SyncEngine(transport: backend, library: bridge, sealer: sealer, device: store.deviceID)
+        let engine = self.engine ?? SyncEngine(transport: iCloud ?? backend, library: bridge, sealer: sealer, device: store.deviceID)
         self.engine = engine
         switch await engine.sync() {
         case .idle: return "idle"

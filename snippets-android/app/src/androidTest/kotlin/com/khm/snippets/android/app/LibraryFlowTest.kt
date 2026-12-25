@@ -24,6 +24,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.data.LibrarySnapshot
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.feature.library.LibraryTags
+import com.khm.snippets.android.feature.settings.SettingsTags
+import com.khm.snippets.android.feature.transfer.TransferTags
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.ui.components.TestTags
@@ -233,17 +235,17 @@ class LibraryFlowTest {
     }
 
     @Test
-    fun moreMenuOpensPlaceholdersWithTheirRouteNames() {
+    fun moreMenuOpensSettingsAndTheBackupPassword() {
         app.start()
         rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem("settings")).performClick()
-        app.waitFor("placeholder.settings")
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("settings")
+        app.waitFor(SettingsTags.SCREEN)
+        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Settings")
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)
         rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem("backup")).performClick()
-        app.waitFor("placeholder.backup/new-password")
+        app.waitFor(TransferTags.NEW_PASSWORD_SCREEN)
     }
 
     @Test

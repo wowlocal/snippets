@@ -32,6 +32,7 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.jsch)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
@@ -45,3 +46,32 @@ tasks.withType<Test>().configureEach {
     // Long runs of the sync simulations: -Pengine.simulations=20000 -Pengine.threads=8.
     systemProperties(providers.gradlePropertiesPrefixedBy("engine.").get())
 }
+
+// The tests that answer differently on another runtime (crypto providers, Unicode tables, number
+// formatting), for `:app`'s instrumented tests: the same classes and fixtures, on a device.
+val deviceTestJar by tasks.registering(Jar::class) {
+    archiveClassifier = "device-tests"
+    from(sourceSets.test.get().output) {
+        include("com/khm/snippets/core/crypto/**")
+        include("com/khm/snippets/core/canonical/**")
+        include("com/khm/snippets/core/text/**")
+        include("com/khm/snippets/core/review/**")
+        include("com/khm/snippets/core/json/SwiftVectors*")
+        include("fixtures/foundation/**", "fixtures/linux/**", "fixtures/review-*/**", "vectors/swift/**")
+        // Starts a second JVM.
+        exclude("com/khm/snippets/core/review/foundation/TableStartup*")
+        // Millions of cases, minutes on a device. They passed there once (API 35); the smaller
+        // corpora over the same code stay.
+        exclude("com/khm/snippets/core/review/crypto/SwiftDoubleMassTest*")
+        exclude("com/khm/snippets/core/text/FoundationPrecomposedTest*")
+        exclude("com/khm/snippets/core/text/FoundationTextCorpusTest*")
+        exclude("com/khm/snippets/core/review/foundation/AtomicWriteAdversarialTest*")
+    }
+}
+
+val deviceTests by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+artifacts.add(deviceTests.name, deviceTestJar)

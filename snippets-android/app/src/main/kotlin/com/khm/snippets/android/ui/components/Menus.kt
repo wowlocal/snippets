@@ -1,6 +1,5 @@
 package com.khm.snippets.android.ui.components
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -9,7 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 
@@ -48,22 +46,4 @@ fun SnippetsMenuItem(
 @Composable
 fun SnippetsMenuDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(modifier = modifier, color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-@Preview(name = "Menu items, light")
-@Composable
-private fun MenuItemsPreviewLight() = PreviewSurface(darkTheme = false) { MenuItemsPreviewContent() }
-
-@Preview(name = "Menu items, dark")
-@Composable
-private fun MenuItemsPreviewDark() = PreviewSurface(darkTheme = true) { MenuItemsPreviewContent() }
-
-@Composable
-private fun MenuItemsPreviewContent() {
-    Column {
-        SnippetsMenuItem("Pin", SnippetsIcon.PushPin, action = "pin", onClick = {})
-        SnippetsMenuItem("Duplicate", SnippetsIcon.FileCopy, action = "duplicate", onClick = {})
-        SnippetsMenuDivider()
-        SnippetsMenuItem("Delete", SnippetsIcon.Delete, action = "delete", onClick = {}, destructive = true)
-    }
 }

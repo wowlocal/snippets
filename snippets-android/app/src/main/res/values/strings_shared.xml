@@ -104,6 +104,8 @@
     <string name="auth_git_move_title">Move your secure snippets to the library’s new key</string>
     <string name="auth_git_move_subtitle">Nothing is deleted</string>
 
+    <string name="auth_other_title">%1$s</string>
+
     <!-- Vault recovery key, shown once (screens-secure.md §5) -->
     <string name="recovery_key_title">Recovery Key</string>
     <string name="recovery_key_heading">Save Your Recovery Key</string>

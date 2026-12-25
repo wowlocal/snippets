@@ -13,7 +13,12 @@ import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.data.fake.SeedEntry
 import com.khm.snippets.android.feature.shared.AppDialog
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
+import com.khm.snippets.android.feature.shared.LibraryCommand
+import com.khm.snippets.android.feature.shared.LibraryCommands
+import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
+import com.khm.snippets.android.feature.shared.TransferRequest
+import com.khm.snippets.android.feature.shared.TransferRequests
 import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.feature.shared.SyncMenuAction
 import com.khm.snippets.android.feature.shared.SyncOptIn
@@ -36,6 +41,8 @@ import com.khm.snippets.android.ui.components.SnackbarKind
 import com.khm.snippets.android.ui.components.SnippetsHaptic
 import com.khm.snippets.android.ui.model.SnippetRowAction
 import com.khm.snippets.android.ui.model.TagUi
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -65,6 +72,8 @@ class LibraryViewModelTest {
         val service = ClipboardService(clipboard, clock, scope.backgroundScope, RecordingScheduler(), PlatformInfo(sdk))
         val operations = SnippetOperations(fakes.library, fakes.vault, resolver(), service, RecoveryKeyPresenter(), scope.backgroundScope)
         val effects = mutableListOf<LibraryEffect>()
+        val transfers = TransferRequests()
+        val commands = LibraryCommands()
 
         fun library(savedState: SavedStateHandle = SavedStateHandle()): LibraryViewModel {
             val dispatcher = StandardTestDispatcher(scope.testScheduler)
@@ -77,9 +86,12 @@ class LibraryViewModelTest {
                 operations = operations,
                 clipboard = service,
                 time = FakeTimeFormatter(),
+                transfers = transfers,
+                commands = commands.flow,
                 defaultDispatcher = dispatcher,
             )
             scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { viewModel.effects.collect { effects += it } }
+            viewModel.onVisibilityChanged(true)
             scope.runCurrent()
             return viewModel
         }
@@ -281,6 +293,44 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun leavingTheLibraryTakesThePendingSwipeTipAlongAndItIsOfferedAgain() = runTest {
+        val h = harness(mail)
+        val library = h.library()
+        library.onCopy(id(1).toString(), swipeTipEligible = true)
+        advanceTimeBy(1_000)
+        // The editor opens within the delay: the tip must not follow it there.
+        library.onVisibilityChanged(false)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(h.snackbars().isEmpty())
+        assertFalse(h.fakes.settings.hints.value.swipeTipShown)
+        library.onVisibilityChanged(true)
+        library.onCopy(id(1).toString(), swipeTipEligible = true)
+        advanceTimeBy(2_400)
+        runCurrent()
+        assertEquals(SnackbarKind.Tip, h.snackbars().single().kind)
+        assertTrue(h.fakes.settings.hints.value.swipeTipShown)
+    }
+
+    @Test
+    fun contentFromOutsideClearsTheQueryAndTheFilters() = runTest {
+        val h = harness(mail, notes)
+        val library = h.library()
+        library.onQueryChange("mail")
+        library.onToggleTag(library.uiState.value.filterChips.first().tag)
+        library.onOpenTagSheet()
+        runCurrent()
+        h.commands.send(LibraryCommand.ShowEverything)
+        runCurrent()
+        assertEquals("", library.query)
+        assertFalse(library.uiState.value.isFiltering)
+        assertNull(library.uiState.value.sheet)
+        h.commands.send(LibraryCommand.FocusSearch)
+        runCurrent()
+        assertTrue(LibraryEffect.FocusSearch in h.effects)
+    }
+
+    @Test
     fun deletingOffersUndo() = runTest {
         val h = harness(mail, notes)
         val library = h.library()
@@ -288,10 +338,10 @@ class LibraryViewModelTest {
         runCurrent()
         val request = h.snackbars().single()
         assertEquals(uiText(R.string.snackbar_deleted, "Mail"), request.message)
-        assertNotNull(request.undo)
+        val undo = request.action as SnackbarAction.Undo
         assertTrue(LibraryEffect.Haptic(SnippetsHaptic.Deleted) in h.effects)
         assertEquals(1, library.uiState.value.totalCount)
-        h.operations.undoDelete(request.undo!!)
+        h.operations.undoDelete(undo.token)
         runCurrent()
         assertEquals(2, library.uiState.value.totalCount)
     }
@@ -512,14 +562,17 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun theMoreMenuNavigates() = runTest {
+    fun theMoreMenuStartsTransfersInPlaceAndOpensSettings() = runTest {
         val h = harness(mail)
         val library = h.library()
         library.onImport()
+        library.onExport()
+        library.onEncryptedBackup()
         library.onOpenSettings()
+        assertEquals(listOf(LibraryEffect.OpenSettings(null)), h.effects)
         assertEquals(
-            listOf(LibraryEffect.Navigate(com.khm.snippets.android.nav.ImportRoute), LibraryEffect.OpenSettings(null)),
-            h.effects,
+            listOf(TransferRequest.Import, TransferRequest.ExportForSharing, TransferRequest.EncryptedBackup),
+            h.transfers.flow.take(3).toList(),
         )
     }
 }

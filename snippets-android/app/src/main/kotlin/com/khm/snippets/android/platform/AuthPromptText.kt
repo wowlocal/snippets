@@ -7,8 +7,9 @@ import com.khm.snippets.android.R
  * Title and subtitle of the system prompt for one [AuthReason] (screens-secure.md §2).
  *
  * @param name Format argument of [title] for the reasons that name a snippet, else null.
+ * @param subtitle Null for a reason whose consequence the app has no sentence for.
  */
-data class AuthPromptText(@param:StringRes val title: Int, val name: String?, @param:StringRes val subtitle: Int)
+data class AuthPromptText(@param:StringRes val title: Int, val name: String?, @param:StringRes val subtitle: Int?)
 
 /** The one mapping from a reason to its prompt copy; the `BiometricPrompt` wrapper uses it. */
 fun authPromptText(reason: AuthReason): AuthPromptText = when (reason) {
@@ -24,4 +25,5 @@ fun authPromptText(reason: AuthReason): AuthPromptText = when (reason) {
     AuthReason.GitNewRecoveryCode -> AuthPromptText(R.string.auth_git_new_code_title, null, R.string.auth_git_new_code_subtitle)
     AuthReason.GitReplaceKeys -> AuthPromptText(R.string.auth_git_replace_keys_title, null, R.string.auth_git_replace_keys_subtitle)
     AuthReason.GitMoveSecureSnippets -> AuthPromptText(R.string.auth_git_move_title, null, R.string.auth_git_move_subtitle)
+    is AuthReason.Other -> AuthPromptText(R.string.auth_other_title, reason.title, null)
 }

@@ -131,3 +131,50 @@ fun snippet(
 )
 
 fun seed(snippet: Snippet, secureBody: String? = null) = SeedEntry(snippet, secureBody)
+
+/** Documents in memory, by URI. */
+class FakeDocuments : com.khm.snippets.android.platform.Documents {
+    val files = HashMap<String, ByteArray>()
+    val discarded = ArrayList<String>()
+    var canWrite = true
+
+    override suspend fun read(uri: String, maximumBytes: Int): com.khm.snippets.android.platform.DocumentRead {
+        val data = files[uri] ?: return com.khm.snippets.android.platform.DocumentRead.Unreadable
+        if (data.size > maximumBytes) return com.khm.snippets.android.platform.DocumentRead.TooLarge
+        return com.khm.snippets.android.platform.DocumentRead.Content(data, uri.substringAfterLast('/'))
+    }
+
+    override suspend fun write(uri: String, data: ByteArray): Boolean {
+        if (canWrite) files[uri] = data
+        return canWrite
+    }
+
+    override fun openForWriting(uri: String): java.io.OutputStream {
+        if (!canWrite) throw java.io.IOException("refused")
+        return object : java.io.ByteArrayOutputStream() {
+            override fun close() {
+                files[uri] = toByteArray()
+            }
+        }
+    }
+
+    override suspend fun discard(uri: String) {
+        discarded += uri
+        files.remove(uri)
+    }
+}
+
+/** The app's string resources, read from the sources: `R.string` ids to their English text. */
+object SourceStrings {
+    private val byName: Map<String, String> by lazy {
+        val pattern = Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
+        java.io.File("src/main/res/values").listFiles().orEmpty().filter { it.name.startsWith("strings") }
+            .flatMap { pattern.findAll(it.readText()).map { match -> match.groupValues[1] to match.groupValues[2] } }
+            .toMap()
+    }
+    private val names: Map<Int, String> by lazy {
+        com.khm.snippets.android.R.string::class.java.fields.associate { it.getInt(null) to it.name }
+    }
+
+    operator fun get(id: Int): String = byName.getValue(names.getValue(id))
+}

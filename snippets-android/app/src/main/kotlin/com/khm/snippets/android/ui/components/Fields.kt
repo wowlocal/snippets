@@ -32,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +78,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.khm.snippets.android.R
@@ -530,35 +530,37 @@ private fun KeywordFieldFrame(
     val prefixColor = MaterialTheme.colorScheme.onSurfaceVariant
     val prefixText = stringResource(R.string.field_keyword_prefix)
     Column(modifier = modifier) {
-        field(
-            KeywordFieldLook(
-                placeholder = stringResource(R.string.field_keyword_placeholder),
-                supportingText = if (showMessage) message else null,
-                supportingColor = if (showWarning) warning else Color.Unspecified,
-                textStyle = tokenStyle,
-                description = if (message != null && messageIsWarning) {
-                    stringResource(R.string.field_keyword_warning_description, message)
-                } else {
-                    caption
-                },
-                interactionSource = interactionSource,
-                prefix = { Text(text = prefixText, color = prefixColor, style = tokenStyle) },
-                trailing = if (showWarning) {
-                    {
-                        Box(modifier = Modifier.size(Dimens.touchTarget), contentAlignment = Alignment.Center) {
-                            Glyph(
-                                icon = SnippetsIcon.Warning,
-                                contentDescription = null,
-                                modifier = Modifier.testTag(tag + TestTags.Field.WARNING_ICON),
-                                tint = warning,
-                            )
+        NoSuggestionsInput {
+            field(
+                KeywordFieldLook(
+                    placeholder = stringResource(R.string.field_keyword_placeholder),
+                    supportingText = if (showMessage) message else null,
+                    supportingColor = if (showWarning) warning else Color.Unspecified,
+                    textStyle = tokenStyle,
+                    description = if (message != null && messageIsWarning) {
+                        stringResource(R.string.field_keyword_warning_description, message)
+                    } else {
+                        caption
+                    },
+                    interactionSource = interactionSource,
+                    prefix = { Text(text = prefixText, color = prefixColor, style = tokenStyle) },
+                    trailing = if (showWarning) {
+                        {
+                            Box(modifier = Modifier.size(Dimens.touchTarget), contentAlignment = Alignment.Center) {
+                                Glyph(
+                                    icon = SnippetsIcon.Warning,
+                                    contentDescription = null,
+                                    modifier = Modifier.testTag(tag + TestTags.Field.WARNING_ICON),
+                                    tint = warning,
+                                )
+                            }
                         }
-                    }
-                } else {
-                    null
-                },
-            ),
-        )
+                    } else {
+                        null
+                    },
+                ),
+            )
+        }
         if (focused && helpWhileFocused != null) {
             Box(modifier = Modifier.padding(top = Dimens.fieldCaptionGap)) {
                 helpWhileFocused()
@@ -572,6 +574,8 @@ private fun KeywordFieldFrame(
  *
  * @param onPasteClick Adds a Paste button (the access token field); read the clipboard there.
  * @param isNewPassword Autofill content type: a new password, or an existing one.
+ * @param selectAll Selects the whole text whenever it changes (a refused password), so typing
+ *   replaces it.
  */
 @Composable
 fun PasswordField(
@@ -590,10 +594,16 @@ fun PasswordField(
     imeAction: ImeAction = ImeAction.Done,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     onPasteClick: (() -> Unit)? = null,
+    selectAll: Int = 0,
 ) {
+    var selection by remember { mutableStateOf(TextRange(value.length)) }
+    LaunchedEffect(selectAll) { if (selectAll > 0) selection = TextRange(0, value.length) }
     LabeledField(
-        value = value,
-        onValueChange = onValueChange,
+        value = TextFieldValue(value, TextRange(selection.start.coerceIn(0, value.length), selection.end.coerceIn(0, value.length))),
+        onValueChange = { edited ->
+            selection = edited.selection
+            if (edited.text != value) onValueChange(edited.text)
+        },
         caption = caption,
         modifier = modifier.semantics {
             contentType = if (isNewPassword) ContentType.NewPassword else ContentType.Password
@@ -813,81 +823,83 @@ fun TagField(
     val shape = MaterialTheme.shapes.medium
     Column(modifier = modifier) {
         FieldCaption(caption = caption, tag = tag)
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = Dimens.fieldMinHeight)
-                .background(colors.surfaceContainerHigh, shape)
-                .border(
-                    width = if (focused) Dimens.borderThick else Dimens.borderThin,
-                    color = if (focused) colors.primary else colors.outlineVariant,
-                    shape = shape,
-                )
-                .pointerInput(enabled) {
-                    if (enabled) detectTapGestures { focusRequester.requestFocus() }
-                }
-                .testTag(tag)
-                .padding(Spacing.s),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.chipGap),
-            verticalArrangement = Arrangement.spacedBy(Dimens.chipGap),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            tags.forEach { item ->
-                EditableTagChip(tag = item, onRemove = { onRemoveTag(item) }, enabled = enabled)
-            }
-            BasicTextField(
-                value = input,
-                onValueChange = onInputChange,
+        NoSuggestionsInput {
+            FlowRow(
                 modifier = Modifier
-                    .weight(1f)
-                    .widthIn(min = Dimens.tagFieldInputMinWidth)
-                    .heightIn(min = Dimens.inputChipHeight)
-                    .focusRequester(focusRequester)
-                    .onFocusChanged { state ->
-                        if (focused && !state.isFocused) onCommitInput()
-                        focused = state.isFocused
+                    .fillMaxWidth()
+                    .heightIn(min = Dimens.fieldMinHeight)
+                    .background(colors.surfaceContainerHigh, shape)
+                    .border(
+                        width = if (focused) Dimens.borderThick else Dimens.borderThin,
+                        color = if (focused) colors.primary else colors.outlineVariant,
+                        shape = shape,
+                    )
+                    .pointerInput(enabled) {
+                        if (enabled) detectTapGestures { focusRequester.requestFocus() }
                     }
-                    .onPreviewKeyEvent { event ->
-                        when {
-                            event.key == Key.Backspace && input.isEmpty() -> {
-                                if (event.type == KeyEventType.KeyDown) onRemoveLastTag()
-                                true
-                            }
-                            event.key == Key.Enter || event.key == Key.NumPadEnter -> {
-                                if (event.type == KeyEventType.KeyUp) onEnterKey()
-                                true
-                            }
-                            else -> false
+                    .testTag(tag)
+                    .padding(Spacing.s),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.chipGap),
+                verticalArrangement = Arrangement.spacedBy(Dimens.chipGap),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                tags.forEach { item ->
+                    EditableTagChip(tag = item, onRemove = { onRemoveTag(item) }, enabled = enabled)
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(min = Dimens.tagFieldInputMinWidth)
+                        .heightIn(min = Dimens.inputChipHeight)
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { state ->
+                            if (focused && !state.isFocused) onCommitInput()
+                            focused = state.isFocused
                         }
-                    }
-                    .testTag(tag + TestTags.Field.INPUT)
-                    .semantics { contentDescription = caption }
-                    .then(inputModifier),
-                enabled = enabled,
-                textStyle = textStyle,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { onCommitInput() }),
-                singleLine = true,
-                cursorBrush = SolidColor(colors.primary),
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (tags.isEmpty() && input.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.field_tags_placeholder),
-                                style = textStyle,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                            )
+                        .onPreviewKeyEvent { event ->
+                            when {
+                                event.key == Key.Backspace && input.isEmpty() -> {
+                                    if (event.type == KeyEventType.KeyDown) onRemoveLastTag()
+                                    true
+                                }
+                                event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                    if (event.type == KeyEventType.KeyUp) onEnterKey()
+                                    true
+                                }
+                                else -> false
+                            }
                         }
-                        innerTextField()
-                    }
-                },
-            )
+                        .testTag(tag + TestTags.Field.INPUT)
+                        .semantics { contentDescription = caption }
+                        .then(inputModifier),
+                    enabled = enabled,
+                    textStyle = textStyle,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onCommitInput() }),
+                    singleLine = true,
+                    cursorBrush = SolidColor(colors.primary),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (tags.isEmpty() && input.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.field_tags_placeholder),
+                                    style = textStyle,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -993,32 +1005,3 @@ fun SwitchRow(
 
 /** M3 disabled content opacity; only for controls that are really disabled. */
 internal const val DISABLED_CONTENT_ALPHA = 0.38f
-
-@Preview(name = "Fields, light", widthDp = 375)
-@Composable
-private fun FieldsPreviewLight() = PreviewSurface(darkTheme = false) { FieldsPreviewContent() }
-
-@Preview(name = "Fields, dark", widthDp = 375)
-@Composable
-private fun FieldsPreviewDark() = PreviewSurface(darkTheme = true) { FieldsPreviewContent() }
-
-@Composable
-private fun FieldsPreviewContent() {
-    Column(verticalArrangement = Arrangement.spacedBy(Dimens.fieldGap)) {
-        LabeledField(value = "Meeting notes", onValueChange = {}, caption = "Name")
-        LabeledField(value = "", onValueChange = {}, caption = "Repository", errorText = "Enter the repository address.")
-        KeywordField(value = "notes", onValueChange = {}, caption = "Keyword", message = "\\notes is already used by Meeting room.", messageIsWarning = true)
-        TagField(
-            tags = listOf(TagUi("work", "work"), TagUi("notes", "notes")),
-            input = "",
-            onInputChange = {},
-            onCommitInput = {},
-            onRemoveTag = {},
-            onRemoveLastTag = {},
-            caption = "Tags",
-        )
-        PasswordField(value = "hunter2", onValueChange = {}, caption = "Backup password", passwordVisible = false, onPasswordVisibleChange = {})
-        CodeField(value = "7K2M9QXD4FTRHV3NP8WC6Y", onValueChange = {}, caption = "Recovery key", expectedLength = 27, onPasteClick = {})
-        SwitchRow(title = "Enabled", checked = true, onCheckedChange = {}, supportingText = "Allow this keyword to expand on Mac.")
-    }
-}

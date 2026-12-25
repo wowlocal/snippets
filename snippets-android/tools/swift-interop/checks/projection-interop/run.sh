@@ -11,7 +11,10 @@
 #   implementations, and every envelope, record, outcome and written file must match;
 # - "sync": a Kotlin device and a Swift device (the real engine, bridge, stores and vault
 #   session) share one backend through edits, promotions, demotions, deletions and conflicts
-#   on both sides, and must end with the same library and readable bodies.
+#   on both sides, and must end with the same library and readable bodies;
+# - "icloud" (ICloudInteropTest): the same through one zone of the Kotlin tests' FakeCloudKit,
+#   with the Kotlin iCloud transport on one side and the shipping one on the other. Only
+#   CKSyncEngine is replaced (Sources/projection-interop/CloudKit.swift). Apple is never contacted.
 #
 # --refresh-sample replaces core/src/test/resources/fixtures/projection/interop-sample.json.gz.
 # PROJECTION_INTEROP_SEED, PROJECTION_INTEROP_COUNT (default 600 cases of each kind) and
@@ -27,7 +30,7 @@ refresh=0
 if [ "${1:-}" = "--refresh-sample" ]; then refresh=1; shift; fi
 work=${1:-$(mktemp -d "${TMPDIR:-/tmp}/projection-interop.XXXXXX")}
 mkdir -p "$work"
-rm -f "$work/report.txt" "$work/sync-report.txt" "$work/sample.json.gz"
+rm -f "$work/report.txt" "$work/sync-report.txt" "$work/icloud-report.txt" "$work/sample.json.gz"
 
 : "${JAVA_HOME:=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export JAVA_HOME
@@ -37,8 +40,9 @@ export PROJECTION_INTEROP_TOOL="$here/.build/debug/projection-interop"
 (cd "$here" && xcrun swift build)
 
 status=0
-(cd "$android" && ./gradlew :core:test --rerun -q --tests 'com.khm.snippets.core.projection.ProjectionInteropTest.live*') || status=$?
-cat "$work/report.txt" "$work/sync-report.txt" || true
+(cd "$android" && ./gradlew :core:test --rerun -q \
+    --tests 'com.khm.snippets.core.projection.ProjectionInteropTest.live*' --tests 'com.khm.snippets.core.icloud.ICloudInteropTest.live*') || status=$?
+cat "$work/report.txt" "$work/sync-report.txt" "$work/icloud-report.txt" || true
 if [ "$refresh" = 1 ] && [ "$status" = 0 ]; then
     mkdir -p "$android/core/src/test/resources/fixtures/projection"
     cp "$work/sample.json.gz" "$android/core/src/test/resources/fixtures/projection/interop-sample.json.gz"

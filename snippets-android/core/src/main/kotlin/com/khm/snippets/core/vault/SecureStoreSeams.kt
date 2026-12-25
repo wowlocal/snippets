@@ -25,7 +25,8 @@ interface VaultProviderPolicy {
     /**
      * `true` while the selected provider's library owns the vault: a Git library names
      * its vault in `keys/vault.json` and carries its key under the library's recovery
-     * code. Then nothing on this device may mint a vault (a second `kid` is a second
+     * code; the vault of an iCloud library comes from an Apple device when the phone is
+     * linked. Then nothing on this device may mint a vault (a second `kid` is a second
      * crypto scope that every other device refuses), and a vault whose key is missing is
      * a matter for the library's setup, not for a recovery key.
      */
@@ -57,6 +58,8 @@ data class LibraryVaultIdentity(
     val wrapRecovery: String,
 ) {
     val vaultSaltBytes: ByteArray? get() = com.khm.snippets.core.crypto.Base64Url.decode(vaultSalt)
+
+    internal val scope: VaultScope get() = VaultScope(kid, vaultSalt, kdf, wrapRecovery)
 
     override fun toString(): String = "LibraryVaultIdentity(redacted)"
 }

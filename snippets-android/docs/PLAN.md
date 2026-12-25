@@ -50,44 +50,19 @@ Orchestrator's running plan. Updated as waves finish.
 
 ## Package ownership in `:core`
 
-| Package | Contents | State |
-|---|---|---|
-| `core.git` (wire) | objects, pkt-line, pack, smart HTTP, SSH framing, cache, test server | committed; review fixes in progress (11 findings) |
-| `core.crypto`, `core.canonical` | primitives, SwiftDouble, JsonValue, CanonicalJson | committed; not yet reviewed |
-| `core.text`, `core.clock`, `core.io`, `core.model`, `core.json`, `core.codec` | foundation layer | committed; review in progress |
-| `core.wire`, `core.sync.transport`, `core.sync.testing` | envelope, WireCodec, transport types, fake | in progress |
-| `core.search`, `core.placeholders`, `core.assist`, `core.interchange`, `core.settings` | utilities | in progress |
-| `core.vault`, `core.backup` | vault document, session, store, backups | in progress |
-| `core.state`, `core.sync.base`, `core.merge`, `core.library` | state, base, merge, writer | after wire |
-| `core.sync.journal`, `core.projection` | journal, projection, materializer | after merge |
-| `core.sync.engine` | engine | after journal |
-| `core.store`, `core.sync.app` | store, bridge, coordinator, provider selection | after engine |
-| `core.git` (layout, key files, plain text, transport, setup, JSch) | Git provider | after wire and engine types |
-| `core.icloud` | CloudKit Web Services transport, link file, setup | designed; format spike in the test sources; after the engine and the owner's experiments |
-| `core.cloud` | Snippets Cloud | last |
-| `:app` `ui.theme`, `ui.components`, `ui.gallery` | design system | in progress |
-
-Review queue: crypto + canonical (independent review still owed). Git cache needs the transport
-to serialise installs (review finding 11). Android refuses repository paths with non-UTF-8
-percent escapes (Swift collapses them to the host root; tell the user).
-
-## Waves
-
-0. Research and scaffold: done.
-1. Design synthesis (running). Swift vector tool (running). Git wire, crypto, foundation (running).
-2. Wire + transport types; utilities; vault document + backup; Git layout and key files.
-3. Merge; state + base + library writer; Git plain text; vault session and store.
-4. Journal; projection.
-5. Engine.
-6. Store, bridge, coordinator; Git transport and setup; JSch connector.
-7. App: storage, keystore, biometrics, navigation, library, editor, secure flows, settings, Git
-   settings, import/export, diagnostics, text action, deep links, background flush.
-8. iCloud provider: `spec/05-icloud.md` §13 (needs the Apple-side "Add an Android Phone" screen in a
-   Mac and iOS release), then Snippets Cloud.
-9. Review loops, emulator end-to-end runs, interop checks, cleanup, replace the old app.
-
-Every wave ends with: tests green, an independent review agent reading the Kotlin against the
-Swift, fixes, re-test.
+| Package | State |
+|---|---|
+| foundation (`text`, `clock`, `io`, `model`, `json`, `codec`), `crypto`, `canonical`, `git` wire | done, reviewed |
+| `wire`, `sync.transport`, `sync.testing`, `state`, `sync.base`, `library`, `merge`, `search`, `placeholders`, `assist`, `interchange`, `settings` | done, independent review running |
+| `vault`, `backup` | done; on `LibraryTransaction` |
+| `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
+| `sync.engine` | in progress (`android/engine`) |
+| `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
+| `store` | done; not wired to the app yet |
+| `sync.app` (bridge, coordinator, provider selection) | after engine and store |
+| `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
+| `cloud` (Snippets Cloud) | last |
+| `:app` | all screens except Sync, Git and iCloud done; real store, vault and backup being connected (`android/wire`) |
 
 ## To tell the user at the end
 
@@ -118,6 +93,26 @@ Swift, fixes, re-test.
   other side's list). It changes synced bytes, so it needs a coordinated protocol change in Swift,
   Linux and Kotlin. Not implemented on Android.
 
+- **Swift sync can lose an edit** (journal port; reproduced with the real `SyncEngine` over a fake
+  library): when an ordinary conflict copy is staged but not applied (crash, failed apply, or the
+  library changed mid-round), the next round publishes the copy's deletion. Checkpoint repair also
+  drops an edit that was offered but never reached the server. Six smaller journal/engine defects
+  in the same report. Fixed in Kotlin; the owner was asked about the Apple apps on 2026-12-25.
+- **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
+  Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
+  Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
+  device holds its keys. Kotlin keeps them.
+- **Swift undo can bring back plaintext** (Mac and iPad; checked with the real
+  `SyncMerge.rebaseSnapshot`): a snippet edited in this session and then made secure keeps its
+  earlier plaintext in the undo history, and undo writes it back beside the secure record. Fix:
+  erase the snippet from the history on promotion. Kotlin already does.
+- Swift writes an encrypted backup without pending edits when they cannot be saved, silently (read,
+  not reproduced; Kotlin refuses the backup).
+- After a move of a secure snippet fails without a crash, Swift keeps both copies until relaunch
+  and an edit to the losing copy is dropped.
+- Plain-text Git: a hand-made copy that keeps the `-<id8>.md` ending and sorts first takes over the
+  original's id (read, not reproduced; Kotlin matches Swift).
+
 ## Working notes
 
 - Commits go to `feature/android-kotlin` (pushed), built without switching the checkout, via the
@@ -125,23 +120,15 @@ Swift, fixes, re-test.
 - Vectors: `core/src/test/resources/vectors/swift/{sealed,open}`, tool `tools/swift-interop`.
 - App UI is built against contracts with fakes first, then wired to `:core`.
 
-## Pause point (2026-11-26)
-
-Paused at the user's request after finishing the interrupted pieces; resume on 2026-11-27 after
-the usage limit resets. Agents now run on Opus 5.5.
-
-Finished before the pause (all committed and pushed): crypto review fixes (D1-D7), merge (complete), state/base/library
-(complete), vault/backup (audit and complete), app shell + library + editor (complete).
-
-Next on resume, in order: commit what finished; independent reviews of merge, state/base/library,
-vault/backup, utilities and wire; then journal + projection, engine, store/bridge/coordinator, Git
-layout/key files/plain text/transport/setup/JSch, remaining app screens (secure, settings, Git,
-system entry points), integration of fakes with core, Snippets Cloud, on-device core tests,
-end-to-end emulator runs, interop with the Mac app's formats, replacing the old app.
-
 ## Follow-ups queue (small, do in a consolidation pass)
 
-- FIRST on resume: move `SecureSnippetStore` onto `core.library.LibraryTransaction` (state agent's
+- App wiring: `restore` returning `Success(false)` means already restored; the store does not treat
+  a draft of only spaces as blank (the app's fake does); `flush()` rewrites the whole file, so
+  measure it on a slow phone; `BackupMerge.plan` compares every pair and is slow for large backups.
+
+- `core.merge.ConflictCopies` refuses conflict dates before 1582 for ordinary copies, which would
+  stop sync; use Foundation's date like the projection does for secure copies.
+- (done) move `SecureSnippetStore` onto `core.library.LibraryTransaction` (state agent's
   report). Today the promote/demote crash marker is never saved (`MoveMarkerStore.None`), so an
   interrupted demotion would be silently undone, and `LibraryVaultTransaction` can delete a vault
   that still holds records. Then delete `LibraryVaultTransaction`, `MoveMarker*`,

@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.tooling.preview.Preview
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
@@ -98,24 +97,4 @@ private fun ProgressStepRow(step: StepUi, number: Int) {
             style = MaterialTheme.typography.bodyLarge,
         )
     }
-}
-
-@Preview(name = "Progress steps, light")
-@Composable
-private fun ProgressStepsPreviewLight() = PreviewSurface(darkTheme = false) { ProgressStepsPreviewContent() }
-
-@Preview(name = "Progress steps, dark")
-@Composable
-private fun ProgressStepsPreviewDark() = PreviewSurface(darkTheme = true) { ProgressStepsPreviewContent() }
-
-@Composable
-private fun ProgressStepsPreviewContent() {
-    ProgressSteps(
-        steps = listOf(
-            StepUi("Checking the repository", StepState.Done),
-            StepUi("Creating the library…", StepState.Running),
-            StepUi("Opening the library", StepState.Pending),
-            StepUi("Connecting", StepState.Failed),
-        ),
-    )
 }

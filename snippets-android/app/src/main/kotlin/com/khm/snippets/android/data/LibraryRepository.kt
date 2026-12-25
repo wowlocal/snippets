@@ -72,6 +72,30 @@ interface LibraryRepository {
      */
     suspend fun importSnippets(snippets: List<Snippet>): Outcome<Int, LibraryError>
 
+    /**
+     * Installs the entry of a share link the user accepted, disabled whatever [snippet] says. It
+     * replaces the ordinary entry with the same id, else the one with the same keyword (keeping
+     * that entry's id and creation date), else it is added at the top. Returns the entry's id.
+     *
+     * @param reviewedReplacement The entry the user was told this replaces, exactly as it was
+     *   then, or null. When it is not what would be replaced now, nothing happens
+     *   ([LibraryError.ChangedSinceReview]).
+     */
+    suspend fun importShared(snippet: Snippet, reviewedReplacement: Snippet?): Outcome<UUID, LibraryError>
+
+    /**
+     * Whether [snippets] could replace the quarantined library, checked before the user is asked
+     * to: no conflict inside the file or with a secure entry. Returns their number; changes
+     * nothing.
+     */
+    suspend fun checkRecovery(snippets: List<Snippet>): Outcome<Int, LibraryError>
+
+    /**
+     * The explicit recovery of a quarantined library: [snippets] replace it completely, the
+     * unreadable file stays preserved, secure entries are untouched. Returns their number.
+     */
+    suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError>
+
     /** Export hook: the ordinary snippets, in storage order. Secure entries are never included. */
     suspend fun exportableSnippets(): Outcome<List<Snippet>, LibraryError>
 }

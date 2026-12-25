@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 
 /** Spacing scale on a 4 dp grid (DESIGN.md §7). */
 object Spacing {
+    val none = 0.dp
     val xxs = 2.dp
     val xs = 4.dp
     val s = 8.dp
@@ -146,6 +147,12 @@ object Dimens {
     val buttonSpinnerGap = 8.dp
     val snackbarMaxWidth = 400.dp
     val warningDot = 6.dp
+    val linkPreviewPadding = 12.dp
+    val aboutIcon = 72.dp
+    val pickerDialogWidth = 560.dp
+    val pickerDialogHeight = 640.dp
+    val pickerSheetHeightFraction = 0.9f
+    val sheetHandleHeight = 48.dp
     val menuMaxItems = 7
 
     // Motion distances

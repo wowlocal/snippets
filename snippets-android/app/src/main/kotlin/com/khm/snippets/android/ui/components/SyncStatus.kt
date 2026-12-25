@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.khm.snippets.android.R
@@ -446,41 +445,5 @@ fun ProblemCard(
                 copyTag = tag + TestTags.Problem.CODE_COPY,
             )
         }
-    }
-}
-
-@Preview(name = "Sync status, light", widthDp = 375)
-@Composable
-private fun SyncStatusPreviewLight() = PreviewSurface(darkTheme = false, padded = false) { SyncStatusPreviewContent() }
-
-@Preview(name = "Sync status, dark", widthDp = 375)
-@Composable
-private fun SyncStatusPreviewDark() = PreviewSurface(darkTheme = true, padded = false) { SyncStatusPreviewContent() }
-
-@Composable
-private fun SyncStatusPreviewContent() {
-    Column {
-        SyncStatusRow(SyncStatusUi(SyncGlyph.Synced, "Synced at 9:04 PM"), onClick = {})
-        SyncReviewCard(
-            review = SyncReviewUi(
-                kind = SyncReviewKind.HaltedDataAtRisk,
-                glyph = SyncGlyph.HaltedDataAtRisk,
-                text = "Stopped because an unusually large deletion arrived.",
-                actionTitle = "Confirm Deletions",
-            ),
-            onClick = {},
-            onAction = {},
-        )
-        ProblemCard(
-            problem = ProblemUi(
-                code = "git_http_401",
-                title = "Access Token Refused",
-                message = "The Git host didn’t accept the access token.",
-                primaryAction = "Enter a New Token",
-            ),
-            tagArea = "git",
-            onCopyCode = {},
-            modifier = Modifier.padding(Dimens.marginCompact),
-        )
     }
 }

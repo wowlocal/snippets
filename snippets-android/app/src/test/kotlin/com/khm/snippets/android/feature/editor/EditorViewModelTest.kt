@@ -16,6 +16,7 @@ import com.khm.snippets.android.data.fake.SeedEntry
 import com.khm.snippets.android.data.valueOrNull
 import com.khm.snippets.android.feature.shared.AppDialog
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
+import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.feature.shared.uiText
@@ -399,9 +400,9 @@ class EditorViewModelTest {
         assertNull(h.stored(id(1)))
         val snackbar = h.effects.filterIsInstance<EditorEffect.ShowSnackbar>().single().request
         assertEquals(uiText(R.string.snackbar_deleted, "Mail"), snackbar.message)
-        assertNotNull(snackbar.undo)
+        val undo = snackbar.action as SnackbarAction.Undo
         assertEquals(EditorEffect.Close(EditorCloseReason.Deleted), h.effects.last())
-        h.operations.undoDelete(snackbar.undo!!)
+        h.operations.undoDelete(undo.token)
         runCurrent()
         assertNotNull(h.stored(id(1)))
     }

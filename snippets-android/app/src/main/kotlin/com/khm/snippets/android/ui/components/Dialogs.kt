@@ -2,6 +2,7 @@ package com.khm.snippets.android.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -14,7 +15,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -55,6 +55,34 @@ fun ConfirmDialog(
     destructive: Boolean = false,
     warningIcon: Boolean = false,
     showsSecret: Boolean = false,
+) = ConfirmDialog(
+    tag, title, dismissLabel, onDismiss, modifier, confirmLabel, onConfirm, neutralLabel, onNeutral,
+    destructive, warningIcon, showsSecret, mergeContent = true,
+) {
+    paragraphs.forEach { Text(it) }
+}
+
+/**
+ * [ConfirmDialog] with structured content in place of paragraphs (the link review). The blocks
+ * are separated like paragraphs, scroll when they are long, and are separate nodes for a screen
+ * reader.
+ */
+@Composable
+fun ConfirmDialog(
+    tag: String,
+    title: String,
+    dismissLabel: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    confirmLabel: String? = null,
+    onConfirm: () -> Unit = {},
+    neutralLabel: String? = null,
+    onNeutral: () -> Unit = {},
+    destructive: Boolean = false,
+    warningIcon: Boolean = false,
+    showsSecret: Boolean = false,
+    mergeContent: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -104,12 +132,11 @@ fun ConfirmDialog(
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .semantics(mergeDescendants = true) { }
+                    .semantics(mergeDescendants = mergeContent) { }
                     .testTag(TestTags.DIALOG_MESSAGE),
                 verticalArrangement = Arrangement.spacedBy(Dimens.dialogParagraphGap),
-            ) {
-                paragraphs.forEach { Text(it) }
-            }
+                content = content,
+            )
         },
         properties = DialogProperties(
             securePolicy = if (showsSecret) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
@@ -233,28 +260,5 @@ fun ProgressDialog(
         },
         text = content,
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-    )
-}
-
-@Preview(name = "Confirm dialog, light")
-@Composable
-private fun ConfirmDialogPreviewLight() = PreviewSurface(darkTheme = false) { ConfirmDialogPreviewContent() }
-
-@Preview(name = "Confirm dialog, dark")
-@Composable
-private fun ConfirmDialogPreviewDark() = PreviewSurface(darkTheme = true) { ConfirmDialogPreviewContent() }
-
-@Composable
-private fun ConfirmDialogPreviewContent() {
-    ConfirmDialog(
-        tag = "dialog.delete-secure",
-        title = "Delete “Atlas API token”?",
-        paragraphs = listOf(
-            "This permanently removes the encrypted snippet from this device and, when sync is on, from your other devices.",
-        ),
-        dismissLabel = "Cancel",
-        onDismiss = {},
-        confirmLabel = "Delete",
-        destructive = true,
     )
 }
