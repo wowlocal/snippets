@@ -1,11 +1,19 @@
 package com.khm.snippets.android.app
 
+import android.graphics.Color
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -29,7 +37,6 @@ import com.khm.snippets.android.nav.RouteSavedStateConfiguration
 import com.khm.snippets.android.nav.windowLayoutOf
 import com.khm.snippets.android.ui.components.rememberSnackbarController
 import com.khm.snippets.android.ui.theme.SnippetsTheme
-import com.khm.snippets.android.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
 /**
@@ -70,15 +77,27 @@ fun SnippetsApp(container: AppContainer) {
 @Composable
 fun AppTheme(settings: AppSettings, content: @Composable () -> Unit) {
     val appearance by settings.appearance.collectAsStateWithLifecycle()
-    SnippetsTheme(
-        themeMode = when (appearance.theme) {
-            ThemePreference.System -> ThemeMode.System
-            ThemePreference.Light -> ThemeMode.Light
-            ThemePreference.Dark -> ThemeMode.Dark
-        },
-        dynamicColor = appearance.useDynamicColor,
-        content = content,
-    )
+    val isDark = when (appearance.theme) {
+        ThemePreference.System -> isSystemInDarkTheme()
+        ThemePreference.Light -> false
+        ThemePreference.Dark -> true
+    }
+    SystemBars(isDark)
+    SnippetsTheme(darkTheme = isDark, dynamicColor = appearance.useDynamicColor, content = content)
+}
+
+/**
+ * Transparent bars whose icons follow the app's theme. Left to itself the system goes by its own
+ * theme: a dark app on a light system got dark icons, and a light strip behind the three buttons.
+ */
+@Composable
+private fun SystemBars(isDark: Boolean) {
+    val activity = LocalActivity.current as? ComponentActivity ?: return
+    LaunchedEffect(activity, isDark) {
+        val style = if (isDark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) activity.window.isNavigationBarContrastEnforced = false
+    }
 }
 
 /** Runs the action of a snackbar, whichever screen asked for it. */

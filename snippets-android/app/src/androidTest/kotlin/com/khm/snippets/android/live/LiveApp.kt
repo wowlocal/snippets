@@ -1,0 +1,151 @@
+package com.khm.snippets.android.live
+
+import android.content.Intent
+import android.os.StrictMode
+import android.os.strictmode.Violation
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.khm.snippets.android.MainActivity
+import com.khm.snippets.android.SnippetsApplication
+import com.khm.snippets.android.app.AppContainer
+import com.khm.snippets.android.app.AppDiagnostics
+import com.khm.snippets.android.app.CoreBackends
+import com.khm.snippets.android.data.LibraryAvailability
+import com.khm.snippets.android.data.fake.FakeAppSettings
+import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
+import com.khm.snippets.android.feature.editor.EditorTags
+import com.khm.snippets.android.platform.FakeDeviceAuthenticator
+import com.khm.snippets.core.codec.SnippetLibraryCodec
+import com.khm.snippets.core.model.Snippet
+import com.khm.snippets.core.state.DurableFileIo
+import com.khm.snippets.core.vault.InMemoryVaultKeyStore
+import com.khm.snippets.core.vault.VaultKeyStore
+import kotlinx.coroutines.cancel
+import java.io.File
+import java.io.IOException
+import java.util.Collections
+
+/** A disk that can be full, for `snippets.json` only. */
+internal class FullDisk : DurableFileIo by DurableFileIo.Default {
+    @Volatile var isFull = false
+    override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) {
+        if (isFull && destination.name == "snippets.json") throw IOException("no space left")
+        DurableFileIo.Default.writeAtomically(data, destination, temporaryDirectory)
+    }
+}
+
+/**
+ * The real activity on the real library, in a storage root of its own. [launch] again is a new
+ * process on the same files: a fresh container, nothing carried over in memory.
+ *
+ * @param keys Null: the Android Keystore.
+ */
+internal class LiveApp(private val rule: ComposeTestRule, private val keys: VaultKeyStore? = InMemoryVaultKeyStore()) : AutoCloseable {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val application = instrumentation.targetContext.applicationContext as SnippetsApplication
+    val root = File(application.cacheDir, "live-${System.nanoTime()}")
+    var disk = FullDisk()
+        private set
+    val owner = FakeDeviceAuthenticator()
+    val diagnostics = FakeDiagnosticsArchive()
+    lateinit var container: AppContainer
+        private set
+    val backends: CoreBackends get() = container.backends as CoreBackends
+    private var scenario: ActivityScenario<MainActivity>? = null
+    val activity: ActivityScenario<MainActivity> get() = checkNotNull(scenario)
+
+    /** A new graph on the same files. @param systemPrompt The real prompt instead of the scripted one. */
+    fun prepare(systemPrompt: Boolean = false): LiveApp = apply {
+        scenario?.close()
+        scenario = null
+        // The process before is gone, and with it whatever it would still have written.
+        disk.isFull = true
+        disk = FullDisk()
+        instrumentation.runOnMainSync {
+            val previous = if (::container.isInitialized) container else null
+            container = AppContainer(application, memoryDiagnostics = AppDiagnostics(diagnostics, diagnostics)) { services ->
+                CoreBackends(services, root = root, vaultKeys = keys, settings = FakeAppSettings(), io = disk, backupIterations = 1_000)
+            }
+            previous?.appScope?.cancel()
+            if (!systemPrompt) container.authenticator.scripted = owner
+            application.replaceContainer(container)
+            container.open()
+        }
+    }
+
+    fun launch(intent: Intent = Intent(application, MainActivity::class.java), systemPrompt: Boolean = false): LiveApp = apply {
+        prepare(systemPrompt)
+        scenario = ActivityScenario.launch(intent.setClass(application, MainActivity::class.java))
+        rule.waitUntil(TIMEOUT) { container.library.snapshot.value.availability != LibraryAvailability.Loading }
+    }
+
+    fun entries() = container.library.snapshot.value.entries
+
+    /** What a process that starts now would find. */
+    fun disk(): List<Snippet> = File(root, "snippets.json").let { if (it.exists()) SnippetLibraryCodec.decode(it.readBytes()) else emptyList() }
+
+    fun everythingOnDisk(): String = root.walk().filter { it.isFile }.joinToString("\n") { it.readText(Charsets.ISO_8859_1) }
+
+    fun node(tag: String): SemanticsNodeInteraction = rule.onNodeWithTag(tag)
+
+    fun waitFor(tag: String) = waitFor(hasTestTag(tag))
+
+    fun waitFor(matcher: SemanticsMatcher) =
+        rule.waitUntil(TIMEOUT) { rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+    fun waitForText(tag: String, text: String) = waitFor(hasTestTag(tag) and hasText(text))
+
+    fun waitUntil(what: String, condition: () -> Boolean) = rule.waitUntil(what, TIMEOUT, condition)
+
+    fun tap(tag: String) {
+        waitFor(tag)
+        node(tag).performClick()
+    }
+
+    fun type(tag: String, text: String) {
+        waitFor(tag)
+        node(tag).performTextReplacement(text)
+    }
+
+    fun toDetails() = tap(EditorTags.TAB_DETAILS)
+
+    override fun close() {
+        scenario?.close()
+        root.deleteRecursively()
+    }
+
+    companion object {
+        const val TIMEOUT = 10_000L
+    }
+}
+
+/** Collects what this app does on the main thread that belongs elsewhere: files, and nothing the platform does by itself. */
+internal class MainThreadWatch : AutoCloseable {
+    private val found = Collections.synchronizedList(ArrayList<Violation>())
+    private lateinit var before: StrictMode.ThreadPolicy
+
+    init {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            before = StrictMode.getThreadPolicy()
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
+                    .penaltyListener({ it.run() }, { violation -> found += violation }).build(),
+            )
+        }
+    }
+
+    /** One line per place in the app's own code. */
+    fun ours(): List<String> = synchronized(found) { found.toList() }
+        .mapNotNull { violation -> violation.stackTrace.firstOrNull { it.className.startsWith("com.khm.snippets") }?.let { "${violation.javaClass.simpleName} at $it" } }
+        .distinct()
+
+    override fun close() = InstrumentationRegistry.getInstrumentation().runOnMainSync { StrictMode.setThreadPolicy(before) }
+}
