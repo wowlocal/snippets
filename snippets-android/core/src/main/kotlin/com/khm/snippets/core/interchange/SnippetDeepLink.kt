@@ -10,8 +10,8 @@ import com.khm.snippets.core.json.FoundationJsonNode
 import com.khm.snippets.core.json.FoundationJsonWriter
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
-import com.khm.snippets.core.text.SwiftStrings
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 import java.io.ByteArrayOutputStream
 import java.net.IDN
 import java.util.Locale
@@ -95,24 +95,15 @@ object SnippetDeepLink {
     @Throws(Failure::class)
     fun url(snippet: Snippet, isSecure: Boolean): String {
         if (isSecure) throw Failure(Error.SECURE_SNIPPET_NOT_SHAREABLE)
-        // `JSONEncoder` with `.sortedKeys`: one line, keys in order, `tags` left out when empty.
-        val json = ByteArrayOutputStream()
-        json.writeAscii("{\"content\":")
-        json.writeJsonString(snippet.content)
-        json.writeAscii(",\"keyword\":")
-        json.writeJsonString(snippet.normalizedKeyword)
-        json.writeAscii(",\"name\":")
-        json.writeJsonString(snippet.name)
-        if (snippet.tags.isNotEmpty()) {
-            json.writeAscii(",\"tags\":[")
-            snippet.tags.forEachIndexed { index, tag ->
-                if (index > 0) json.write(','.code)
-                json.writeJsonString(tag)
-            }
-            json.write(']'.code)
-        }
-        json.writeAscii(",\"version\":$CURRENT_VERSION}")
-        return "$SCHEME://$SHARE_HOST?$PAYLOAD_QUERY_ITEM=" + Base64Url.encode(json.toByteArray())
+        // `JSONEncoder` with `.sortedKeys`; `tags` is left out when empty.
+        val members = linkedMapOf<String, JsonValue>(
+            "version" to JsonValue.Integer(CURRENT_VERSION),
+            "name" to JsonValue.Text(snippet.name),
+            "keyword" to JsonValue.Text(snippet.normalizedKeyword),
+            "content" to JsonValue.Text(snippet.content),
+        )
+        if (snippet.tags.isNotEmpty()) members["tags"] = JsonValue.Array(snippet.tags.map { JsonValue.Text(it) })
+        return "$SCHEME://$SHARE_HOST?$PAYLOAD_QUERY_ITEM=" + Base64Url.encode(FoundationJsonWriter.compact(JsonValue.Object(members)))
     }
 
     /**
@@ -158,7 +149,7 @@ object SnippetDeepLink {
         val version: Long
         try {
             val members = (FoundationJson.parse(data) as? FoundationJsonNode.Object ?: throw Failure(Error.INVALID_PAYLOAD)).members()
-            version = integer(members["version"]) ?: throw Failure(Error.INVALID_PAYLOAD)
+            version = (members["version"] as? FoundationJsonNode.Number ?: throw Failure(Error.INVALID_PAYLOAD)).longValue()
             fields = Fields(
                 name = string(members["name"]),
                 keyword = string(members["keyword"]),
@@ -208,18 +199,6 @@ object SnippetDeepLink {
 
     private fun string(node: FoundationJsonNode?): String =
         (node as? FoundationJsonNode.Text ?: throw Failure(Error.INVALID_PAYLOAD)).value()
-
-    /**
-     * A JSON number as Swift decodes an `Int`: any spelling of a whole number that fits
-     * (`1`, `1.0`, `1e0`). One deviation: the reader hands over a `Double`, so the 512
-     * integers around 2^63 cannot be told apart and all count as too large, where Swift
-     * accepts 9223372036854775807 itself (and then refuses its version).
-     */
-    private fun integer(node: FoundationJsonNode?): Long? {
-        val value = (node as? FoundationJsonNode.Number ?: return null).doubleValue()
-        if (value != Math.rint(value) || value < -9.223372036854775808E18 || value >= 9.223372036854775808E18) return null
-        return value.toLong()
-    }
 
     /**
      * The payload decoder of the Swift sources: both base64 alphabets, with or without
@@ -291,7 +270,8 @@ object SnippetDeepLink {
         val hostAndPort = authority.substring(authority.lastIndexOf('@') + 1)
         val rawHost: String
         val port: String
-        if (hostAndPort.startsWith("[")) {
+        val isBracketed = hostAndPort.startsWith("[")
+        if (isBracketed) {
             val close = hostAndPort.indexOf(']')
             if (close < 0) return null
             rawHost = hostAndPort.substring(1, close)
@@ -306,15 +286,22 @@ object SnippetDeepLink {
         if (rawHost.indexOf('[') >= 0 || rawHost.indexOf(']') >= 0) return null
         for (unit in port) if (unit !in '0'..'9') return null
 
-        var host = percentDecoded(rawHost) ?: return null
-        if (!isAscii(host)) {
-            // Foundation maps an international host name to its ASCII form before comparing.
-            host = try {
-                IDN.toASCII(host, IDN.ALLOW_UNASSIGNED)
+        // Text in brackets is taken as written: neither mapped nor decoded.
+        if (isBracketed) return if (isAscii(rawHost)) rawHost.lowercase(Locale.ROOT) else null
+
+        // `URL(string:)` maps a host with raw non-ASCII text to its ASCII form, which drops
+        // characters such as U+FEFF and leaves percent-escapes alone. `URL.host` then decodes
+        // the escapes, without mapping what comes out, and drops one U+FEFF at its start.
+        val asciiHost = if (isAscii(rawHost)) {
+            rawHost
+        } else {
+            try {
+                IDN.toASCII(rawHost, IDN.ALLOW_UNASSIGNED)
             } catch (_: RuntimeException) {
                 return null
             }
         }
+        val host = percentDecoded(asciiHost) ?: return null
         return host.lowercase(Locale.ROOT)
     }
 
@@ -405,15 +392,6 @@ object SnippetDeepLink {
     private fun isAsciiLetter(unit: Char): Boolean = unit in 'a'..'z' || unit in 'A'..'Z'
 
     private fun isAscii(text: String): Boolean = text.all { it.code < 0x80 }
-
-    private fun ByteArrayOutputStream.writeAscii(text: String) {
-        for (unit in text) write(unit.code)
-    }
-
-    // The writer's output for a lone string is that string with Foundation's escapes.
-    private fun ByteArrayOutputStream.writeJsonString(text: String) {
-        write(FoundationJsonWriter.prettyPrinted(JsonValue.Text(text)))
-    }
 }
 
 /**
