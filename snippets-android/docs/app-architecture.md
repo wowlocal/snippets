@@ -10,9 +10,10 @@ specification (`design/DESIGN.md` and the screen files) says *what* the app does
 |---|---|---|
 | `data` | Contracts: interfaces and immutable models (`LibraryRepository`, `SecureVault`, `SyncController`, `LibraryQueryEngine`, `SnippetResolver`, `KeywordAdvisor`, `AppSettings`, `Outcome`, typed errors). No Android UI types, no strings. | `:core` (`core.model`, `core.search`, `core.text`, `core.clock`) |
 | `data.core` | Contract implementations that are real today because `:core` already has the logic: `CoreLibraryQueryEngine`, `CoreSnippetResolver`, `CoreKeywordAdvisor`, `ContentMatch`. | `data`, `:core` |
-| `data.fake` | Deterministic in-memory fakes of the contracts `:core` cannot back yet (`FakeLibraryRepository` over `FakeLibraryStore`, `FakeSecureVault`, `FakeSyncController`, `FakeAppSettings`), wired together by `FakeBackends`. | `data`, `platform` |
-| `platform` | Android services behind small interfaces: `ClipboardService` (sensitive flag, timed clear, `AlarmManager` backstop), `DeviceAuthenticator` (+ `FakeDeviceAuthenticator`), `TimeFormatter`, `ShareSheet`, `SecureWindowEffect` (`FLAG_SECURE`), `ScreenCaptureState`, `IcuDateRenderer`, keyboard shortcuts. | `data` |
-| `app` | The shell: `AppContainer` (manual DI), `SnippetsApp` (root composable), `SnippetsNavHost`, `LaunchOptions`. Debug-only `LaunchOptionsReader` and `DemoLibrary` live in `src/debug`; `src/release` has a reader that ignores every extra. | everything |
+| `data.fake` | Deterministic in-memory fakes of the contracts `:core` cannot back yet (`FakeLibraryRepository` over `FakeLibraryStore`, `FakeSecureVault`, `FakeLibraryBackup` with the real file format, `FakeSyncController`) and of the ones hermetic tests replace (`FakeAppSettings`, `FakeDiagnosticsArchive`), wired together by `FakeBackends`. | `data`, `platform` |
+| `platform` | Android services behind small interfaces: `ClipboardService` (sensitive flag, timed clear, `AlarmManager` backstop), `DeviceAuthenticator` (`BiometricDeviceAuthenticator` behind `AppAuthenticator`, + `FakeDeviceAuthenticator`), `PreferencesAppSettings`, `Documents` (SAF), `TimeFormatter`, `ShareSheet`, `SecureWindowEffect` (`FLAG_SECURE`), `ScreenCaptureState`, `IcuDateRenderer`, keyboard shortcuts. | `data` |
+| `platform.security` | The Android Keystore: `KeystoreVaultKeyStore` (`core.vault.VaultKeyStore`), `KeystoreSecretStore` (`SecretStore`). See "Keys and authentication". | `:core` |
+| `app` | The shell: `AppContainer` (manual DI), `SnippetsApp` (root composable), `SnippetsNavHost`, `LaunchOptions`, `IncomingRequests` (links, shares, documents, shortcuts), `Overlays`. Debug-only `LaunchOptionsReader` and `DemoLibrary` and every `@Preview` live in `src/debug`; `src/release` has a reader that ignores every extra. | everything |
 | `nav` | Routes (`NavKey`s named as DESIGN §3), `AppNavigator`, `BackPolicy` (pure), `TwoPaneSceneStrategy`, `WindowLayout`, `PlaceholderScreen`. | `ui` |
 | `feature.<name>` | One feature per package: `…Destination` (route entry), `…Screen` and its parts, `…ViewModel`, `…UiState` / `…Effect`, `…Actions`, mappers, `…Tags`. `feature.shared` holds what several features use (`AppDialog`, `UiText`, `SyncPresentation`, `SnippetOperations`, `AppSnackbars`, `EffectChannel`). | `data`, `platform`, `nav`, `ui` |
 | `ui` | The component library, theme, icons and models (`SnippetRowUi`, `SecurePanelState`, …). Knows nothing about data or features. | — |
@@ -67,6 +68,80 @@ reaches into another feature except through `feature.shared` or navigation.
 - `WindowLayout` comes from the size of the root, so tests force any window with
   `DeviceConfigurationOverride` instead of resizing the device.
 
+## Flows on top of any screen
+
+`SnippetsApp` draws three hosts over the navigation host, because their flows start in several
+places and must not depend on the screen below:
+
+- `TransferHost` (`feature.transfer`): import, export, encrypted backup, quarantine recovery.
+  Start one with `container.transfers.send(TransferRequest.…)`; there are no routes for them.
+- `IncomingHost` (`feature.incoming`): links, shared text, launcher shortcuts. `MainActivity`
+  turns intents into `IncomingRequest`s; they are handled one at a time, after the library has
+  loaded, no secret screen is up and no step is working. Then `Overlays.dismissals` fires: **every
+  ViewModel with a sheet or dialog collects it and closes them.** Wrap work that must not be
+  interrupted in `Overlays.whileWorking`.
+- `RecoveryKeyHost` (`feature.secure`).
+
+`LibraryCommands` is how they reach the library screen (clear the query, focus search). Snackbar
+actions are data (`SnackbarAction`), performed by the shell, so they outlive their screen.
+`ProcessTextActivity` is an activity of its own and uses none of this.
+
+## Settings
+
+`SettingsPane` lists the panes, `AndroidSettingsCatalog` the searchable rows (titles are the rows'
+own string resources). A pane is a `SettingsPaneScaffold` whose rows sit in `FlashableRow(key,
+rememberFlashedRow(…))`, which is all a search result needs to scroll to and flash one. A new
+dependency needs an entry in `OpenSourceNotices`; `NoticesTest` fails without it.
+
+## Keys and authentication
+
+| Secret | Where | Needs the owner |
+|---|---|---|
+| Vault key `K_lib`, 32 bytes, per `kid` | `noBackupFilesDir/keys/vault-<hash>.bin`, AES-256-GCM under a Keystore key | to read |
+| Library keys, tokens (`SecretStore`) | `noBackupFilesDir/secrets/secret-<hash>.bin`, same, under one TEE key | no |
+
+**Decision: the vault's Keystore key is bound to the authentication by time, 10 seconds, on API 30
+and later** (spec `02` §7.1 option A). The prompt accepts a class 3 biometric or the screen lock,
+which is exactly what the key accepts, and `VaultSession` unwraps right after it. A `CryptoObject`
+(option B) would allow only one Keystore operation per prompt and cannot fall back to the screen
+lock below API 30.
+
+**On API 28-29 the key is not bound; the prompt in front of `VaultSession` is the gate**, as on
+Apple (`open-questions.md` 1). There the only prompt with a screen-lock fallback is
+`BIOMETRIC_WEAK or DEVICE_CREDENTIAL`. The Keystore does not accept class 2 biometrics, so a bound
+key would refuse owners who unlock with one. The file says which kind it is and is re-wrapped with
+a bound key the first time it is opened after an upgrade to API 30.
+
+**Storing needs no prompt, reading does.** Vault setup, restoring with the recovery key and a
+backup import store a key without having asked, and the design gives them no prompt. One generated
+AES key cannot be free in one direction only, so its bytes are drawn in the app and imported under
+two aliases (`KeyProtection`): `.wrap` only encrypts, `.unwrap` only decrypts and demands the
+owner. The bytes are in memory for that one call, next to the vault key they are about to wrap.
+StrongBox is tried first, then the TEE.
+
+What the platform does to these keys, and what the app sees:
+
+| Event | `presence` | `load` |
+|---|---|---|
+| New fingerprint enrolled | present (the key is tied to the screen lock too) | works |
+| Screen lock removed: Android deletes or invalidates bound keys | absent | `NotFound`: restore with the recovery key |
+| File altered | present | `Unavailable`; `store` replaces it |
+| Keystore or disk does not answer | unknown | `Unavailable` |
+| No authentication within 10 s | present | `AuthenticationRequired` |
+
+`setUnlockedDeviceRequired` is not used: several releases refuse such keys after an unlock with a
+class 2 biometric, and app storage is locked until the first unlock anyway.
+
+The app's prompt is `AppAuthenticator`. `DeviceVaultAuthenticator` adapts it to `core.vault`; after a
+lockout its `lastResult` still has the system's own sentence, which the UI shows (D15).
+
+## Diagnostics
+
+`core.diagnostics` holds the closed vocabulary (`DiagnosticEvent`), the export schema
+(`DiagnosticSchema`) and the file log. Record through `container.diagnostics`, once, at the owner of
+the outcome. A new event needs its case, its schema entry, a line in `everyEvent` of the test, and a
+look at the privacy notice (`diagnostics_privacy`) and `docs/diagnostics.md` of the repository.
+
 ## Adding a screen
 
 1. Add the route (`@Serializable`, `routeName` from DESIGN §3) to `nav/Routes.kt` and to
@@ -94,6 +169,9 @@ reaches into another feature except through `feature.shared` or navigation.
   `ViewModelStore`; `MainActivityTest` covers the real activity (extras, hardware keys through `onKeyDown`,
   recreation). `IcuDateRendererL05Test` runs the core L05 placeholder vectors on device ICU.
   Visual checks of `FLAG_SECURE` windows use `captureToImage()`.
+- `AppHarness` and `MainActivityTest` build `AppContainer(hermetic = true)`: scripted
+  authenticator, settings and diagnostics in memory. `platform.security` and the biometric tests
+  use the real Keystore and set and clear a screen lock through the shell.
 
 ## Fakes and how tests control them
 
@@ -112,7 +190,7 @@ the vault, plus:
 | `clipboard.secureClipLifetimeMillis` | Shorter secure-clip lifetime |
 
 Debug launch extras (`LaunchOptionsReader`): `demo-seed=standard`, `ui-testing-reset=true`,
-`ui-testing-auth=approve|cancel|fail`, `ui-testing-secure-clip-seconds=<n>`. Release builds
+`ui-testing-auth=approve|cancel|fail` (switches from the system prompt to the scripted one), `ui-testing-secure-clip-seconds=<n>`. Release builds
 ignore them and contain no demo content.
 
 ## Test tags
@@ -128,6 +206,15 @@ on the root, so UI Automator and `adb uiautomator dump` see them.
 What a real implementation must provide when it replaces a fake (`AppContainer` is the only
 place that changes):
 
+- **Launch order** of the container that builds the real stores: `SyncStateFile.loadOrCreate`, then
+  `SecureSnippetStore`, then `reconcileInterruptedMove()`, all before any edit or sync. The crash
+  marker is written only into a `state.json` that already exists; without one an interrupted "make
+  ordinary" is undone instead of finished. Off the main thread, with the library `Loading`.
+- **After a promote or demote that failed without a crash**, call `reconcileInterruptedMove()` right
+  away, so a half-finished move does not wait for the next launch.
+- `SecureSnippetStore(session, keyStore, locations, deviceId, policy, sync, io, libraryIo, now)`:
+  pass `container.vaultKeys` as the key store, and to `VaultSession` `container.vaultAuthenticator`
+  and `container.clock`. `AppContainer.clock` is already `core.vault.MonotonicClock`.
 - **LibraryRepository** (store + bridge): `snapshot` starts `Loading`, then publishes immutable
   snapshots built with `LibrarySnapshot.build(ordinary, secureShells, …)` (display order and
   tag order from `core.search`), secure bodies never included; every mutation visible in the
@@ -136,17 +223,23 @@ place that changes):
   `flush()` waiting for it; `discardBlankDraft` only for the remembered blank draft; delete
   tokens restoring at the original index once (50 kept); duplicate rule (copy disabled when the
   source is enabled with a keyword, inserted after the source); quarantine reported as
-  `RecoveryRequired`; import conflicts refuse the whole import; typed errors, never throws.
+  `RecoveryRequired`; import conflicts refuse the whole import and are listed (at most 8);
+  `importShared` compares the reviewed replacement again and stores the entry disabled in the same
+  step; `create` with a keyword and `isEnabled = false` in one step (creation links); `checkRecovery`
+  and `recoverWith` only while quarantined; typed errors, never throws.
+- **LibraryBackup** over `core.backup.EncryptedBackupService`: `restore` authenticates
+  (`ImportBackup`) whenever the backup holds secure snippets. The core service prompts only when
+  this device already has the vault's key, so ask `container.authenticator` in the other case.
 - **SecureVault**: `state` with `NoVault` / `Locked(lastLock)` / `Unlocked(deadline)` /
   `KeyMissing(owner)` / `Unavailable(cause)`; `reveal` prompts only without a session;
   `withBodyOnce` authenticates every time and ends a session; session 5 min idle, 30 min max,
   locks on `onAppBackgrounded` with `LeftApp`; pre-lock hooks run while the key still works;
-  `Cancelled` for a dismissed prompt; ids kept on promotion and demotion; the real
-  `BiometricPrompt` authenticator behind `DeviceAuthenticator` (`MainActivity` is already a
-  `FragmentActivity`), prompt texts from `authPromptText`.
+  `Cancelled` for a dismissed prompt; ids kept on promotion and demotion; `withBodyOnce` for an
+  insertion uses `VaultAuthenticationReason.Insert`; `KeyMissing` when `presence` is `ABSENT`,
+  never for `UNKNOWN`; `Unavailable(NoScreenLock)` re-read on every return to the foreground.
 - **SyncController**: `status` with the engine state, provider, `hasFetchedLibrary`,
   `recoveryAction`; `syncNow` unpaced and returning when the round ends; `performRecovery`;
   `setEnabled` (merge on enable); starts "not set up".
-- **AppSettings**: persisted appearance and one-time hints.
+- **Secrets for sync**: `container.secrets`; `SecretRead.Unavailable` is never "no key".
 - Leaving the foreground (`MainActivity.onStop` → `AppContainer.onAppBackgrounded`): flush,
   lock, and push a waiting Git change (WorkManager) once sync exists.
