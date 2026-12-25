@@ -3,6 +3,7 @@ package com.khm.snippets.core.search
 import com.khm.snippets.core.json.SwiftVectors
 import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.text.SeededRandom
+import com.khm.snippets.core.text.SwiftStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

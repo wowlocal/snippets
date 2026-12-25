@@ -7,26 +7,38 @@ import com.khm.snippets.core.text.FoundationText
 import java.io.ByteArrayOutputStream
 
 /**
- * Writes a [JsonValue] the way Foundation's `JSONEncoder` does with
- * `[.prettyPrinted, .sortedKeys]`, byte for byte: two-space indent, `"key" : value`,
- * keys in UTF-8 byte order, a blank line inside an empty array or object, no trailing
- * newline, `/` escaped as `\/`, and a whole double without `.0`.
+ * Writes a [JsonValue] the way Foundation's `JSONEncoder` does, byte for byte, in two
+ * layouts:
+ *
+ * - [prettyPrinted] is `[.prettyPrinted, .sortedKeys]`: two-space indent, `"key" : value`,
+ *   a blank line inside an empty array or object, no trailing newline.
+ * - [compact] is `[.sortedKeys]`: one line without spaces.
+ *
+ * Both write keys in UTF-8 byte order, `/` escaped as `\/`, and a whole double without `.0`.
  *
  * Local files do not have to match Foundation's bytes, but one fixed spelling keeps the
  * output deterministic, and this is the one a Swift build of the same file would write.
  */
 object FoundationJsonWriter {
 
+    private const val COMPACT = -1
+
     /** A number that JSON cannot spell (NaN or infinite). Foundation's encoder throws here too. */
     class NonFiniteNumber : IllegalArgumentException("JSON cannot represent a number that is not finite")
 
     @Throws(NonFiniteNumber::class)
-    fun prettyPrinted(value: JsonValue): ByteArray {
+    fun prettyPrinted(value: JsonValue): ByteArray = written(value, pretty = true)
+
+    @Throws(NonFiniteNumber::class)
+    fun compact(value: JsonValue): ByteArray = written(value, pretty = false)
+
+    private fun written(value: JsonValue, pretty: Boolean): ByteArray {
         val out = ByteArrayOutputStream()
-        write(value, 0, out)
+        write(value, if (pretty) 0 else COMPACT, out)
         return out.toByteArray()
     }
 
+    /** [indent] is the depth of [value] in the indented layout, or [COMPACT]. */
     private fun write(value: JsonValue, indent: Int, out: ByteArrayOutputStream) {
         when (value) {
             is JsonValue.Null -> writeAscii("null", out)
@@ -35,37 +47,45 @@ object FoundationJsonWriter {
             is JsonValue.Real -> writeAscii(number(value.value), out)
             is JsonValue.Text -> writeString(Utf8.encode(value.value), out)
             is JsonValue.Utf8 -> writeString(value.bytes, out)
-            is JsonValue.Array -> {
-                out.write('['.code)
-                out.write('\n'.code)
-                var first = true
-                for (element in value.elements) {
-                    if (!first) writeAscii(",\n", out)
-                    first = false
-                    writeIndent(indent + 1, out)
-                    write(element, indent + 1, out)
-                }
-                out.write('\n'.code)
-                writeIndent(indent, out)
-                out.write(']'.code)
+            is JsonValue.Array -> writeContainer('[', ']', value.elements, indent, out) { element, inner ->
+                write(element, inner, out)
             }
             is JsonValue.Object -> {
-                out.write('{'.code)
-                out.write('\n'.code)
-                var first = true
-                for (key in value.members.keys.sortedWith(FoundationText::compareScalars)) {
-                    if (!first) writeAscii(",\n", out)
-                    first = false
-                    writeIndent(indent + 1, out)
+                val keys = value.members.keys.sortedWith(FoundationText::compareScalars)
+                writeContainer('{', '}', keys, indent, out) { key, inner ->
                     writeString(Utf8.encode(key), out)
-                    writeAscii(" : ", out)
-                    write(value.members.getValue(key), indent + 1, out)
+                    writeAscii(if (indent == COMPACT) ":" else " : ", out)
+                    write(value.members.getValue(key), inner, out)
                 }
-                out.write('\n'.code)
-                writeIndent(indent, out)
-                out.write('}'.code)
             }
         }
+    }
+
+    private inline fun <T> writeContainer(
+        open: Char,
+        close: Char,
+        items: Collection<T>,
+        indent: Int,
+        out: ByteArrayOutputStream,
+        writeItem: (item: T, indent: Int) -> Unit,
+    ) {
+        val inner = if (indent == COMPACT) COMPACT else indent + 1
+        out.write(open.code)
+        // The indented layout breaks the line even when there is nothing inside.
+        if (indent != COMPACT) out.write('\n'.code)
+        var first = true
+        for (item in items) {
+            if (!first) {
+                out.write(','.code)
+                if (indent != COMPACT) out.write('\n'.code)
+            }
+            first = false
+            writeIndent(inner, out)
+            writeItem(item, inner)
+        }
+        if (indent != COMPACT) out.write('\n'.code)
+        writeIndent(indent, out)
+        out.write(close.code)
     }
 
     /** Swift's `description` of the double, minus a trailing `.0`: `700000000`, `0.25`, `1e+16`, `-0`. */

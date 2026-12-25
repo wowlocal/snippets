@@ -11,13 +11,13 @@ import com.khm.snippets.core.crypto.Pbkdf2HmacSha512
 import com.khm.snippets.core.crypto.SnippetCrypto
 import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.crypto.Uuids
+import com.khm.snippets.core.json.FoundationJsonDecoding
+import com.khm.snippets.core.json.FoundationJsonNode
 import com.khm.snippets.core.json.FoundationJsonWriter
+import com.khm.snippets.core.json.JsonDecodeException
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
-import com.khm.snippets.core.vault.JsonDecodeException
-import com.khm.snippets.core.vault.JsonNode
-import com.khm.snippets.core.vault.LenientJson
 import com.khm.snippets.core.vault.VaultDocument
 import com.khm.snippets.core.vault.VaultDocumentCodec
 import com.khm.snippets.core.vault.VaultEncodeException
@@ -155,8 +155,8 @@ object EncryptedBackup {
 
     /** Cheap format detection for the import UI. Proof of nothing: authentication happens in [open]. */
     fun isEncryptedBackup(data: ByteArray): Boolean = try {
-        val members = LenientJson.members(LenientJson.parseOrCorrupt(data))
-        LenientJson.string(LenientJson.required(members, "format")) == FORMAT_IDENTIFIER
+        val members = FoundationJsonDecoding.members(FoundationJsonDecoding.parse(data))
+        FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "format")) == FORMAT_IDENTIFIER
     } catch (_: JsonDecodeException) {
         false
     }
@@ -266,7 +266,7 @@ object EncryptedBackup {
         if (data.size > MAXIMUM_FILE_BYTES) throw Failure.FileTooLarge()
 
         val container = try {
-            container(LenientJson.parseOrCorrupt(data))
+            container(FoundationJsonDecoding.parse(data))
         } catch (_: JsonDecodeException) {
             throw Failure.InvalidFormat()
         }
@@ -296,7 +296,7 @@ object EncryptedBackup {
                 throw Failure.DamagedBackup()
             }
             val payload = try {
-                payload(LenientJson.parseOrCorrupt(payloadData), now)
+                payload(FoundationJsonDecoding.parse(payloadData), now)
             } catch (_: JsonDecodeException) {
                 throw Failure.DamagedBackup()
             } finally {
@@ -472,50 +472,50 @@ object EncryptedBackup {
         val wrappedVaultKey: String?,
     )
 
-    private fun container(node: JsonNode): Container {
-        val members = LenientJson.members(node)
+    private fun container(node: FoundationJsonNode): Container {
+        val members = FoundationJsonDecoding.members(node)
         return Container(
-            format = LenientJson.string(LenientJson.required(members, "format")),
-            schemaVersion = LenientJson.long(LenientJson.required(members, "schemaVersion")),
-            backupId = LenientJson.string(LenientJson.required(members, "backupID")),
-            wrappedKey = VaultDocumentCodec.wrappedKey(LenientJson.required(members, "wrappedKey")),
-            payload = LenientJson.string(LenientJson.required(members, "payload")),
+            format = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "format")),
+            schemaVersion = FoundationJsonDecoding.long(FoundationJsonDecoding.required(members, "schemaVersion")),
+            backupId = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "backupID")),
+            wrappedKey = VaultDocumentCodec.wrappedKey(FoundationJsonDecoding.required(members, "wrappedKey")),
+            payload = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "payload")),
         )
     }
 
-    private fun payload(node: JsonNode, now: () -> Double): Payload {
-        val members = LenientJson.members(node)
+    private fun payload(node: FoundationJsonNode, now: () -> Double): Payload {
+        val members = FoundationJsonDecoding.members(node)
         return Payload(
-            schemaVersion = LenientJson.long(LenientJson.required(members, "schemaVersion")),
-            snippets = LenientJson.array(LenientJson.required(members, "snippets")).map { snippet(it, now) },
-            vault = LenientJson.present(members, "vault")?.let {
+            schemaVersion = FoundationJsonDecoding.long(FoundationJsonDecoding.required(members, "schemaVersion")),
+            snippets = FoundationJsonDecoding.array(FoundationJsonDecoding.required(members, "snippets")).map { snippet(it, now) },
+            vault = FoundationJsonDecoding.present(members, "vault")?.let {
                 VaultDocumentCodec.document(it, VaultDocumentCodec.Dates.BACKUP_PAYLOAD)
             },
-            wrappedVaultKey = LenientJson.present(members, "wrappedVaultKey")?.let(LenientJson::string),
+            wrappedVaultKey = FoundationJsonDecoding.present(members, "wrappedVaultKey")?.let(FoundationJsonDecoding::string),
         )
     }
 
     /** `Snippet.init(from:)`: four required strings; the rest may be missing or null, and a wrong type is an error. */
-    private fun snippet(node: JsonNode, now: () -> Double): Snippet {
-        val members = LenientJson.members(node)
-        val id = VaultDocumentCodec.uuid(LenientJson.string(LenientJson.required(members, "id")))
-        val name = LenientJson.string(LenientJson.required(members, "name"))
-        val keyword = LenientJson.string(LenientJson.required(members, "keyword"))
-        val content = LenientJson.string(LenientJson.required(members, "content"))
+    private fun snippet(node: FoundationJsonNode, now: () -> Double): Snippet {
+        val members = FoundationJsonDecoding.members(node)
+        val id = VaultDocumentCodec.uuid(FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "id")))
+        val name = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "name"))
+        val keyword = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "keyword"))
+        val content = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "content"))
         val tags = SnippetTagging.normalizedTags(
-            LenientJson.present(members, "tags")?.let { LenientJson.array(it).map(LenientJson::string) } ?: emptyList(),
+            FoundationJsonDecoding.present(members, "tags")?.let { FoundationJsonDecoding.array(it).map(FoundationJsonDecoding::string) } ?: emptyList(),
         )
-        val isEnabled = LenientJson.present(members, "isEnabled")?.let(LenientJson::boolean) ?: true
-        val isPinned = LenientJson.present(members, "isPinned")?.let(LenientJson::boolean) ?: false
-        val createdAt = LenientJson.present(members, "createdAt")?.let(::date) ?: now()
-        val updatedAt = LenientJson.present(members, "updatedAt")?.let(::date) ?: createdAt
+        val isEnabled = FoundationJsonDecoding.present(members, "isEnabled")?.let(FoundationJsonDecoding::boolean) ?: true
+        val isPinned = FoundationJsonDecoding.present(members, "isPinned")?.let(FoundationJsonDecoding::boolean) ?: false
+        val createdAt = FoundationJsonDecoding.present(members, "createdAt")?.let(::date) ?: now()
+        val updatedAt = FoundationJsonDecoding.present(members, "updatedAt")?.let(::date) ?: createdAt
         return Snippet(id, name, keyword, content, tags, isEnabled, isPinned, createdAt, updatedAt)
     }
 
     // A number is seconds since 2001 (Swift). An ISO-8601 string is accepted as well.
-    private fun date(node: JsonNode): Double {
-        if (node is JsonNode.Num) return LenientJson.double(node)
-        return VaultTimestamp.parse(LenientJson.string(node)) ?: throw LenientJson.corrupted("malformed timestamp")
+    private fun date(node: FoundationJsonNode): Double {
+        if (node is FoundationJsonNode.Number) return FoundationJsonDecoding.double(node)
+        return VaultTimestamp.parse(FoundationJsonDecoding.string(node)) ?: throw FoundationJsonDecoding.corrupted("malformed timestamp")
     }
 
     private fun payloadBytes(snippets: List<Snippet>, vault: VaultDocument?, wrappedVaultKey: String?): ByteArray {

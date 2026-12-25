@@ -4,7 +4,10 @@ import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.clock.Hlc
 import com.khm.snippets.core.crypto.PassphraseKdf
 import com.khm.snippets.core.crypto.Uuids
+import com.khm.snippets.core.json.FoundationJsonDecoding
+import com.khm.snippets.core.json.FoundationJsonNode
 import com.khm.snippets.core.json.FoundationJsonWriter
+import com.khm.snippets.core.json.JsonDecodeException
 import com.khm.snippets.core.model.SnippetTagging
 import java.util.UUID
 
@@ -128,68 +131,68 @@ internal object VaultDocumentCodec {
 
     @Throws(VaultDecodeException::class)
     fun decode(data: ByteArray, dates: Dates): VaultDocument = translating {
-        document(LenientJson.parseOrCorrupt(data), dates)
+        document(FoundationJsonDecoding.parse(data), dates)
     }
 
     @Throws(VaultDecodeException::class)
     fun decodeMetadata(data: ByteArray): VaultMetadata = translating {
-        val members = LenientJson.members(LenientJson.parseOrCorrupt(data))
-        val schemaVersion = LenientJson.long(LenientJson.required(members, "schemaVersion"))
-        val records = LenientJson.array(LenientJson.required(members, "records"))
+        val members = FoundationJsonDecoding.members(FoundationJsonDecoding.parse(data))
+        val schemaVersion = FoundationJsonDecoding.long(FoundationJsonDecoding.required(members, "schemaVersion"))
+        val records = FoundationJsonDecoding.array(FoundationJsonDecoding.required(members, "records"))
         VaultMetadata(schemaVersion, records.map { record(it, Dates.ISO_8601).shell })
     }
 
     /** `VaultFile.probeSchemaVersion`: `schemaVersion` alone; `null` when it cannot be read or is absent. */
     fun probeSchemaVersion(data: ByteArray): Long? = try {
-        val members = LenientJson.members(LenientJson.parseOrCorrupt(data))
-        LenientJson.present(members, "schemaVersion")?.let(LenientJson::long)
+        val members = FoundationJsonDecoding.members(FoundationJsonDecoding.parse(data))
+        FoundationJsonDecoding.present(members, "schemaVersion")?.let(FoundationJsonDecoding::long)
     } catch (_: JsonDecodeException) {
         null
     }
 
     @Throws(JsonDecodeException::class)
-    fun document(node: JsonNode, dates: Dates): VaultDocument {
-        val members = LenientJson.members(node)
+    fun document(node: FoundationJsonNode, dates: Dates): VaultDocument {
+        val members = FoundationJsonDecoding.members(node)
         return VaultDocument(
-            schemaVersion = LenientJson.long(LenientJson.required(members, "schemaVersion")),
-            kid = LenientJson.string(LenientJson.required(members, "kid")),
-            vaultSalt = LenientJson.string(LenientJson.required(members, "vaultSalt")),
-            kdf = kdf(LenientJson.required(members, "kdf")),
+            schemaVersion = FoundationJsonDecoding.long(FoundationJsonDecoding.required(members, "schemaVersion")),
+            kid = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "kid")),
+            vaultSalt = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "vaultSalt")),
+            kdf = kdf(FoundationJsonDecoding.required(members, "kdf")),
             // Absent and explicit null both mean "no such wrap"; a value of another type is an error.
-            wrapPass = LenientJson.present(members, "wrapPass")?.let(LenientJson::string),
-            wrapRecovery = LenientJson.present(members, "wrapRecovery")?.let(LenientJson::string),
-            wrapCLI = LenientJson.present(members, "wrapCLI")?.let(LenientJson::string),
-            records = LenientJson.array(LenientJson.required(members, "records")).map { record(it, dates) },
-            x = LenientJson.bag(members, DOCUMENT_KEYS),
+            wrapPass = FoundationJsonDecoding.present(members, "wrapPass")?.let(FoundationJsonDecoding::string),
+            wrapRecovery = FoundationJsonDecoding.present(members, "wrapRecovery")?.let(FoundationJsonDecoding::string),
+            wrapCLI = FoundationJsonDecoding.present(members, "wrapCLI")?.let(FoundationJsonDecoding::string),
+            records = FoundationJsonDecoding.array(FoundationJsonDecoding.required(members, "records")).map { record(it, dates) },
+            x = FoundationJsonDecoding.bag(members, DOCUMENT_KEYS),
         )
     }
 
-    private fun kdf(node: JsonNode): VaultKdfParameters {
-        val members = LenientJson.members(node)
+    private fun kdf(node: FoundationJsonNode): VaultKdfParameters {
+        val members = FoundationJsonDecoding.members(node)
         return VaultKdfParameters(
-            alg = LenientJson.string(LenientJson.required(members, "alg")),
-            iterations = LenientJson.long(LenientJson.required(members, "iterations")),
-            saltP = LenientJson.string(LenientJson.required(members, "saltP")),
-            x = LenientJson.bag(members, KDF_KEYS),
+            alg = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "alg")),
+            iterations = FoundationJsonDecoding.long(FoundationJsonDecoding.required(members, "iterations")),
+            saltP = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "saltP")),
+            x = FoundationJsonDecoding.bag(members, KDF_KEYS),
         )
     }
 
-    private fun record(node: JsonNode, dates: Dates): VaultRecord {
-        val members = LenientJson.members(node)
+    private fun record(node: FoundationJsonNode, dates: Dates): VaultRecord {
+        val members = FoundationJsonDecoding.members(node)
 
         // The two that cannot be defaulted.
-        val id = uuid(LenientJson.string(LenientJson.required(members, "id")))
-        val sealed = LenientJson.string(LenientJson.required(members, "sealed"))
+        val id = uuid(FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "id")))
+        val sealed = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "sealed"))
 
         // Everything below degrades the same way for a wrong type as for a missing key.
-        val name = lenient(members, "name", LenientJson::string) ?: ""
-        val keyword = lenient(members, "keyword", LenientJson::string) ?: ""
+        val name = lenient(members, "name", FoundationJsonDecoding::string) ?: ""
+        val keyword = lenient(members, "keyword", FoundationJsonDecoding::string) ?: ""
         val tags = SnippetTagging.normalizedTags(
-            lenient(members, "tags") { node -> LenientJson.array(node).map(LenientJson::string) } ?: emptyList(),
+            lenient(members, "tags") { node -> FoundationJsonDecoding.array(node).map(FoundationJsonDecoding::string) } ?: emptyList(),
         )
-        val isEnabled = lenient(members, "isEnabled", LenientJson::boolean) ?: true
-        val isPinned = lenient(members, "isPinned", LenientJson::boolean) ?: false
-        val contentHash = lenient(members, "contentHash", LenientJson::string) ?: ""
+        val isEnabled = lenient(members, "isEnabled", FoundationJsonDecoding::boolean) ?: true
+        val isPinned = lenient(members, "isPinned", FoundationJsonDecoding::boolean) ?: false
+        val contentHash = lenient(members, "contentHash", FoundationJsonDecoding::string) ?: ""
 
         val decodedCreatedAt = lenient(members, "createdAt") { date(it, dates) }
         val decodedUpdatedAt = lenient(members, "updatedAt") { date(it, dates) }
@@ -198,18 +201,18 @@ internal object VaultDocumentCodec {
         val updatedAt = decodedUpdatedAt ?: createdAt
 
         val hlc = lenient(members, "hlc") { node ->
-            Hlc.parse(LenientJson.string(node)) ?: throw LenientJson.corrupted("malformed HLC")
+            Hlc.parse(FoundationJsonDecoding.string(node)) ?: throw FoundationJsonDecoding.corrupted("malformed HLC")
         } ?: Hlc.foreign(updatedAt)
 
         return VaultRecord(
             id, name, keyword, tags, isEnabled, isPinned, createdAt, updatedAt, hlc, contentHash, sealed,
-            LenientJson.bag(members, RECORD_KEYS),
+            FoundationJsonDecoding.bag(members, RECORD_KEYS),
         )
     }
 
     // `(try? container.decodeIfPresent(…))`: absent, null and undecodable are all `null`.
-    private inline fun <T> lenient(members: JsonNode.Members, key: String, read: (JsonNode) -> T): T? {
-        val node = LenientJson.present(members, key) ?: return null
+    private inline fun <T> lenient(members: FoundationJsonNode.Members, key: String, read: (FoundationJsonNode) -> T): T? {
+        val node = FoundationJsonDecoding.present(members, key) ?: return null
         return try {
             read(node)
         } catch (_: JsonDecodeException) {
@@ -217,10 +220,10 @@ internal object VaultDocumentCodec {
         }
     }
 
-    private fun date(node: JsonNode, dates: Dates): Double {
-        if (node is JsonNode.Num && dates == Dates.BACKUP_PAYLOAD) return LenientJson.double(node)
-        val raw = LenientJson.string(node)
-        return VaultTimestamp.parse(raw) ?: throw LenientJson.corrupted("malformed timestamp; expected ISO-8601")
+    private fun date(node: FoundationJsonNode, dates: Dates): Double {
+        if (node is FoundationJsonNode.Number && dates == Dates.BACKUP_PAYLOAD) return FoundationJsonDecoding.double(node)
+        val raw = FoundationJsonDecoding.string(node)
+        return VaultTimestamp.parse(raw) ?: throw FoundationJsonDecoding.corrupted("malformed timestamp; expected ISO-8601")
     }
 
     /**
@@ -230,7 +233,7 @@ internal object VaultDocumentCodec {
     internal fun uuid(text: String): UUID {
         val terminator = text.indexOf('\u0000')
         return Uuids.parse(if (terminator < 0) text else text.substring(0, terminator))
-            ?: throw LenientJson.corrupted("not a UUID")
+            ?: throw FoundationJsonDecoding.corrupted("not a UUID")
     }
 
     // `PassphraseKDF.WrappedKey`, whose `Codable` conformance Swift synthesizes: four required keys.
@@ -245,13 +248,13 @@ internal object VaultDocumentCodec {
     )
 
     @Throws(JsonDecodeException::class)
-    fun wrappedKey(node: JsonNode): PassphraseKdf.WrappedKey {
-        val members = LenientJson.members(node)
+    fun wrappedKey(node: FoundationJsonNode): PassphraseKdf.WrappedKey {
+        val members = FoundationJsonDecoding.members(node)
         return PassphraseKdf.WrappedKey(
-            alg = LenientJson.string(LenientJson.required(members, "alg")),
-            iterations = LenientJson.long(LenientJson.required(members, "iterations")),
-            salt = LenientJson.string(LenientJson.required(members, "salt")),
-            envelope = LenientJson.string(LenientJson.required(members, "envelope")),
+            alg = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "alg")),
+            iterations = FoundationJsonDecoding.long(FoundationJsonDecoding.required(members, "iterations")),
+            salt = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "salt")),
+            envelope = FoundationJsonDecoding.string(FoundationJsonDecoding.required(members, "envelope")),
         )
     }
 
@@ -273,6 +276,6 @@ object WrappedKeyJson {
 
     @Throws(VaultDecodeException::class)
     fun decode(data: ByteArray): PassphraseKdf.WrappedKey = VaultDocumentCodec.translating {
-        VaultDocumentCodec.wrappedKey(LenientJson.parseOrCorrupt(data))
+        VaultDocumentCodec.wrappedKey(FoundationJsonDecoding.parse(data))
     }
 }

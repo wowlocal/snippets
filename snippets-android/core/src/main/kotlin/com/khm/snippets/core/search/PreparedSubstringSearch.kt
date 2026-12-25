@@ -1,6 +1,7 @@
 package com.khm.snippets.core.search
 
 import com.khm.snippets.core.text.FoundationText
+import com.khm.snippets.core.text.SwiftStrings
 
 /**
  * Literal "contains" over text that is already case- and diacritic-folded

@@ -4,6 +4,8 @@ import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.clock.Hlc
 import com.khm.snippets.core.crypto.SeededRandom
 import com.khm.snippets.core.crypto.Uuids
+import com.khm.snippets.core.json.FoundationJson
+import com.khm.snippets.core.json.FoundationJsonDecoding
 import com.khm.snippets.core.json.FoundationJsonWriter
 import org.junit.Test
 import java.nio.file.Files
@@ -647,7 +649,7 @@ class VaultDocumentTest {
     /** `true` must not become `1`, and `600000` must not become `600000.0`. */
     @Test fun scalarsKeepTheirJSONType() {
         val json = """{"t": true, "f": false, "i": 600000, "d": 12.5, "s": "1", "n": null}"""
-        val decoded = LenientJson.passthrough(LenientJson.parse(json.toByteArray())).objectOrNull!!
+        val decoded = FoundationJsonDecoding.passthrough(FoundationJson.parse(json.toByteArray())).objectOrNull!!
 
         assertEquals(JsonValue.of(true), decoded["t"])
         assertEquals(JsonValue.of(false), decoded["f"])
@@ -665,7 +667,7 @@ class VaultDocumentTest {
 
     @Test fun nestingAndEmptyContainersSurvive() {
         val json = """{"a":[],"b":{},"c":[[],[{"d":[null,{"e":1}]}]]}"""
-        val decoded = LenientJson.passthrough(LenientJson.parse(json.toByteArray()))
+        val decoded = FoundationJsonDecoding.passthrough(FoundationJson.parse(json.toByteArray()))
         val text = String(FoundationJsonWriter.prettyPrinted(decoded), Charsets.UTF_8)
         assertEquals(json, text.replace("\n", "").replace(" ", ""))
     }

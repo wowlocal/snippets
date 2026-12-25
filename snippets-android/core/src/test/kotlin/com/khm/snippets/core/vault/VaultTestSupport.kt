@@ -9,6 +9,7 @@ import com.khm.snippets.core.crypto.Uuids
 import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.json.SwiftVectors
+import com.khm.snippets.core.state.DurableFileIo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -58,7 +59,7 @@ internal fun entries(folder: File): List<String> = folder.list()?.sorted() ?: em
  * `after…` hooks run once the real operation has happened, which is how a test models a
  * crash or a failure that arrives after a rename became visible.
  */
-internal class FaultyIo : VaultFileIo {
+internal class FaultyIo : VaultFileIo, DurableFileIo {
     var beforeRead: (File) -> Unit = {}
     var beforeWrite: (File, ByteArray) -> Unit = { _, _ -> }
     var afterWrite: (File) -> Unit = {}
@@ -86,6 +87,10 @@ internal class FaultyIo : VaultFileIo {
         VaultFileIo.Default.removeDurably(file)
         synchronized(log) { log.add("remove:${file.name}") }
     }
+
+    override fun moveAside(source: File, destination: File) = DurableFileIo.Default.moveAside(source, destination)
+
+    override fun exists(file: File): Boolean = DurableFileIo.Default.exists(file)
 }
 
 /** A key store that records what happened to it and can refuse any one kind of operation. */

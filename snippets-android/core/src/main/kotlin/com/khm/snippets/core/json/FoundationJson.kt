@@ -2,6 +2,7 @@ package com.khm.snippets.core.json
 
 import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.text.FoundationText
+import java.math.BigInteger
 
 /** The input is not JSON as Foundation's `JSONDecoder` reads it, or a value in it is not what was asked for. */
 class FoundationJsonException(message: String) : Exception(message)
@@ -19,8 +20,8 @@ class FoundationJsonException(message: String) : Exception(message)
  *    escape, invalid UTF-8, a raw control character or `01` is an error where it is
  *    read, and passes unnoticed as the value of a key nobody reads.
  *
- * [Text.value], [Number.doubleValue] and [Object.members] are step 2 and throw
- * [FoundationJsonException]. Object keys are all decoded together, which is why one bad
+ * [Text.value], [Number.doubleValue], [Number.longValue] and [Object.members] are step 2
+ * and throw [FoundationJsonException]. Object keys are all decoded together, which is why one bad
  * key spoils its whole object.
  */
 sealed class FoundationJsonNode {
@@ -56,6 +57,17 @@ sealed class FoundationJsonNode {
          */
         @Throws(FoundationJsonException::class)
         fun doubleValue(): Double = FoundationJson.decodeDouble(source, start, end)
+
+        /**
+         * The number as `JSONDecoder` decodes an `Int64` (or a 64-bit `Int`): any spelling
+         * of a whole number that fits, so `1`, `1.0` and `10e-1` are 1, and `1.5` or 2^63
+         * is an error. Integers beyond 2^53 are exact in every spelling.
+         */
+        @Throws(FoundationJsonException::class)
+        fun longValue(): Long = FoundationJson.decodeLong(source, start, end)
+
+        /** The number exactly as the file spells it. Not checked: it may be malformed, like `01`. */
+        val spelling: String get() = String(source, start, end - start, Charsets.US_ASCII)
     }
 
     class Array internal constructor(val elements: List<FoundationJsonNode>) : FoundationJsonNode()
@@ -72,17 +84,25 @@ sealed class FoundationJsonNode {
          */
         @Throws(FoundationJsonException::class)
         fun members(): Members {
-            val byKey = HashMap<String, FoundationJsonNode>(keys.size * 2)
+            val byKey = LinkedHashMap<String, Member>(keys.size * 2)
             for (index in keys.indices) {
-                val key = FoundationText.nfc(keys[index].value())
-                if (!byKey.containsKey(key)) byKey[key] = values[index]
+                val key = keys[index].value()
+                val identity = FoundationText.nfc(key)
+                if (!byKey.containsKey(identity)) byKey[identity] = Member(key, values[index])
             }
             return Members(byKey)
         }
     }
 
-    class Members internal constructor(private val byKey: Map<String, FoundationJsonNode>) {
-        operator fun get(key: String): FoundationJsonNode? = byKey[FoundationText.nfc(key)]
+    /** One member of an object: its key as spelled in the file, and its value. */
+    class Member internal constructor(val key: String, val value: FoundationJsonNode)
+
+    class Members internal constructor(private val byKey: Map<String, Member>) {
+
+        operator fun get(key: String): FoundationJsonNode? = byKey[FoundationText.nfc(key)]?.value
+
+        /** Every distinct key with its value, in file order (`KeyedDecodingContainer.allKeys`). */
+        val all: Collection<Member> get() = byKey.values
     }
 }
 
@@ -90,6 +110,12 @@ object FoundationJson {
 
     /** Foundation refuses deeper nesting of arrays and objects. */
     const val MAXIMUM_DEPTH: Int = 512
+
+    private const val TWO_POW_53 = 9.007199254740992E15
+    private const val TWO_POW_63 = 9.223372036854775808E18
+
+    /** The significant digits a Foundation `Decimal` holds here; the rest is cut off. */
+    private const val DECIMAL_DIGITS = 38
 
     /**
      * Scans [data]. Like Foundation, accepts UTF-8 with or without a byte order mark and
@@ -359,6 +385,69 @@ object FoundationJson {
         if (value == 0.0 && !isTrueZero(bytes, start, end)) fail("number is not representable")
         return value
     }
+
+    /**
+     * `JSONDecoder`'s fixed-width integer, whose rules were established by running it
+     * (200 000 random spellings and the edges, macOS 27.2):
+     *
+     * 1. Plain digits that fit are the integer.
+     * 2. Any other spelling must be a whole number within range as a `Double`. That is
+     *    the check, so digits a double cannot hold do not count: `1.0000000000000000001`
+     *    is 1. Below 2^53 the double is the answer.
+     * 3. From 2^53 the answer comes from a `Decimal` of 38 digits, cut off at the point.
+     *    It is refused when its significant digits exceed 64 bits, or its magnitude
+     *    exceeds `Int64.max`: -2^63 decodes only as plain digits.
+     */
+    internal fun decodeLong(bytes: ByteArray, start: Int, end: Int): Long {
+        if (!isJsonNumber(bytes, start, end)) fail("malformed number")
+        val text = String(bytes, start, end - start, Charsets.US_ASCII)
+        if ((start until end).none { isPointOrExponent(bytes[it]) }) text.toLongOrNull()?.let { return it }
+        val value = java.lang.Double.parseDouble(text)
+        if (value != Math.rint(value) || value < -TWO_POW_63 || value >= TWO_POW_63) fail("number does not fit a 64-bit integer")
+        if (Math.abs(value) < TWO_POW_53) return value.toLong()
+        return decimalLong(bytes, start, end) ?: fail("number does not fit a 64-bit integer")
+    }
+
+    /** Step 3 of [decodeLong], for a valid number whose magnitude is in [2^53, 2^63]. */
+    private fun decimalLong(bytes: ByteArray, start: Int, end: Int): Long? {
+        val digits = StringBuilder(DECIMAL_DIGITS)
+        // The power of ten of the last digit kept.
+        var exponent = 0L
+        var inFraction = false
+        var index = start
+        while (index < end) {
+            val byte = bytes[index].toInt()
+            index += 1
+            if (byte == '-'.code) continue
+            if (byte == '.'.code) {
+                inFraction = true
+                continue
+            }
+            if (byte == 'e'.code || byte == 'E'.code) {
+                exponent += String(bytes, index, end - index, Charsets.US_ASCII).toLong()
+                break
+            }
+            val kept = digits.length < DECIMAL_DIGITS
+            // A leading zero is no digit of the number, but still moves the point.
+            if (kept && (digits.isNotEmpty() || byte != '0'.code)) digits.append(byte.toChar())
+            if (kept && inFraction) exponent -= 1
+            if (!kept && !inFraction) exponent += 1
+        }
+        while (digits.length > 1 && digits.last() == '0') {
+            digits.setLength(digits.length - 1)
+            exponent += 1
+        }
+        val significand = BigInteger(digits.toString())
+        if (significand.bitLength() > 64) return null
+        // The magnitude bounds the exponent to a few digits either way.
+        val scale = BigInteger.TEN.pow(Math.abs(exponent).toInt())
+        val magnitude = if (exponent < 0) significand.divide(scale) else significand.multiply(scale)
+        if (magnitude.bitLength() > 63) return null
+        return if (bytes[start].toInt() == '-'.code) -magnitude.toLong() else magnitude.toLong()
+    }
+
+    private fun isPointOrExponent(byte: Byte): Boolean =
+        byte.toInt() == '.'.code || byte.toInt() == 'e'.code || byte.toInt() == 'E'.code
 
     /** `-? (0 | [1-9][0-9]*) (\.[0-9]+)? ([eE][+-]?[0-9]+)?`, which is what Foundation's checks plus `strtod` accept. */
     private fun isJsonNumber(bytes: ByteArray, start: Int, end: Int): Boolean {

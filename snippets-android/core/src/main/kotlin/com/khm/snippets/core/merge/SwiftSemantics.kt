@@ -15,7 +15,7 @@ import com.khm.snippets.core.wire.SyncEnvelope
  * - `min` and `max` on `Date` return an argument, not a canonical number: which of
  *   `0.0` and `-0.0` comes back depends on the argument order, and the bits are hashed.
  *
- * `String.hasPrefix` is [com.khm.snippets.core.search.SwiftStrings.hasPrefix] and the order
+ * `String.hasPrefix` is [com.khm.snippets.core.text.SwiftStrings.hasPrefix] and the order
  * of `uuidString` is [com.khm.snippets.core.model.SnippetDisplayOrder.compareUuidStrings];
  * they are not repeated here.
  *
