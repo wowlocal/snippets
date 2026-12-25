@@ -17,7 +17,12 @@ Orchestrator's running plan. Updated as waves finish.
   adaptive 1.2.0), Navigation 3 1.2.2, JDK 17. compileSdk 36 (android-37 is not installed).
 - Feature target: parity with the iPhone/iPad app where Android has an equivalent, plus the
   Android-only text action. Providers: none (local only, the default), Git (HTTPS token and SSH,
-  encrypted and plain-text), Snippets Cloud (build flag, off by default). No iCloud.
+  encrypted and plain-text), iCloud (below), Snippets Cloud (build flag, off by default).
+- iCloud: the owner reversed the first "no iCloud" decision on 2026-12-25. Android reaches the existing
+  library through CloudKit Web Services, and gets the keys from an Apple device by a one-time link
+  code. Design: `spec/05-icloud.md`, `design/screens-icloud.md`. Only in builds with an Apple API
+  token. Not for accounts with Advanced Data Protection. Go/no-go after the owner's experiments
+  E1-E6 (spec §11); the transport is not started before that.
 - Byte compatibility is proven by vectors emitted from the Swift implementation
   (`tools/swift-interop`) and by live interop against `git http-backend`, not by reading code.
 - Single process; one in-process mutex per storage root. Local state files (`base.json`,
@@ -39,6 +44,7 @@ Orchestrator's running plan. Updated as waves finish.
 
 - `spec/01-library-and-sync-engine.md`, `spec/02-crypto-vault-backup.md`, `spec/03-git-sync.md`,
   `spec/04-snippets-cloud.md`: porting briefs. The Swift source wins over a brief.
+- `spec/05-icloud.md`: a design, not a port: iCloud on Android, linking, work breakdown.
 - `ux-inventory.md`: screens, strings, 202-item parity checklist.
 - `design/research-*.md`: Mobbin research. `design/DESIGN.md` and friends: the design spec.
 
@@ -57,6 +63,7 @@ Orchestrator's running plan. Updated as waves finish.
 | `core.sync.engine` | engine | after journal |
 | `core.store`, `core.sync.app` | store, bridge, coordinator, provider selection | after engine |
 | `core.git` (layout, key files, plain text, transport, setup, JSch) | Git provider | after wire and engine types |
+| `core.icloud` | CloudKit Web Services transport, link file, setup | designed; format spike in the test sources; after the engine and the owner's experiments |
 | `core.cloud` | Snippets Cloud | last |
 | `:app` `ui.theme`, `ui.components`, `ui.gallery` | design system | in progress |
 
@@ -75,7 +82,8 @@ percent escapes (Swift collapses them to the host root; tell the user).
 6. Store, bridge, coordinator; Git transport and setup; JSch connector.
 7. App: storage, keystore, biometrics, navigation, library, editor, secure flows, settings, Git
    settings, import/export, diagnostics, text action, deep links, background flush.
-8. Snippets Cloud provider.
+8. iCloud provider: `spec/05-icloud.md` §13 (needs the Apple-side "Add an Android Phone" screen in a
+   Mac and iOS release), then Snippets Cloud.
 9. Review loops, emulator end-to-end runs, interop checks, cleanup, replace the old app.
 
 Every wave ends with: tests green, an independent review agent reading the Kotlin against the

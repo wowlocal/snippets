@@ -13,6 +13,7 @@ This file is the system. The screen files apply it and must not contradict it.
 | `screens-secure.md` | Secure panel, vault, recovery key, authentication prompts, Settings › Secure Snippets |
 | `screens-settings-data.md` | Settings home and search, Sync, provider switch, Review, Backup, import/export, Appearance, Diagnostics, About |
 | `screens-git.md` | Git repository screen, connect sequence, recovery code, management, all failure codes |
+| `screens-icloud.md` | iCloud: sign-in, link code, linked summary, all codes, and the matching screen on Mac, iPhone and iPad |
 | `screens-cloud.md` | Snippets Cloud (flagged builds only) |
 | `screens-system.md` | Insert Snippet text action, share-in, deep links, document open, shortcuts, first run, test mode |
 | `parity.md` | The 202-item checklist mapped to this spec |
@@ -59,8 +60,8 @@ Source keys: `inv` = inventory section or checklist number, `RL`/`RS`/`RSS` = re
 | D17 | `FLAG_SECURE` is set per window only while secret material can be on screen (list in §11). The library and ordinary editors stay capturable. | Names and keywords are not secret; users file bug reports with screenshots. | Owner; RS §3.12 |
 | D18 | A revealed secure body is removed from the semantics tree; a describing sibling stands in. | Owner decision, parity with iOS. | Owner; inv §6.7 |
 | D19 | Device noun is `this device` in every string. Authentication is `fingerprint, face or screen lock`. `Android Keystore` appears only in Key Storage. | One noun for phones, tablets and foldables. | Owner; inv Open q. 2 |
-| D20 | "Local only" is the off state of `Sync This Library`, not an entry in the provider chooser. The provider row is always shown and reads `Not set up` on a fresh install. | Matches the engine (selected provider plus an on/off preference) and keeps parity item 126. Android has no default provider, so the row cannot be hidden as on iOS. | inv §7.3; Owner |
-| D21 | Turning `Sync This Library` on with no provider set up opens setup (the Git screen, or the provider chooser in Cloud builds) instead of failing. | Avoids the dead-end status "no repository is connected". | inv Open q. 23 |
+| D20 | "Local only" is the off state of `Sync This Library`, not an entry in the provider chooser. The provider row is always shown and reads `Not set up` on a fresh install. The chooser is used when the build offers more than one provider (iCloud or Snippets Cloud beside Git). | Matches the engine (selected provider plus an on/off preference) and keeps parity item 126. Android has no default provider, so the row cannot be hidden as on iOS. | inv §7.3; Owner |
+| D21 | Turning `Sync This Library` on with no provider set up opens setup (the Git screen, or the chooser when the build offers more than one provider) instead of failing. | Avoids the dead-end status "no repository is connected". | inv Open q. 23 |
 | D22 | Git setup stays one screen (form, then connected summary) with a real progress step list; decisions are dialogs; host-key trust, code entry and code display are full-screen. Failures are persistent inline problem cards, not alerts. | Follows the iOS state machine one-to-one (prompts drive retries) while meeting "typed error cards, not toasts". A multi-route wizard was declined: it would fork the flow from the reference implementation. | inv §8, §12.4-11; RSS §3.4 (wizard declined); [Tempo checks](https://mobbin.com/screens/e18d7a87-0f30-4a1f-a947-9e9e1a89cfa4?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D23 | Sync halts open a Review screen (what happened, what the action does, on this device, action). The Review screen is the confirmation; its primary button carries the iOS confirmation button title. | The iOS alert body is 80–150 words; a dialog would be a wall of text. | inv §10.3 (167); RSS §3.5; [Google Photos review](https://mobbin.com/screens/a2d85742-27e6-48ff-838c-a017b6598bf9?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D24 | The library's sync status is a list row (first item, scrolls away). It opens a status sheet. It becomes a Review card that cannot be dismissed while the cause remains. | Parity items 163–164 plus the "three volumes" rule. | inv §10.2; RSS §3.3 |
@@ -84,6 +85,10 @@ Source keys: `inv` = inventory section or checklist number, `RL`/`RS`/`RSS` = re
 | D42 | Snippets Cloud UI is absent (not disabled) when the build flag is off: no chooser row, no search entries, no strings shown. | Owner decision. | Owner; RSS §6 q.11 |
 | D43 | Cloud copy follows the iOS strings; problem cards follow the old Android mapping. | Each is the richer source for its part. | inv §9, Open q. 21 |
 | D44 | QR scanning uses the Google code scanner when Play services are present, otherwise `Paste Request Text` / typed code. No camera permission is declared. | Typed and pasted paths always work; de-Googled devices are not blocked. | inv §11.1; RS §6 q.11 |
+| D45 | iCloud is a provider on Android, through Apple’s web sign-in in an Auth Tab or Custom Tab, never a WebView. It is absent (not disabled) in builds without an Apple API token. | Owner decision of 2026-12-25, reversing the first plan. In a WebView the app could read the Apple Account password. | Owner; `../spec/05-icloud.md` §3 |
+| D46 | Keys come from an Apple device by one typed 27-symbol `link code`, valid for 10 minutes; a QR code only fills the field. | Works from a Mac, without a camera and without Play services. | `../spec/05-icloud.md` §7 |
+| D47 | The limits (Advanced Data Protection, repeated sign-in, an Apple device is needed) are stated before the sign-in button, with Git as the alternative. | Apple’s page does not tell the app why a sign-in failed, so a later explanation can only guess. | `../spec/05-icloud.md` §6 |
+| D48 | An ended iCloud sign-in is a quiet row, never a dialog or notification. | It happens at least every two weeks; the library is local and complete. | principle 4 |
 
 ---
 
@@ -140,6 +145,9 @@ library                                  screen (start)
    │  │  └─ dialog/git-*                 dialogs   GIT-MODE, -PLAIN-CONFIRM, -PUBLIC, -VISIBILITY-UNKNOWN,
    │  │                                            -FOREIGN-BRANCH, -JOIN-PLAIN, -REPLACEMENT, -NEW-CODE,
    │  │                                            -REPLACE-KEYS, -REMOVE
+   │  ├─ settings/sync/icloud            screen    ICLOUD (builds with an Apple API token)
+   │  │  ├─ icloud/link-code             full-screen dialog  ICLOUD-LINK-CODE
+   │  │  └─ dialog/icloud-*              dialogs   ICLOUD-MOVE-VAULT, ICLOUD-UNLINK
    │  └─ settings/sync/cloud             screen    CLOUD (flagged builds)
    │     ├─ cloud/sign-in?step=choose|key|save-key|device   full-screen dialog  CLOUD-SIGNIN
    │     ├─ cloud/account-key            full-screen dialog  CLOUD-KEY-REVEAL (secret screen)
@@ -166,14 +174,14 @@ library                                  screen (start)
 process-text                             separate activity, sheet-styled   PROCESS-TEXT
 ```
 
-Entry points from outside the app: launcher (`library`), `snippets://share` and `snippets://new` (`library` + `dialog/link-review`), `ACTION_SEND text/plain` (`editor/{newId}`), `ACTION_VIEW` of a backup or JSON file (`library` + `dialog/document-open` or `backup/open-password`), `ACTION_PROCESS_TEXT` (`process-text`), launcher shortcuts (`library?focus=search`, `editor/{newId}`, new from clipboard).
+Entry points from outside the app: launcher (`library`), `snippets://share` and `snippets://new` (`library` + `dialog/link-review`), `snippets://icloud-link` (`settings/sync/icloud` + `icloud/link-code`), Apple’s sign-in callback (`settings/sync/icloud`), `ACTION_SEND text/plain` (`editor/{newId}`), `ACTION_VIEW` of a backup or JSON file (`library` + `dialog/document-open` or `backup/open-password`), `ACTION_PROCESS_TEXT` (`process-text`), launcher shortcuts (`library?focus=search`, `editor/{newId}`, new from clipboard).
 
 ### 3.2 Tablet and large window (two-pane) map
 
 ```
 [ library (list pane) | editor/{id} (detail pane) or editor/empty ]     start
 [ settings (list pane) | settings/<pane> (detail pane) ]                 replaces the library; Sync preselected
-   └─ settings/sync/git, settings/sync/cloud, settings/about/notices     pushed inside the detail pane (Up arrow in the pane's bar)
+   └─ settings/sync/git, settings/sync/icloud, settings/sync/cloud, settings/about/notices     pushed inside the detail pane (Up arrow in the pane's bar)
 ```
 
 - Sheets stay sheets. Full-screen dialogs become centred 560 dp dialogs. `process-text` becomes a centred 560 × 640 dp dialog-styled activity.
@@ -459,7 +467,7 @@ Material Symbols **Outlined**, weight 400, grade 0, optical size 24, imported as
 | `enhanced_encryption` | Encrypted Backup |
 | `settings` | Settings |
 | `sync` | Sync row in Settings, Sync Now |
-| `cloud` | Snippets Cloud provider; "preparing" sync state |
+| `cloud` | iCloud and Snippets Cloud providers; "preparing" sync state |
 | `cloud_download` | Waiting for the first fetch |
 | `cloud_done` | Synced |
 | `cloud_off` | Offline / host unreachable |
@@ -559,7 +567,7 @@ On API levels where a constant is unavailable Compose falls back to `ContextClic
 - Keyboard options by field are listed in `components.md` §11.
 - FAB hides while the IME is visible. Snackbars sit above the IME.
 
-**FLAG_SECURE.** Set on the activity window (and through `SecureFlagPolicy.SecureOn` on every `Dialog`, `ModalBottomSheet` and `Popup` that belongs to it) while any of these is composed: a secure body in the `revealed` or `unlocking` state; `secure/recovery-key`; `secure/restore` with input; `git/code-show`; `git/code-entry` with input; `cloud/account-key`; `cloud/sign-in` steps `key`, `save-key`, `device`; `cloud/pair-wait`; `cloud/approve`; `cloud/kit`; `cloud/kit-entry`; `backup/new-password` and `backup/open-password`; `process-text` after a secure result is authenticated. Cleared when none is. On API 35+ the same composables also set `contentSensitivity = Sensitive`.
+**FLAG_SECURE.** Set on the activity window (and through `SecureFlagPolicy.SecureOn` on every `Dialog`, `ModalBottomSheet` and `Popup` that belongs to it) while any of these is composed: a secure body in the `revealed` or `unlocking` state; `secure/recovery-key`; `secure/restore` with input; `git/code-show`; `git/code-entry` with input; `icloud/link-code` with input; `cloud/account-key`; `cloud/sign-in` steps `key`, `save-key`, `device`; `cloud/pair-wait`; `cloud/approve`; `cloud/kit`; `cloud/kit-entry`; `backup/new-password` and `backup/open-password`; `process-text` after a secure result is authenticated. Cleared when none is. On API 35+ the same composables also set `contentSensitivity = Sensitive`.
 
 **Leaving the foreground** (`ProcessLifecycleOwner` `onStop`): flush pending writes, lock the vault (revealed bodies leave composition), push a waiting Git change (WorkManager one-time request; expedited on API 31+). Secret screens stay on the back stack but render their "hidden while away" state until resumed; codes are never visible in Recents (FLAG_SECURE already blanks the preview).
 
@@ -580,7 +588,7 @@ On API levels where a constant is unavailable Compose falls back to `ContextClic
 - English only; every string is a resource. Plurals use `<plurals>` (`N snippet(s)` in the iOS copy becomes a proper plural). Names are inserted with `“%1$s”` (typographic quotes).
 - Typographic apostrophes (`’`) and ellipses (`…`). No exclamation marks. Title Case for screen titles, dialog titles, buttons and menu items; sentence case for bodies, supporting text and status lines.
 - A menu item or row that opens a further step ends with `…`.
-- Fixed terms: `Secure` (adjective on an entry), `vault`, `recovery key` (vault), `recovery code` (Git library), `account key` and `recovery kit` (Snippets Cloud), `screen lock`, `this device`, `library`, `repository`, `access token`. The four secrets are never called by each other's names.
+- Fixed terms: `Secure` (adjective on an entry), `vault`, `recovery key` (vault), `recovery code` (Git library), `link code` (iCloud, one-time), `account key` and `recovery kit` (Snippets Cloud), `screen lock`, `this device`, `library`, `repository`, `access token`. These secrets are never called by each other's names.
 - Errors start with `Couldn’t …` as dialog titles; the body is a full sentence that says what was not changed where that is known, then the next step.
 - Strings in the screen files are final. Where a string differs from the iOS string, the file's "Changed strings" table lists it with the reason. Strings marked *(Android)* have no iOS counterpart.
 - Resource ids: `<area>_<element>[_<variant>]`, for example `library_search_placeholder`, `git_error_token_refused_message`.

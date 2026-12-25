@@ -128,7 +128,7 @@ Disabled entries can be copied. An entry that no longer exists when the action r
 | Filters, no match | `filter_list` | `No Snippets Match` | `Clear a tag filter to see more snippets.` | `Clear Filters` | shown |
 | Loading (store not ready, < 300 ms typical) | — | — | Nothing is drawn for the first 300 ms; after that a centred 24 dp spinner with description `Loading library` | — | hidden |
 
-`%s` provider names: `Git`, `Snippets Cloud`. `Clear Filters` announces `Tag filters cleared`. The search bar, filter row and (when applicable) the sync row stay visible above every empty state except first run with sync off, where only the search bar shows.
+`%s` provider names: `Git`, `iCloud`, `Snippets Cloud`. `Clear Filters` announces `Tag filters cleared`. The search bar, filter row and (when applicable) the sync row stay visible above every empty state except first run with sync off, where only the search bar shows.
 
 ### 2.5 Gestures and input
 
@@ -555,7 +555,7 @@ Focus visuals: `DESIGN.md` §4 and C§1.3. Initial focus on a hardware-keyboard 
 | `Copied “\(name)”. Secure clipboard expires in 60 seconds.` | Countdown row `Copied “%1$s”. Clears in %2$s`; announcement `Copied “%s”. Clears from the clipboard in 60 seconds.` | Android cannot expire a clip; the app clears it (D8) |
 | `Preparing the first cloud fetch…`, `Preparing cloud sync…`, `Fetching your cloud library…`, `Waiting to fetch your cloud library…` | `Preparing the first fetch…`, `Preparing sync…`, `Fetching your library…`, `Waiting to fetch your library…` | D25 |
 | `Connect \(providerName)` (More menu) | `Turn On %s Sync` / `Set Up Sync` | "Connect Git" misreads as connecting a repository; two cases exist on Android |
-| `Connecting to iCloud…` | `Connecting to %s…` | No iCloud |
+| `Connecting to iCloud…` | `Connecting to %s…` | Several providers |
 | `Transfer` submenu | Three flat items | D28 |
 | Filter sheet `Done` | (removed) | Android sheets dismiss by handle, scrim and back |
 | Filter hints `Shows the available tag filters`, `Removes every active tag filter`, `Double tap to remove/apply this filter` | Click labels `show tag filters`, `remove every tag filter`, `remove this filter` / `apply this filter` | TalkBack composes "Double-tap to …" itself |

@@ -6,6 +6,10 @@ keep Apple apps on iCloud; the HTTP provider and account UI require the explicit
 build flag described in [IMPLEMENTATION.md](IMPLEMENTATION.md). This is not a claim that
 the hosted service ships.
 
+> **Superseded in part (2026-12-25).** The statements below that Android cannot use iCloud no longer
+> hold. The Kotlin app is designed to sync with an existing iCloud library, secure snippets included:
+> [05-icloud.md](../../snippets-android/docs/spec/05-icloud.md). The rest describes the earlier app.
+
 ## Product decision
 
 Adding Android does **not** mean migrating the product away from iCloud.

@@ -462,7 +462,7 @@ Tags: `git.screen`, `git.intro`, `git.repository`, `git.branch`, `git.username`,
 | `Secure snippets: not set up on this iPhone.` / `…locked. This iPhone needs the recovery code.` / `Secure snippets are ready on this iPhone.` / `…still locked on this iPhone.` | `…on this device.` / `This device needs…` | D19 |
 | `Remove from This iPhone…` / `Remove the Repository from This iPhone?` / `Removed from this iPhone.` | `Remove from This Device…` / `Remove the Repository from This Device?` / `Removed from this device.` | D19 |
 | `Switch sync away from Git first.` | Standard builds: `Turn off sync first.` | No other provider exists without the Cloud flag |
-| `…switch sync to iCloud first, then connect it here.` | `…turn off sync first…` / `…switch sync to Snippets Cloud first…` | No iCloud |
+| `…switch sync to iCloud first, then connect it here.` | One provider: `…turn off sync first…`; otherwise `…switch sync to another provider first…` | The build decides which providers exist |
 | `Git is in use. Switch sync to another provider before removing the repository.` | Standard builds: `Git is in use. Turn off sync before removing the repository.` | Same |
 | `…Add the key shown below…` | `…Add the key shown above…` | The key section is above the status area |
 | `…SSH settings this device can’t use, for example only RSA host keys. …` | `…SSH settings this device can’t use. …` | The Android client's limits differ from iOS; the example would be wrong |

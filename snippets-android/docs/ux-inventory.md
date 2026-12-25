@@ -59,7 +59,7 @@ Created date exists but is only used for ordering.
 | Provider | Apple apps | New Android app |
 |---|---|---|
 | Local only | Default | Default |
-| iCloud | Opt-in | Not available (`snippets-android/docs/PLAN.md:16-17`) |
+| iCloud | Opt-in | Opt-in, by Apple’s web sign-in and a link code from an Apple device (`design/screens-icloud.md`); decided after this inventory |
 | Git repository (HTTPS token or SSH, encrypted or plain-text Markdown) | Opt-in | Yes |
 | Snippets Cloud | Internal build flag | Internal build flag, off by default |
 

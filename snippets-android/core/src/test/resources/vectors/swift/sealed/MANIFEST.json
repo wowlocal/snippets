@@ -29,6 +29,10 @@
       "cases": 295,
       "sha256": "77a1dac8ab134ab235ef1d9ed19f34a265bc95260a9206f49ab47820074ac53c"
     },
+    "I01-icloud-link.json": {
+      "cases": 8,
+      "sha256": "1a10403c0a76f86170a25d76c3bb2244089647cc540e94b316c1b47dc2e1b89b"
+    },
     "L01-library-json.json": {
       "cases": 55,
       "sha256": "295bf68939d115d2bdf49a8034c5815a46c9bf9c8e6a0ebb541610a259262ee6"

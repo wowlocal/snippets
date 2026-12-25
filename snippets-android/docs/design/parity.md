@@ -1,6 +1,6 @@
 # Parity checklist
 
-The 202 items of `../ux-inventory.md` §13, same numbering. File keys: `D` = `DESIGN.md`, `C` = `components.md`, `LE` = `screens-library-editor.md`, `SE` = `screens-secure.md`, `SD` = `screens-settings-data.md`, `G` = `screens-git.md`, `CL` = `screens-cloud.md`, `SY` = `screens-system.md`. "D12" style references are rows of the Decisions table in `DESIGN.md` §2.
+The 202 items of `../ux-inventory.md` §13, same numbering. File keys: `D` = `DESIGN.md`, `C` = `components.md`, `LE` = `screens-library-editor.md`, `SE` = `screens-secure.md`, `SD` = `screens-settings-data.md`, `G` = `screens-git.md`, `IC` = `screens-icloud.md`, `CL` = `screens-cloud.md`, `SY` = `screens-system.md`. "D12" style references are rows of the Decisions table in `DESIGN.md` §2.
 
 Status: `specified` = same behaviour and presentation intent; `adapted` = capability and safety kept, presentation changed (how is stated); `not applicable` = reason stated. Every P0 and P1 item is `specified` or `adapted`.
 
@@ -215,7 +215,8 @@ Status: `specified` = same behaviour and presentation intent; `adapted` = capabi
 | 170 | P0 | Conflict copies as disabled entries tagged `conflict` | SD §6, C §3.1, LE §5 | Same, plus a warning-styled pill and a filter shortcut (D33) | specified |
 | 171 | P1 | Secure conflict waiting message | SD §4, C §7.3 | `Sync Is Waiting` card | specified |
 | 172 | P1 | Background sync scheduling for Android | SY §7, SD §3 | WorkManager: push on background, 6-hour periodic | specified |
-| 173 | N/A | iCloud provider, CloudKit halts, push-triggered sync | — | — | not applicable: Apple services |
+| 173 | P1 | iCloud provider and its halts | IC §2–§8 | Apple’s web sign-in and a link code from an Apple device; the zone is never created or restored from Android | adapted: web services instead of CloudKit; not with Advanced Data Protection |
+| 173a | N/A | Push-triggered iCloud sync | — | Polling every minute in the foreground, WorkManager in the background | not applicable: APNs does not reach Android |
 
 ## Snippets Cloud (flagged)
 

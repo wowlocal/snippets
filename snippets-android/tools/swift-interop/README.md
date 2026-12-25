@@ -82,6 +82,7 @@ Sources/SnippetsCore/Core                  -> snippets/Core            (the whol
 Sources/SnippetsCore/GitSyncKeyStore.swift -> snippets/Sync/GitSyncKeyStore.swift
 Sources/SnippetsCore/SyncKeyStore.swift    -> snippets/Sync/SyncKeyStore.swift
 Sources/SnippetsCore/KeychainSecretStore.swift -> snippets/Vault/KeychainSecretStore.swift
+Sources/SnippetsCore/CloudKitRecordMapping.swift -> snippets/Sync/CloudKitRecordMapping.swift
 Sources/SnippetsCore/Shims/AppLayerShims.swift    (the only file written here)
 Sources/swift-interop/Harness/GitTestServer.swift -> Tests/Core/GitTestServer.swift
 Sources/git-plain-reference/main.swift     -> snippets-linux/tests/reference/git-plain-vectors.swift
@@ -194,6 +195,7 @@ Each case has a stable `name`. Conventions:
 | `G05-git-location` | 161 | `GitRepositoryLocation.parse`, `canonicalIdentity`, SSH remote command, branch and credential rules |
 | `G06-git-identities` | 18 | account, dataset, cache, key-store, folder identities; cursor and record-version strings |
 | `G07-git-plain-text` | 295 | Markdown render and read: the repository's own generator, run unmodified (each case's `entry` is one entry of `git-plain-v1.json`), plus slug and render cases |
+| `I01-icloud-link` | 8 | `CloudKitAccountIdentity.derive` and `CloudKitRecordMapping.makeRecord` (shipping code); the link file of `docs/spec/05-icloud.md` §7 (reference writer, no Apple build writes it yet) |
 
 ### Open-direction files
 
