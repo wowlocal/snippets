@@ -165,9 +165,24 @@ func keyFiles(_ command: JSON) throws -> JSON {
             try command.data("file"), material: try command.data("material"), datasetID: dataset)
         let key = try KeyWrap.unwrap(
             identity.wrapRecovery, under: kit.secret, purpose: .recovery, kid: identity.kid, salt: identity.vaultSaltBytes!)
-        return ["kid": identity.kid, "vaultKey": key.withUnsafeBytes { Data($0) }.base64EncodedString()]
+        return ["kid": identity.kid, "vaultSalt": identity.vaultSalt,
+                "vaultKey": key.withUnsafeBytes { Data($0) }.base64EncodedString()]
     default: throw Usage(text: "unknown command")
     }
+}
+
+/// One secure snippet body under a vault key, as `SecureSnippetStore` seals and opens it.
+func secureBody(_ command: JSON) throws -> JSON {
+    let keyring = SnippetCrypto.Keyring(
+        libraryKey: SymmetricKey(data: try command.data("vaultKey")),
+        salt: SnippetCrypto.data(fromBase64URL: try command.text("vaultSalt"))!)
+    let context = SnippetCrypto.RecordContext(scopeID: try command.text("kid"), recordID: try command.uuid("id"))
+    if let body = command["body"] as? String {
+        return ["sealed": try SnippetCrypto.seal(Data(body.utf8), for: context, keyring: keyring),
+                "hash": SnippetCrypto.contentHash(of: Data(body.utf8), keyring: keyring)]
+    }
+    let opened = try SnippetCrypto.open(try command.text("sealed"), for: context, keyring: keyring)
+    return ["body": String(decoding: opened, as: UTF8.self)]
 }
 
 func codec(_ command: JSON) throws -> JSON {
@@ -226,6 +241,8 @@ while let line = readLine(strippingNewline: true) {
             } else {
                 throw Usage(text: "no such device")
             }
+        } else if try command.text("do") == "secureBody" {
+            answer(try secureBody(command))
         } else {
             answer(try keyFiles(command))
         }

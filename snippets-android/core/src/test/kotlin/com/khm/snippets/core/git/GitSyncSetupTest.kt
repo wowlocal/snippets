@@ -721,6 +721,24 @@ class GitSyncSetupTest {
         )
     }
 
+    @Test fun theMainThreadNeverWaits() = GitFixture().use { fixture ->
+        SetupDevice(fixture, "main").use { device ->
+            com.khm.snippets.core.git.testing.MainThreadWatch().use { watch ->
+                watch.onMain {
+                    val code = device.create()
+                    device.setup.status()
+                    device.setup.replaceRecoveryCode()
+                    device.join(code = null)
+                    device.setup.repositoryVisibility(device.form())
+                    device.setup.disconnect()
+                    device.setup.finish()
+                    code
+                }
+                assertEquals(emptySet(), watch.heavyWork)
+            }
+        }
+    }
+
     @Test fun finishingRemovesTheScratchCacheAndSetupStillWorks() = withDevices { fixture, device ->
         val first = device("finish")
         first.create()
