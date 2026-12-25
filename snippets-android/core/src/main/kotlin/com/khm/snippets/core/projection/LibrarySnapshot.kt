@@ -176,8 +176,6 @@ internal class RecordList<T : Any>(private val original: List<T>, private val id
 
     fun first(id: UUID): T? = positions[id]?.let { at(it.first()) }
 
-    fun count(id: UUID): Int = positions[id]?.size ?: 0
-
     fun removeAll(id: UUID) {
         val removed = positions.remove(id) ?: return
         for (position in removed) set(position, null)

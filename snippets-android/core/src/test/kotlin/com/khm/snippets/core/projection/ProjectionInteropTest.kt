@@ -360,6 +360,6 @@ class ProjectionInteropTest {
 
     private companion object {
         const val TOOLS = 4
-        const val SAMPLED_REQUESTS = 5 * 45
+        const val SAMPLED_REQUESTS = 5 * 70
     }
 }
