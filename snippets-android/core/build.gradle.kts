@@ -37,3 +37,9 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+tasks.withType<Test>().configureEach {
+    // The suites are independent (own temp folders, own loopback ports). Two processes by
+    // default, because several builds often share this machine; -PtestForks=4 when it is idle.
+    maxParallelForks = providers.gradleProperty("testForks").orElse("2").get().toInt()
+}
