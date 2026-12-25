@@ -122,6 +122,7 @@ Switching between the `Content` and `Details` tabs does not lock. Returning to t
 |---|---|---|
 | The device has no screen lock | `Set a screen lock to use secure snippets.` *(Android)* | `Open Settings` → `Settings.ACTION_SECURITY_SETTINGS` |
 | This device has no key for the entry's vault; Git is the provider | `This device can’t open this secure snippet yet. Set up secure snippets for your Git library first.` *(Android)* | `Open Git Repository` → `settings/sync/git` |
+| iCloud is the provider and this device was linked without a vault | `This device can’t open this secure snippet yet. Link it again with a new code from your Apple device.` *(Android)* | `Open iCloud Settings` → `settings/sync/icloud` |
 | This device has no key for the entry's vault; other cases | `This device can’t open this secure snippet yet. Restore the vault key with your recovery key.` *(Android)* | `Open Secure Snippets` → `settings/secure` |
 
 Secure entries written by other devices stay listed and keep syncing untouched even when this device cannot open them.
@@ -143,7 +144,8 @@ The switch (`editor.secure`, or the two-pane row menu's `Make Secure` / `Make Or
 | 1 | Hide the IME; flush pending edits |
 | 2 | No screen lock: `dialog/screen-lock-required` (§10); stop |
 | 3 | Git is the provider and its library vault is not set up on this device: `dialog/error` `Couldn’t Set Up Secure Snippets` / `Secure snippets are not set up for your Git library on this device yet. Open Sync settings, then the Git repository, and choose Set Up Secure Snippets. If it isn’t offered there, finish connecting the repository first.` / buttons `OK`, `Open Git Repository`; stop |
-| 4 | No vault yet (and Git is not the provider): prepare a vault and show `secure/recovery-key?mode=setup` (§5). Cancel there aborts; nothing changes |
+| 3a | iCloud is the provider and this device has no vault: `dialog/error` `Couldn’t Set Up Secure Snippets` / `Secure snippets have to be set up on your Apple device first. Then link this device again with a new code.` / buttons `OK`, `Open iCloud Settings`; stop. This device never creates a vault for an iCloud library |
+| 4 | No vault yet (and neither Git nor iCloud is the provider): prepare a vault and show `secure/recovery-key?mode=setup` (§5). Cancel there aborts; nothing changes |
 | 5 | `BiometricPrompt` `Make this snippet secure` |
 | 6 | The entry moves into the vault as one transaction; the editor rebinds; the body shows the `locked` panel. Snackbar `The body is now in the encrypted vault.` *(Android)* |
 | Errors | `dialog/error` `Couldn’t Set Up Secure Snippets` (steps 3–4) or `Couldn’t Make Snippet Secure` (steps 5–6) |
@@ -263,7 +265,7 @@ Pane title `Secure Snippets`.
 | `Restore with Recovery Key` | — | local vault exists | `secure/restore` (§8) |
 | `Remove Secure Snippets from This Device` (destructive) | `This also removes the vault key stored on this device.` | vault exists | `dialog/remove-vault` (§8.2) |
 
-For a vault owned by a Git library, `Add Recovery Key` and `Restore with Recovery Key` are absent; a status row *(Android)* reads `Recovery` / `This vault belongs to your Git library. Its recovery code is managed in Sync.` and opens `settings/sync/git`.
+While iCloud is the provider, `Add Recovery Key` is absent (a key added here would not reach the Apple devices); `Restore with Recovery Key` takes the recovery key the user saved on the Apple device. For a vault owned by a Git library, `Add Recovery Key` and `Restore with Recovery Key` are absent; a status row *(Android)* reads `Recovery` / `This vault belongs to your Git library. Its recovery code is managed in Sync.` and opens `settings/sync/git`.
 
 ### 7.2 Static facts *(Android)*
 
@@ -386,7 +388,7 @@ Android cannot block third-party input methods. Mitigation is per field (C§11.2
 | `Store this somewhere safe. It is the only way to recover secure snippets if the shared Keychain key is lost.` | `Store this somewhere safe. It is the only way to recover secure snippets if the vault key on this device is lost. Snippets can’t show it again.` | No shared Keychain on Android; states the one-time display |
 | Add recovery key: `Store this somewhere safe.` with `Copy & Save` | Same screen and body as setup | One screen for both modes |
 | `Unlocked for this session. Secure snippets still authenticate before reveal or insertion.` | `Unlocked for this session. Copying a secure snippet still asks every time.` | Describes the Android behaviour (reveal uses the session; there is no Secure Paste) |
-| `Secure snippets stay on this device. Syncing them needs the iCloud Keychain entitlement.` / `Secure snippets can sync to your other devices through iCloud Keychain.` | The Key Storage texts in §7.1 | No iCloud Keychain |
+| `Secure snippets stay on this device. Syncing them needs the iCloud Keychain entitlement.` / `Secure snippets can sync to your other devices through iCloud Keychain.` | The Key Storage texts in §7.1; linked to iCloud: `Stored on this device, protected by Android Keystore. Your Apple devices open the same vault.` | No iCloud Keychain on Android |
 | `The shared Keychain key remains available to your other devices.` / `This also removes the device-only vault key.` | `This also removes the vault key stored on this device.` | The key is always device-only on Android |
 | `Turn off cloud sync first.` | `Turn off sync first.` | Git is not a cloud |
 | SEC-RESTORE-KEY alert with a field | Full-screen dialog with grouping, paste, counter and inline errors | D14 |

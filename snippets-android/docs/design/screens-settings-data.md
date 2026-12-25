@@ -81,7 +81,7 @@ Catalog (title → pane; keywords):
 
 | Title | Pane | Keywords | Lands on |
 |---|---|---|---|
-| `Sync Provider` | Sync | backend, git, github, gitlab, gitea, gitverse, repository (+ `snippets cloud` in Cloud builds) | provider row |
+| `Sync Provider` | Sync | backend, git, github, gitlab, gitea, gitverse, repository (+ `icloud`, `apple` in builds with an Apple API token, `snippets cloud` in Cloud builds) | provider row |
 | `Git Repository` *(Android)* | Sync | token, access token, ssh, deploy key, branch, recovery code | provider row |
 | `Cloud Account` (Cloud builds only) | Sync | sign in, sign out, account, create account, account key | provider row |
 | `Sync This Library` | Sync | enable, turn on, local only | switch row |
@@ -135,8 +135,8 @@ Tags: `settings.search`, `settings.search.clear`, `settings.search.header`, `set
 
 | # | Row | Supporting text | Behaviour |
 |---|---|---|---|
-| 1 | `Sync Provider` (always shown) | `Not set up` *(Android)* / `Git · %s` (host/path) / `Snippets Cloud` | Standard builds: opens `settings/sync/git`. Cloud builds: opens the chooser (§3.1) |
-| 2 | `Sync This Library` (switch) | Plain-text Git library: `Ordinary snippets are saved as readable Markdown files in your Git repository. Secure snippets stay encrypted.` · Cloud builds: `Encrypted before it is sent. Only one provider is writable at a time.` · Standard builds, Git set up: `Encrypted before it is sent to your Git repository.` · Nothing set up: `Sync is optional. Everything works on this device without an account.` *(Android)* | On → §3.2. Off → sync stops at once; status becomes `Off. Your snippets stay on this device.` Nothing is deleted anywhere |
+| 1 | `Sync Provider` (always shown) | `Not set up` *(Android)* / `Git · %s` (host/path) / `iCloud` / `Snippets Cloud` | One provider in the build: opens `settings/sync/git`. More than one (iCloud or Snippets Cloud): opens the chooser (§3.1) |
+| 2 | `Sync This Library` (switch) | Plain-text Git library: `Ordinary snippets are saved as readable Markdown files in your Git repository. Secure snippets stay encrypted.` · Cloud builds: `Encrypted before it is sent. Only one provider is writable at a time.` · Standard builds, Git set up: `Encrypted before it is sent to your Git repository.` · iCloud linked: `Encrypted before it is sent to iCloud.` · Nothing set up: `Sync is optional. Everything works on this device without an account.` *(Android)* | On → §3.2. Off → sync stops at once; status becomes `Off. Your snippets stay on this device.` Nothing is deleted anywhere |
 | 3 | `Status` | The status sentence (§4); polite live region while this screen is visible | Not clickable. Long-press selects the text |
 | 4a | Recovery row (Attention variant): title = the recovery action title | The action's explanation (§6) | Opens `sync/review` when the action needs confirmation; otherwise runs it (spinner in the row) |
 | 4b | `Sync Now` (action) | — | Manual round; the row shows a spinner until it ends |
@@ -145,7 +145,7 @@ Tags: `settings.search`, `settings.search.clear`, `settings.search.header`, `set
 
 Exactly one of 4a / 4b / 4c shows.
 
-### 3.1 SHEET-PROVIDER — `settings/sync/provider` (Cloud builds only)
+### 3.1 SHEET-PROVIDER — `settings/sync/provider` (builds with more than one provider)
 
 `ModalBottomSheet`.
 
@@ -163,6 +163,7 @@ Exactly one of 4a / 4b / 4c shows.
 
 | Option | Supporting text | Tap |
 |---|---|---|
+| `iCloud…` (first; builds with an Apple API token) | `The library on your Mac, iPhone or iPad` / `Linked` / `Sign in again` | `screens-icloud.md` §2 |
 | `Git Repository…` | `%1$s (%2$s)` (host/path, branch) / `Not connected` | Not connected: `settings/sync/git`. Connected and not current: `dialog/switch`. Current: `settings/sync/git` |
 | `Snippets Cloud…` | `Library ID %s` / `Not connected` | Not connected: `settings/sync/cloud`. Connected and not current: `dialog/switch`. Current: `settings/sync/cloud` |
 | Maintenance (one of) | `Reset Unreadable Cloud Sign-In` / `Retry Sign Out` / `Sign Out of Snippets Cloud on This Device` | `screens-cloud.md` §10 |
@@ -173,8 +174,8 @@ The current provider shows a trailing `check` (`primary`) and `selected` semanti
 
 | Situation | Result |
 |---|---|
-| No provider set up, standard build | Opens `settings/sync/git`; the switch stays off until setup ends with `Switch and Sync` (D21) |
-| No provider set up, Cloud build | Opens the chooser |
+| No provider set up, one provider in the build | Opens `settings/sync/git`; the switch stays off until setup ends with `Switch and Sync` (D21) |
+| No provider set up, several providers | Opens the chooser |
 | Provider set up | `dialog/switch`, "sync currently off" variant (§5); the switch moves only after the user confirms and the switch-over succeeds |
 
 ---
@@ -197,12 +198,13 @@ One generator; shown in `Status`, on the Settings home row, in the sync sheet, i
 | Needs attention | `Sync needs attention: %s.` plus ` Fix the reported condition, then try again.` for non-Git details |
 | Waiting for vault (Git, key present) | `Waiting: a secure snippet was changed on two devices. Open any secure snippet to unlock them, then use Sync Now to keep both versions.` |
 | Waiting for vault (Git, no vault) | `Waiting: %s. Open the Git repository in Sync settings and choose Set Up Secure Snippets.` |
+| Waiting for vault (iCloud, no vault) | `Waiting: secure snippets were set up on another device. Link this device again to open them.` |
 | Waiting for vault (other) | `Waiting: %s.` |
 | Halted | `Stopped because %1$s: %2$s. %3$s` (reason, detail, guidance; §6) |
 
 Authentication details (`%2$s` of "needs authentication"): `Sign in to continue` · `Your sign-in expired; sign in again` · `Sign in again to continue` · and the Git details in `screens-git.md` §10.
 
-Attention details by failure code (non-Git; Git codes are in `screens-git.md` §10):
+Attention details by failure code (iCloud codes are in `screens-icloud.md` §8, Git codes in `screens-git.md` §10):
 
 | Code | Detail | Review card action |
 |---|---|---|
@@ -219,7 +221,7 @@ Attention details by failure code (non-Git; Git codes are in `screens-git.md` §
 
 Start-up problems (`%s` of "Cannot start"): `A newer Snippets version wrote the local sync state. Update Snippets.` · `The local sync checkpoint could not be read.` · `This device does not have the Git library’s key yet. Open Git in Sync settings and enter the library’s recovery code.` · `The Git access token is missing on this device. Open Git in Sync settings and enter it again.` · `Git is selected, but no repository is connected on this device. Open Git in Sync settings to connect it, or choose another provider.` (standard builds end with `…to connect it, or turn off sync.` *(Android)*) · `The Git library key saved on this device could not be verified. Reconnect the repository in Sync settings with its recovery code. Check Again only rechecks the key; it does not repair it.`
 
-Triggers for a round: launch, return to the foreground, a local change (debounced 1 s; Git pacing in `screens-git.md` §11), pull to refresh, `Sync Now`, a provider switch, and a periodic WorkManager job every 6 hours (network required) while sync is on. There is no push-triggered sync.
+Triggers for a round: launch, return to the foreground, a local change (debounced 1 s; Git pacing in `screens-git.md` §11), pull to refresh, `Sync Now`, a provider switch, and a periodic WorkManager job every 6 hours (network required) while sync is on. While iCloud is the provider, also every 60 s while the app is visible. There is no push-triggered sync.
 
 ---
 
@@ -232,7 +234,7 @@ Triggers for a round: launch, return to the foreground, a local change (debounce
 | Sync currently off | `Start Syncing with %s?` | `The %1$s on this device will be merged with %2$s, and sync will turn on.` |
 | Sync on (changing provider) | `Switch Sync to %s?` | `Snippets merges the %1$s on this device with %2$s, then syncs only with %3$s. Your %4$s copy is kept.` |
 
-- `%1$s` count: `1 snippet` / `%d snippets`. Destination: `%1$s (%2$s)` (host/path and branch) for Git, `Snippets Cloud (Library ID %s)` for Cloud.
+- `%1$s` count: `1 snippet` / `%d snippets`. Destination: `%1$s (%2$s)` (host/path and branch) for Git, `iCloud` for iCloud, `Snippets Cloud (Library ID %s)` for Cloud.
 - A plain-text Git library adds the paragraph `This is a plain-text library: ordinary snippets will be readable in the repository.`
 - Buttons: `Cancel` · `Switch and Sync`.
 
@@ -272,7 +274,7 @@ Halts:
 | `mass_deletion` without exact details | same | — | `Refresh Deletion Details` | `Refresh Deletion Details` | `Refresh Deletion Details` (runs without Review from cards and rows) |
 | `account_changed` | `the cloud account changed` | `If you intended to switch accounts, review the account change. Snippets can keep this device's current library and merge it into the newly signed-in account from a fresh checkpoint.` | `Review Account Change` | `Use the Current Cloud Account?` | `Use This Account` |
 | `checkpoint_unreadable` | `the local sync checkpoint could not be read` | `Repair keeps this device's current library, replaces only the unreadable local scheduler checkpoint, and performs a full merge.` | `Repair Sync` | `Repair Sync` | `Repair Sync` (no confirmation needed; runs directly from cards) |
-| `remote_data_reset` | `the remote cloud library was reset` (Git: `the remote library was reset` *(Android)*) | `No local data was deleted or re-uploaded. Choose Restore only on the device whose current library should repopulate the cloud.` | `Restore Cloud Library` | `Restore Cloud from This Device?` | `Restore from This Device` |
+| `remote_data_reset` (iCloud: `Check Again` only, `screens-icloud.md` §8) | `the remote cloud library was reset` (Git: `the remote library was reset` *(Android)*) | `No local data was deleted or re-uploaded. Choose Restore only on the device whose current library should repopulate the cloud.` | `Restore Cloud Library` | `Restore Cloud from This Device?` | `Restore from This Device` |
 | `backend_refused` | `the cloud service refused a snippet` | `Usually the cloud service is not configured for this app, the account is out of space, or one snippet is too large. None of them is fixed by waiting.` | `Try Again` | `Try Again` | `Try Again` (runs directly) |
 | `local_library_quarantined` | `the snippet library could not be read` | `Restore a valid exported library or quarantined backup, reopen Snippets, then choose Check Again. Snippets will not treat the missing library as an empty one.` | `Check Again` | `Check Again` | `Check Again` (runs directly) |
 | `vault_unreadable` | `the secure vault could not be read` | `Restore or repair the secure vault, then choose Check Again.` | `Check Again` | `Check Again` | `Check Again` |
@@ -522,8 +524,8 @@ Tags: `about.icon`, `about.name`, `about.version`, rows as drawn, `notices.item.
 | Row hidden with one provider; value `iCloud` | Row always shown; value `Not set up` on a fresh install | No default provider |
 | `Sync this library` | `Sync This Library` | Title Case for row titles, matching the settings catalog title |
 | `Encrypted before it is sent. Only one cloud provider is writable at a time.` | `Encrypted before it is sent. Only one provider is writable at a time.` | Git is not a cloud |
-| `Encrypted before it is sent to iCloud.` | `Encrypted before it is sent to your Git repository.` | No iCloud |
-| SHEET-PROVIDER options `iCloud`, `… ✓`, `Cancel` | `Git Repository…`, `Snippets Cloud…`, trailing check icon, no Cancel | No iCloud; sheet conventions |
+| `Encrypted before it is sent to iCloud.` | The provider’s own line (§3): Git, iCloud or Snippets Cloud | Several providers |
+| SHEET-PROVIDER options `iCloud`, `… ✓`, `Cancel` | `iCloud…`, `Git Repository…`, `Snippets Cloud…`, trailing check icon, no Cancel | Sheet conventions |
 | `…on this \(device)…` | `…on this device…` | D19 |
 | `Switching to \(provider)…` with one static line | Step list when phases are reported | C§13: only real steps |
 | ALERT-RECOVERY-CONFIRM alert | `sync/review` screen | D23 |
@@ -536,5 +538,5 @@ Tags: `about.icon`, `about.name`, `about.version`, rows as drawn, `notices.item.
 | `Persistent Logs` suffix ` Legacy audit cleanup still needs attention.` | (dropped) | Android has no legacy reveal-audit file |
 | `This permanently removes retained diagnostics and any legacy reveal-audit file from this device.` | `This permanently removes retained diagnostics from this device.` | Same |
 | Export notice listing CloudKit, paste, Accessibility and Secure Paste fields | The Android notice in §13 | Must list what Android logs contain |
-| Settings search keywords `icloud`, `keychain` | removed; `keystore`, `local only`, `raycast`, `material you` added | Platform |
+| Settings search keywords `icloud`, `keychain` | `keychain` removed, `icloud` only in builds that offer iCloud; `keystore`, `local only`, `raycast`, `material you` added | Platform |
 | `(N) file(s)` and other `(s)` forms | Android plurals | Resource plurals |

@@ -15,6 +15,7 @@ not an embedded web view. It provides:
   target supports replacing selected text;
 - background, foreground, manual, and push-hinted HTTP sync.
 
+(Superseded for the Kotlin app: `snippets-android/docs/spec/05-icloud.md`.)
 iCloud is intentionally absent from the Android provider picker. Onboarding explains
 that an iCloud user first switches the fully compatible library to an HTTP provider from
 Snippets on a Mac, iPhone, or iPad; it does not ask for an Apple ID or imply that iCloud

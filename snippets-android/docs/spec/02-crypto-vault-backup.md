@@ -739,7 +739,7 @@ item attribute (`:59-63`).
 |---|---|---|---|---|---|
 | Vault key `K_lib` | `com.khm.snippets.vault` / the vault `kid` | 32 raw | WhenUnlocked | yes when entitled | Device-only on Android. Obtained by creating the vault, by a recovery key/code, or by a backup import. Read only after user authentication. |
 | Vault identity | `com.khm.snippets.vault` / `vault-identity` | `vault.json` without records, without `wrapPass`, without local receipts (`VaultIdentityStore.swift:102-170`) | WhenUnlocked | yes; used only when iCloud is the provider (`SecureSnippetStore.swift:213`) | Does not exist on Android. Its job (stop a second device minting a rival `kid`) is done by `keys/vault.json` for Git. Nothing replaces it for other providers (open question Q3). |
-| iCloud wire key | `com.khm.snippets.vault` / `sync-v1` | 64 | AfterFirstUnlock | yes | Not used on Android (no iCloud provider). Android must never mint a `sync-v1` key by this path. |
+| iCloud wire key | `com.khm.snippets.vault` / `sync-v1` | 64 | AfterFirstUnlock | yes | Android receives it once from an Apple device through the link file (`05-icloud.md` §7) and must never mint it. |
 | Git library key | `com.khm.snippets.git-sync` / `git-library-v1-<32 hex>` | JSON record, §6.2 | AfterFirstUnlock | yes when entitled | Device-only. Obtained by creating the library or from `keys/recovery.json` + code. Readable in the background without user presence. |
 | Snippets Cloud library root | Cloud service / `sync-v1` | JSON record bound to server, space, instance, protocol (`SyncKeyStore.swift:291-298`) | AfterFirstUnlock | never | Device-only; obtained by pairing or the recovery kit (Cloud brief). |
 | Git token, SSH device key, SSH host keys | other services (Git brief) | — | — | — | Git brief. |

@@ -298,6 +298,8 @@ receipts. It never guesses from whichever provider preference happened to be wri
 
 ## Android/iCloud handoff
 
+(Superseded for the Kotlin app: `snippets-android/docs/spec/05-icloud.md`.)
+
 Android cannot initiate an iCloud fetch. The supported path is:
 
 1. On an Apple device currently using iCloud, choose **Switch to Snippets Cloud** or
