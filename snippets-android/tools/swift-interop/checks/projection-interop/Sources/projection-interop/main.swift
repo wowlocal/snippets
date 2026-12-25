@@ -21,6 +21,9 @@ dup2(STDERR_FILENO, STDOUT_FILENO)
 
 var devices: [String: Device] = [:]
 var backend = InMemoryTransport()
+var world = EngineWorld(
+    root: work.appendingPathComponent("world", isDirectory: true), pageSize: 100,
+    sealer: SnippetCryptoSealer(keyring: SnippetCrypto.Keyring.generate(), scopeID: "sync-v1"))
 var sealer = SnippetCryptoSealer(keyring: SnippetCrypto.Keyring.generate(), scopeID: "sync-v1")
 
 func wire(_ record: WireRecord) -> Object {
@@ -103,12 +106,30 @@ func handle(_ request: Object) async throws -> Object {
         let device = try Device(root: work.appendingPathComponent(name, isDirectory: true), request: request)
         devices[name] = device
         return [:]
-    case "unlock", "lock", "addKey", "edit", "read", "snapshot", "apply", "resolve", "reveal", "sync":
+    // The engine alone, on plain values.
+    case "world":
+        world = EngineWorld(
+            root: work.appendingPathComponent("world", isDirectory: true), pageSize: request["pageSize"] as? Int ?? 100, sealer: sealer)
+        return [:]
+    case "engineFaults": try world.configure(request); return [:]
+    case "engineBackend": return try world.backend()
+    case "enginePut": try world.device(try request.string("device")).put(try parseEnvelope(try request.string("envelope"))); return [:]
+    case "engineRemove":
+        try world.device(try request.string("device")).remove(try request.id("id"), noted: request["noted"] as? Bool ?? false)
+        return [:]
+    case "engineRestart": try world.device(try request.string("device")).restart(); return [:]
+    case "engineSync":
+        guard let now = request["now"] as? Double else { throw ToolFailure(message: "missing now") }
+        return try await world.device(try request.string("device")).sync(
+            now: Date(timeIntervalSinceReferenceDate: now), followUps: request["followUps"] as? Int ?? 0)
+
+    case "unlock", "lock", "addKey", "edit", "read", "snapshot", "apply", "resolve", "reveal", "sync", "restart":
         guard let device = devices[try request.string("device")] else { throw ToolFailure(message: "no such device") }
         Device.use(device.root)
         switch operation {
         case "unlock": try await device.unlock(); return [:]
         case "lock": device.session.lock(); return [:]
+        case "restart": device.restart(); return [:]
         case "addKey": try device.addKey(try request.bytes("key")); return [:]
         case "edit": return try device.edit(request)
         case "read": return try device.read()
@@ -129,6 +150,25 @@ func handle(_ request: Object) async throws -> Object {
         return [:]
     case "fetch":
         return ["records": backend.snapshot.map { wire($0) }, "submitted": backend.submittedBatches.reduce(0) { $0 + $1.count }]
+    // The same backend as a whole transport, for a device that runs an engine of its own.
+    case "transportFetch":
+        let page = try await backend.fetchChanges(since: request.optionalString("cursor").map { SyncCursor($0) })
+        return [
+            "records": page.records.map { wire($0) }, "cursor": page.cursor?.rawValue ?? NSNull(), "hasMore": page.hasMore,
+            "isFullResync": page.isFullResync, "replacesPriorPages": page.replacesPriorPages,
+        ]
+    case "transportSubmit":
+        let submission = try await backend.submit(try request.objects("records").map { try wire($0) }, at: nil)
+        return ["results": submission.results.map { result -> Object in
+            switch result.outcome {
+            case .accepted(let rev, let version):
+                return ["id": result.id.uuidString.lowercased(), "rev": rev, "version": version.data.hex]
+            case .rejected(.conflict(let remote)):
+                return ["id": result.id.uuidString.lowercased(), "conflict": remote.map { wire($0) as Any } ?? NSNull()]
+            case .rejected:
+                return ["id": result.id.uuidString.lowercased(), "refused": true]
+            }
+        }]
     case "push":
         let submission = try await backend.submit(try request.objects("records").map { try wire($0) }, at: nil)
         return ["accepted": ids(submission.results.compactMap { result in

@@ -196,6 +196,9 @@ final class Device {
 
     // MARK: Sync, for real
 
+    /// The next launch as far as sync is concerned: only the files are left.
+    func restart() { engine = nil }
+
     func sync(over backend: InMemoryTransport, sealer: SnippetCryptoSealer) async -> String {
         let engine = self.engine ?? SyncEngine(transport: backend, library: bridge, sealer: sealer, device: store.deviceID)
         self.engine = engine
