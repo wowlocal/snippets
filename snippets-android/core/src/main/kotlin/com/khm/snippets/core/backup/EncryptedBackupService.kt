@@ -122,7 +122,7 @@ class EncryptedBackupService(
     }
 
     private fun prepareSnapshot(): Snapshot {
-        val contents = secureStore.runTransaction { it.snippets to it.vault }.value
+        val contents = secureStore.runTransaction { it.keep(it.snippets to it.vault) }.value
         // A vault without records holds nothing worth exporting, and omitting it avoids
         // asking for a key only to preserve an unused setup. Receipts describe this
         // device's own files and are not portable.
@@ -239,7 +239,7 @@ class EncryptedBackupService(
         val importDate = secureStore.nowSeconds()
         val importedClocks = BackupMerge.importedClocks(opened.vault, importDate, secureStore::clockAtLeast)
         val plan = secureStore.runTransaction { contents ->
-            BackupMerge.plan(
+            val plan = BackupMerge.plan(
                 currentSnippets = contents.snippets,
                 currentVault = contents.vault,
                 incomingSnippets = opened.snippets,
@@ -247,10 +247,8 @@ class EncryptedBackupService(
                 importDate = importDate,
                 importedClocks = importedClocks,
                 authoritativeOrdinaryRecovery = authoritativeOrdinaryRecovery,
-            ).also {
-                contents.snippets = it.snippets
-                contents.vault = it.vault
-            }
+            )
+            contents.change(plan, snippets = plan.snippets, vault = plan.vault)
         }.value
 
         // The transaction wrote underneath both in-memory stores: adopt the disk result now.

@@ -201,6 +201,81 @@ class LibraryTransactionTest {
         assertEquals(1, outcome.attempts)
     }
 
+    @Test
+    fun onlyTheFileThatChangedIsWritten() = fixture("one-file") { f ->
+        f.putLibrary(listOf(snippet("a", testId(1))))
+        f.putVault(vaultDocument(record(testId(2), "b")))
+        val library = f.transaction.perform(2_000) { it.change(snippets = it.snippets + snippet("c", testId(3))) }
+        assertTrue(library.wroteLibrary && !library.wroteVault)
+        assertEquals(listOf("write:snippets.json"), f.io.log)
+
+        f.io.reset()
+        val vault = f.transaction.perform(2_000) { it.change(vault = it.vault!!.copy(records = emptyList())) }
+        assertTrue(!vault.wroteLibrary && vault.wroteVault)
+        assertEquals(listOf("write:vault.json"), f.io.log)
+    }
+
+    /** The direction of a move comes from what changed owner: a wrong marker cannot select the order that could lose the record. */
+    @Test
+    fun theWriteOrderFollowsTheActualMoveNotTheMarker() = fixture("direction") { f ->
+        val moved = testId(2)
+        f.putLibrary(listOf(snippet("a", testId(1)), snippet("b", moved)))
+        f.putVault(vaultDocument())
+
+        f.transaction.perform(2_000) {
+            it.change(
+                snippets = it.snippets.filter { snippet -> snippet.id != moved },
+                vault = it.vault!!.copy(records = listOf(record(moved, "b"))),
+                marker = LibraryTransaction.CrashMarker.Demoting(moved),
+            )
+        }
+        assertEquals(listOf("write:snippets.json", "write:vault.json", "write:snippets.json"), f.io.log)
+
+        f.io.reset()
+        f.transaction.perform(2_000) {
+            it.change(
+                snippets = listOf(snippet("b", moved)) + it.snippets,
+                vault = it.vault!!.copy(records = emptyList()),
+                marker = promotingMarker(moved),
+            )
+        }
+        assertEquals(listOf("write:snippets.json", "write:vault.json"), f.io.log)
+
+        // No move at all: the vault first, unless the marker names a demotion.
+        f.io.reset()
+        f.transaction.perform(2_000) {
+            it.change(snippets = it.snippets + snippet("c", testId(3)), vault = it.vault!!.copy(records = listOf(record(testId(4), "d"))))
+        }
+        assertEquals(listOf("write:vault.json", "write:snippets.json"), f.io.log)
+    }
+
+    /** A promotion that also adds an ordinary record keeps the old source, next to every final record, until the vault has landed. */
+    @Test
+    fun theIntermediateLibraryKeepsEveryPromotedSourceNextToTheFinalRecords() = fixture("intermediate") { f ->
+        val (kept, promoted, generated) = listOf(testId(1), testId(2), testId(3))
+        f.putLibrary(listOf(snippet("a", kept), snippet("b", promoted)))
+        f.putVault(vaultDocument())
+        val libraries = ArrayList<List<UUID>>()
+        f.io.afterMutation = { _, file -> if (file.name == "snippets.json") libraries.add(f.libraryIds()) }
+        f.transaction.perform(2_000) {
+            it.change(
+                snippets = listOf(snippet("a", kept), snippet("copy", generated)),
+                vault = it.vault!!.copy(records = listOf(record(promoted, "b"))),
+                marker = promotingMarker(promoted),
+            )
+        }
+        assertEquals(listOf(listOf(kept, generated, promoted), listOf(kept, generated)), libraries)
+    }
+
+    @Test
+    fun aLibraryThatCannotBeReadAbortsBeforeTheBody() = fixture("library-io") { f ->
+        // A folder where the file should be: there, and not readable as a file.
+        assertTrue(f.sandbox.library.mkdir())
+        val failure = assertFailsWith<LibraryTransaction.Failure.LibraryUnreadable> { f.transaction.perform(2_000) { it.keep(Unit) } }
+        assertEquals(LibraryWriter.Failure.Unreadable.Reason.IO, failure.reason)
+        assertTrue(f.sandbox.library.isDirectory)
+    }
+
     // Compare-and-swap
 
     @Test

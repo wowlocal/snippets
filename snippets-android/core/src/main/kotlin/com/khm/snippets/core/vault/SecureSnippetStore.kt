@@ -13,8 +13,10 @@ import com.khm.snippets.core.crypto.SnippetCrypto
 import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.io.LibraryGuard
 import com.khm.snippets.core.io.StorageLocations
+import com.khm.snippets.core.library.LibraryTransaction
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
+import com.khm.snippets.core.state.DurableFileIo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +35,14 @@ import java.util.concurrent.atomic.AtomicReference
  * [VaultSession].
  *
  * **Moving between the two files** (promote, demote, backup import) goes through
- * [LibraryVaultTransaction]: one lock over both files, each destination written before
- * its source is removed.
+ * [LibraryTransaction]: one lock over both files, each destination written before its
+ * source is removed, and a marker in `Sync/state.json` that lets
+ * [reconcileInterruptedMove] finish what a crash interrupted.
+ *
+ * **At launch**, in this order: `SyncStateFile.loadOrCreate`, then this store, then
+ * [reconcileInterruptedMove], before anything edits or syncs the library. The marker is
+ * written only into a `state.json` that already exists; without one, an interrupted
+ * "make ordinary" is undone instead of finished.
  *
  * **Threading.** Swift confines this type to the main actor. Here every function may be
  * called from any thread; functions that are not `suspend` block on file and key-store
@@ -57,7 +65,7 @@ class SecureSnippetStore(
     private val session: VaultSession,
     private val keyStore: VaultKeyStore,
     private val vaultFile: VaultFile,
-    private val transaction: LibraryVaultTransaction,
+    private val transaction: LibraryTransaction,
     private val guard: LibraryGuard,
     deviceId: String,
     private val policy: VaultProviderPolicy = VaultProviderPolicy.LocalOnly,
@@ -68,6 +76,10 @@ class SecureSnippetStore(
     clock: HlcGenerator? = null,
 ) : SecureSnippetProviding {
 
+    /**
+     * @param io the seam for `vault.json`.
+     * @param libraryIo the seam for `snippets.json` and `state.json` in the two-file transaction.
+     */
     constructor(
         session: VaultSession,
         keyStore: VaultKeyStore,
@@ -75,11 +87,11 @@ class SecureSnippetStore(
         deviceId: String,
         policy: VaultProviderPolicy = VaultProviderPolicy.LocalOnly,
         sync: SecureSyncBookkeeping = SecureSyncBookkeeping.None,
-        markers: MoveMarkerStore = MoveMarkerStore.None,
         io: VaultFileIo = VaultFileIo.Default,
+        libraryIo: DurableFileIo = DurableFileIo.Default,
         now: () -> Double = AppleTime::now,
     ) : this(
-        session, keyStore, VaultFile(locations, io), LibraryVaultTransaction(locations, io, markers),
+        session, keyStore, VaultFile(locations, io), LibraryTransaction(locations, libraryIo, io),
         locations.guard, deviceId, policy, sync, io, DEFAULT_LOCK_TIMEOUT_MILLIS, now,
     )
 
@@ -732,16 +744,12 @@ class SecureSnippetStore(
      * first, and stored before the document is written. A vault that is already here must
      * be the same one, and keeps its own recovery wrap.
      */
-    @Throws(LibraryVaultFailure::class, VaultKeyStoreException::class)
+    @Throws(LibraryVaultFailure::class, SnippetCrypto.Failure.CryptoUnavailable::class, VaultKeyStoreException::class)
     fun joinLibraryVault(identity: LibraryVaultIdentity, recoveryKey: ByteArray? = null): LibraryVaultAvailability {
         checkCanJoinLibraryVault(identity)
         val salt = identity.vaultSaltBytes ?: throw LibraryVaultFailure.Unreadable()
         if (recoveryKey != null && !keyStore.mayHoldKey(identity.kid)) {
-            val key = try {
-                KeyWrap.unwrap(identity.wrapRecovery, recoveryKey, KeyWrap.Purpose.RECOVERY, identity.kid, salt)
-            } catch (_: Exception) {
-                throw LibraryVaultFailure.IncorrectRecoveryCode()
-            }
+            val key = unwrapLibraryKey(identity, recoveryKey, salt)
             // The key first: a document whose key was never stored is a vault nothing can open.
             try {
                 keyStore.store(key, identity.kid)
@@ -779,6 +787,29 @@ class SecureSnippetStore(
         session.keyAvailabilityKnown(available, joined.kid)
         if (changed) notifyChanged()
         return if (available) LibraryVaultAvailability.READY else LibraryVaultAvailability.KEY_MISSING
+    }
+
+    /**
+     * The library's vault key from its published wrap; the caller wipes it.
+     *
+     * Swift reports every failure here as an incorrect code. Only the code's own failures
+     * are that: a damaged wrap is [LibraryVaultFailure.Unreadable], and a platform cipher
+     * that does not work stays [SnippetCrypto.Failure.CryptoUnavailable], because a user
+     * who is told that the code is wrong starts looking for another one.
+     */
+    @Throws(LibraryVaultFailure::class, SnippetCrypto.Failure.CryptoUnavailable::class)
+    private fun unwrapLibraryKey(identity: LibraryVaultIdentity, recoveryKey: ByteArray, salt: ByteArray): ByteArray = try {
+        KeyWrap.unwrap(identity.wrapRecovery, recoveryKey, KeyWrap.Purpose.RECOVERY, identity.kid, salt)
+    } catch (_: KeyWrap.Failure.WrongKey) {
+        throw LibraryVaultFailure.IncorrectRecoveryCode()
+    } catch (_: KeyWrap.Failure.MaterialTooShort) {
+        throw LibraryVaultFailure.IncorrectRecoveryCode()
+    } catch (_: KeyWrap.Failure.InvalidParameters) {
+        throw LibraryVaultFailure.Unreadable()
+    } catch (unavailable: SnippetCrypto.Failure.CryptoUnavailable) {
+        throw unavailable
+    } catch (_: SnippetCrypto.Failure) {
+        throw LibraryVaultFailure.Unreadable()
     }
 
     // Replacing the vault key
@@ -920,7 +951,10 @@ class SecureSnippetStore(
      * Call this only when the device follows the library it was syncing to that library's
      * replacement; any other vault in use may be shared with another provider's devices.
      */
-    @Throws(LibraryVaultFailure::class, VaultKeyStoreException::class, CancellationException::class)
+    @Throws(
+        LibraryVaultFailure::class, SnippetCrypto.Failure.CryptoUnavailable::class, VaultKeyStoreException::class,
+        CancellationException::class,
+    )
     suspend fun resealIntoLibraryVault(
         identity: LibraryVaultIdentity,
         recoveryKey: ByteArray? = null,
@@ -940,11 +974,7 @@ class SecureSnippetStore(
         try {
             if (!stored) {
                 if (recoveryKey == null) throw LibraryVaultFailure.RecoveryCodeRequired()
-                unwrapped = try {
-                    KeyWrap.unwrap(identity.wrapRecovery, recoveryKey, KeyWrap.Purpose.RECOVERY, identity.kid, salt)
-                } catch (_: Exception) {
-                    throw LibraryVaultFailure.IncorrectRecoveryCode()
-                }
+                unwrapped = unwrapLibraryKey(identity, recoveryKey, salt)
             }
             // No records means nothing to open: the old key is not needed, or asked for.
             oldKey = if (existing.records.isEmpty()) null else authenticatedVaultKey(reason)
@@ -1130,7 +1160,7 @@ class SecureSnippetStore(
                         contentHash = SnippetCrypto.contentHash(body, ring),
                         sealed = SnippetCrypto.seal(body, context(id, vault), ring),
                     )
-                    contents.vault = vault.copy(records = vault.records + record)
+                    contents.change(vault = vault.copy(records = vault.records + record))
                 }
             }
         } finally {
@@ -1268,10 +1298,12 @@ class SecureSnippetStore(
                     plaintext.fill(0)
                 }
 
-                contents.vault = vault.copy(records = vault.records + record)
-                contents.snippets = contents.snippets.filterIndexed { position, _ -> position != index }
-                // Only matters after a crash between the two writes.
-                contents.marker = MoveMarker.Promoting(snippetId)
+                contents.change(
+                    snippets = contents.snippets.filterIndexed { position, _ -> position != index },
+                    vault = vault.copy(records = vault.records + record),
+                    // Only matters after a crash between the writes.
+                    marker = LibraryTransaction.CrashMarker.Promoting(snippetId),
+                )
             }
         } finally {
             key.fill(0)
@@ -1317,9 +1349,15 @@ class SecureSnippetStore(
                 // Never the decrypted destination: the sidecar gets the secure source.
                 sync.prepareMove(contents.snippets, vault.records, vault.kid, record.id).persistDemotionSource()
 
-                contents.vault = vault.copy(records = vault.records.filterIndexed { position, _ -> position != index })
-                contents.snippets = listOf(snippet) + contents.snippets
-                contents.marker = MoveMarker.Demoting(recordId)
+                // A copy in the library already is an earlier demotion whose vault write failed.
+                // Swift inserts a second row with the same id; here the later copy is kept, once.
+                val landed = contents.snippets.firstOrNull { it.id == recordId && it.updatedAt > record.updatedAt }
+                contents.change(
+                    snippets = listOf(landed ?: snippet) + contents.snippets.filter { it.id != recordId },
+                    vault = vault.copy(records = vault.records.filterIndexed { position, _ -> position != index }),
+                    // Load-bearing: without it, reconcile would undo an interrupted demotion.
+                    marker = LibraryTransaction.CrashMarker.Demoting(recordId),
+                )
             }
         } finally {
             key.fill(0)
@@ -1443,26 +1481,26 @@ class SecureSnippetStore(
      */
     fun reconcileInterruptedMove(): Int {
         if (isUnreadable) return 0
-        val marker = transaction.pendingMarker()
         val outcome = try {
             runTransaction { contents ->
-                val vault = contents.vault ?: return@runTransaction 0
+                // Read under the lock, unlike Swift's single actor, so that a move that is
+                // finishing on another thread is not mistaken for an interrupted one.
+                val marker = transaction.pendingMarker()
+                val vault = contents.vault ?: return@runTransaction contents.keep(0)
                 val secureIds = vault.records.mapTo(HashSet()) { it.id }
-                val duplicated = contents.snippets.filter { it.id in secureIds }
-                if (duplicated.isEmpty()) return@runTransaction 0
+                val duplicated = contents.snippets.mapNotNullTo(HashSet()) { snippet -> snippet.id.takeIf { it in secureIds } }
+                if (duplicated.isEmpty()) return@runTransaction contents.keep(0)
 
-                var resolved = 0
-                for (snippet in duplicated) {
-                    if (marker is MoveMarker.Demoting && marker.id == snippet.id) {
-                        // The plaintext copy is the intended outcome.
-                        contents.vault = vault.copy(records = vault.records.filter { it.id != marker.id })
-                    } else {
-                        contents.snippets = contents.snippets.filter { it.id != snippet.id }
-                    }
-                    resolved += 1
-                }
-                contents.marker = MoveMarker.None
-                resolved
+                // The plaintext copy is the intended outcome of an interrupted demotion only.
+                val demoted = (marker as? LibraryTransaction.CrashMarker.Demoting)?.id?.takeIf { it in duplicated }
+                contents.change(
+                    value = duplicated.size,
+                    snippets = contents.snippets.filter { it.id !in duplicated || it.id == demoted },
+                    vault = if (demoted == null) vault else vault.copy(records = vault.records.filter { it.id != demoted }),
+                    // Swift clears the marker between the writes. Kept until both have landed,
+                    // it also survives a crash during this repair; the transaction then clears it.
+                    marker = marker,
+                )
             }
         } catch (_: Exception) {
             return 0
@@ -1547,10 +1585,10 @@ class SecureSnippetStore(
      * Runs [body] in the two-file transaction. File and crypto failures become
      * [Failure.Transaction]; what [body] throws otherwise propagates unchanged.
      */
-    internal fun <T> runTransaction(body: (LibraryVaultTransaction.Contents) -> T): LibraryVaultTransaction.Outcome<T> =
+    internal fun <T> runTransaction(body: (LibraryTransaction.Contents) -> LibraryTransaction.Change<T>): LibraryTransaction.Outcome<T> =
         try {
             transaction.perform(lockTimeoutMillis, body)
-        } catch (failure: LibraryVaultTransaction.Failure) {
+        } catch (failure: LibraryTransaction.Failure) {
             throw Failure.Transaction(failure.message ?: "the library could not be written")
         } catch (failure: SnippetCrypto.Failure) {
             throw Failure.Transaction(failure.message ?: "the secure snippet could not be read")
