@@ -127,7 +127,11 @@ class LibraryStore(
 
     /** The newest generation known to be in `snippets.json`. */
     private var savedGeneration = 0L
-    private var failures = 0
+
+    /** The last failure since the last successful write. */
+    private var lastFailure: WriteFailure? = null
+
+    /** [lastFailure] once it is worth showing. */
     private var writeFailure: WriteFailure? = null
     private var unsavedSince = 0L
     private var autosave: Job? = null
@@ -515,11 +519,12 @@ class LibraryStore(
     }
 
     /** `flushPendingWrites`: three patient attempts, then the recovery file. */
-    private fun save(): WriteFailure? = locked(writes) {
-        if (settle(timing.flushLockTimeoutMillis, timing.flushPauseMillis)) return@locked null
+    private fun save(): WriteFailure? = writes.withLock {
+        if (settle(timing.flushLockTimeoutMillis, timing.flushPauseMillis)) return@withLock null
         memory.withLock {
             val isSetAside = unsaved.write(snippets, primary.known.digest, now())
-            val failure = checkNotNull(writeFailure ?: lastFailure).copy(isSetAside = isSetAside)
+            val failure = checkNotNull(lastFailure).copy(isSetAside = isSetAside)
+            lastFailure = failure
             writeFailure = failure
             publish(contentChanged = false)
             failure
@@ -540,9 +545,6 @@ class LibraryStore(
         return false
     }
 
-    /** The last failure, also while [writeFailure] does not show it yet. */
-    private var lastFailure: WriteFailure? = null
-
     /** One read-merge-write of the current library. Requires `writes`; `memory` may be held. */
     private fun writeOnce(lockTimeoutMillis: Long) {
         val (request, requested) = memory.withLock {
@@ -559,7 +561,6 @@ class LibraryStore(
     }
 
     private fun didWrite(written: PrimaryFile.Written, request: List<Snippet>, requested: Long) {
-        failures = 0
         lastFailure = null
         val hadFailure = writeFailure != null
         writeFailure = null
@@ -588,11 +589,11 @@ class LibraryStore(
     }
 
     private fun didNotWrite(cause: WriteFailure.Cause) {
-        failures += 1
-        val failure = WriteFailure(cause, failures, writeFailure?.isSetAside ?: false)
+        val previous = lastFailure
+        val failure = WriteFailure(cause, (previous?.consecutive ?: 0) + 1, previous?.isSetAside ?: false)
         lastFailure = failure
-        schedule(minOf(timing.retryDelayMillis * failures, timing.maximumRetryDelayMillis))
-        if (failures < SHOWN_FAILURES) return
+        schedule(minOf(timing.retryDelayMillis * failure.consecutive, timing.maximumRetryDelayMillis))
+        if (failure.consecutive < SHOWN_FAILURES) return
         writeFailure = failure
         publish(contentChanged = false)
     }
@@ -677,7 +678,7 @@ class LibraryStore(
      * @return how many snippets the library would have.
      */
     suspend fun checkRecoveryCandidate(candidate: List<Snippet>): StoreResult<Int> = withContext(inOrder) {
-        locked(memory) {
+        memory.withLock {
             notQuarantined() ?: refusable { ImportPlanner.prepare(candidate, emptyList(), shells).size }
         }
     }
@@ -688,9 +689,9 @@ class LibraryStore(
      * [finishRecovery]: only sync's Check Again may end the quarantine.
      */
     suspend fun replaceQuarantinedLibrary(candidate: List<Snippet>): StoreResult<Int> = withContext(dispatcher) {
-        locked(writes) {
-            locked(memory) {
-                notQuarantined()?.let { return@locked it }
+        writes.withLock {
+            memory.withLock {
+                notQuarantined()?.let { return@withLock it }
                 refusable {
                     val replacement = ImportPlanner.prepare(candidate, emptyList(), shells)
                     try {
@@ -712,15 +713,15 @@ class LibraryStore(
      * @return whether there is a readable library, also when none is quarantined.
      */
     suspend fun adoptRecoveredLibrary(): Boolean = withContext(dispatcher) {
-        locked(writes) {
-            locked(memory) {
-                if (phase != LibraryPhase.QUARANTINED) return@locked phase == LibraryPhase.READY
+        writes.withLock {
+            memory.withLock {
+                if (phase != LibraryPhase.QUARANTINED) return@withLock phase == LibraryPhase.READY
                 val found = try {
                     primary.read()
                 } catch (_: LibraryWriter.Failure.Unreadable) {
-                    return@locked false
+                    return@withLock false
                 }
-                if (!found.fileExisted) return@locked false
+                if (!found.fileExisted) return@withLock false
                 primary.remember(found)
                 if (found.snippets != snippets) adoptCandidate(found.snippets, ChangeOrigin.EXTERNAL)
                 true
@@ -733,8 +734,8 @@ class LibraryStore(
      * quarantine marker (`finalizeRecoveredLibraryReview`). Refused while the marker exists.
      */
     suspend fun finishRecovery(): Boolean = withContext(dispatcher) {
-        locked(memory) {
-            if (marker.exists()) return@locked false
+        memory.withLock {
+            if (marker.exists()) return@withLock false
             if (phase == LibraryPhase.QUARANTINED) {
                 phase = LibraryPhase.READY
                 publish()
@@ -808,14 +809,14 @@ class LibraryStore(
     }
 
     /** Requires neither lock. [block] runs with both, on a library that is saved. */
-    private fun <T> exclusively(inReview: Boolean, block: () -> StoreResult<T>): StoreResult<T> = locked(writes) {
+    private fun <T> exclusively(inReview: Boolean, block: () -> StoreResult<T>): StoreResult<T> = writes.withLock {
         // Most of the work happens here, while changes still go on.
-        if (!settle(timing.lockTimeoutMillis, 0)) return@locked notWritten()
-        locked(memory) {
+        if (!settle(timing.lockTimeoutMillis, 0)) return@withLock notWritten()
+        memory.withLock {
             val isReview = inReview && phase == LibraryPhase.QUARANTINED
-            if (!isReview) notReady()?.let { return@locked it }
+            if (!isReview) notReady()?.let { return@withLock it }
             // A change may have slipped in between.
-            if (!settle(timing.lockTimeoutMillis, 0)) return@locked notWritten()
+            if (!settle(timing.lockTimeoutMillis, 0)) return@withLock notWritten()
             block()
         }
     }
@@ -903,10 +904,10 @@ class LibraryStore(
         writes.withLock { memory.withLock { reload(ChangeOrigin.EXTERNAL) } }
     }
 
-    // Plumbing. Everything below requires `memory`, except `change`, `changeRow` and `locked`.
+    // Plumbing. Everything below requires `memory`, except `change` and `changeRow`.
 
     private suspend fun <T> change(block: () -> StoreResult<T>): StoreResult<T> = withContext(inOrder) {
-        locked(memory) { notReady() ?: block() }
+        memory.withLock { notReady() ?: block() }
     }
 
     /**
@@ -918,14 +919,14 @@ class LibraryStore(
         secure: (shell: Snippet) -> StoreResult<T>,
         ordinary: (index: Int) -> StoreResult<T>,
     ): StoreResult<T> = withContext(inOrder) {
-        fun attempt(withVault: Boolean): StoreResult<T>? = locked(memory) {
-            notReady()?.let { return@locked it }
+        fun attempt(withVault: Boolean): StoreResult<T>? = memory.withLock {
+            notReady()?.let { return@withLock it }
             val index = snippets.indexOfFirst { it.id == id }
-            if (index >= 0) return@locked ordinary(index)
-            val shell = shells.firstOrNull { it.id == id } ?: return@locked failure(StoreFailure.NotFound)
+            if (index >= 0) return@withLock ordinary(index)
+            val shell = shells.firstOrNull { it.id == id } ?: return@withLock failure(StoreFailure.NotFound)
             if (withVault) secure(shell) else null
         }
-        attempt(withVault = false) ?: locked(writes) { checkNotNull(attempt(withVault = true)) }
+        attempt(withVault = false) ?: writes.withLock { checkNotNull(attempt(withVault = true)) }
     }
 
     private fun changeSecure(shell: Snippet, changes: SnippetChanges): StoreResult<Unit> {
@@ -1017,8 +1018,6 @@ class LibraryStore(
     } catch (refused: ImportPlanner.Refused) {
         failure(refused.failure)
     }
-
-    private inline fun <T> locked(lock: ReentrantLock, block: () -> T): T = lock.withLock(block)
 
     private companion object {
         const val FLUSH_ATTEMPTS = 3

@@ -44,7 +44,10 @@ data class WriteFailure(
     val cause: Cause,
     /** Failed attempts since the last successful write. */
     val consecutive: Int,
-    /** Whether the unsaved library is in a recovery file that [LibraryStore.unsavedCopies] offers at the next launch. */
+    /**
+     * Whether the last failed [LibraryStore.flush] put the library into a recovery file,
+     * which [LibraryStore.unsavedCopies] offers at the next launch. Later edits are not in it.
+     */
     val isSetAside: Boolean = false,
 ) {
     enum class Cause {
