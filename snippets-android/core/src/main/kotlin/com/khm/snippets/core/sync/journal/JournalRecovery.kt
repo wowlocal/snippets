@@ -63,8 +63,9 @@ private fun JournalDraft.prepareEdgesForReset(
     }
 }
 
-/** Forgets every offer and acceptance of the graph; the frozen copies and sources stay. */
+/** Forgets every offer and acceptance of the graph, and what was arriving; the frozen copies and sources stay. */
 private inline fun JournalDraft.leaveBackendScope(change: (ConflictRequirement) -> ConflictRequirement = { it }) {
+    arrivals = emptyMap()
     for ((sourceId, edge) in dependencies.toList()) {
         put(
             sourceId,
@@ -174,6 +175,9 @@ internal fun JournalDraft.forgetSecure(forgottenIds: Set<UUID>) {
                 },
             )
         }
+    }
+    if (arrivals.isNotEmpty()) {
+        arrivals = arrivals.filterValues { it.id !in forgottenIds && !it.secure }.mapValues { withoutSecureCarriers(it.value) }
     }
     // Kept, such an edge would recreate what was deliberately forgotten.
     for ((sourceId, edge) in dependencies.toList()) {

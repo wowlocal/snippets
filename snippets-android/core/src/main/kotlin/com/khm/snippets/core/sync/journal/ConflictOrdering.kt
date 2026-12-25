@@ -239,6 +239,15 @@ private fun refreshed(
     return dependency.with(snapshot, requirements, sourceOffered)
 }
 
+internal fun JournalDraft.noteCopiesInLibrary(ids: Set<UUID>) {
+    if (dependencies.isEmpty()) return
+    for (id in ids) {
+        val owner = ownerOf(id) ?: continue
+        val requirement = requirement(owner)
+        if (!requirement.hasReachedLibrary) put(owner, requirement.with(hasReachedLibrary = true))
+    }
+}
+
 private fun carriesVariant(source: SyncEnvelope, requirement: ConflictRequirement): Boolean = try {
     ConflictCopies.secureContentConflictVariants(source)
         .any { it.fingerprint == requirement.fingerprint && it.copyId == requirement.copyId }
@@ -344,6 +353,17 @@ internal fun JournalDraft.freezeEvidence(evidence: List<SyncEnvelope>) {
             val requirements = dependency.requirements + (provenance.fingerprint to requirement.with(snapshot = envelope))
             put(provenance.sourceId, dependency.with(requirements = requirements))
         }
+    }
+}
+
+internal fun JournalDraft.adoptPublishedCopies(fetched: Map<UUID, SyncEnvelope>) {
+    if (dependencies.isEmpty()) return
+    for (envelope in fetched.values) {
+        val owner = ownerOf(envelope.id) ?: continue
+        val requirement = requirement(owner)
+        if (requirement.isAccepted || sameVersion(requirement.snapshot, envelope) || !sameExceptSeal(requirement.snapshot, envelope)) continue
+        // An offer of the old seal cannot land any more: the backend has this one instead.
+        put(owner, requirement.with(snapshot = envelope, offered = null))
     }
 }
 

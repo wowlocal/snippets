@@ -73,13 +73,11 @@ internal class OwedCopies(private val context: EngineContext) {
      * @return what is still owed; the reset must wait unless it is complete.
      */
     suspend fun finishBeforeReset(inferAbsences: Boolean): ApplyOutcome {
-        val discover = context.library.supportsSecureConflictMaterialization
         suspend fun reconcile() {
-            val current = context.readLibrary().envelopes
+            val reading = context.readLibrary()
             context.store.persist(
                 context.computeGraph {
-                    val graph = context.journal.reconcileDependencies(current, context.base, emptySet(), discover)
-                    if (inferAbsences) graph.reconcile(current, context.base, context.deviceId, context.now()) else graph
+                    with(context) { if (inferAbsences) journal.reconciledWith(reading) else journal.graphReconciledWith(reading) }
                 },
             )
         }

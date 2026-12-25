@@ -1,11 +1,13 @@
 package com.khm.snippets.core.sync.engine
 
 import com.khm.snippets.core.canonical.JsonValue
+import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.crypto.SnippetCrypto
 import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.projection.PrimaryState
+import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.DurableFileIo
 import com.khm.snippets.core.state.Halt
 import com.khm.snippets.core.state.HaltDetail
@@ -352,6 +354,8 @@ internal class TestDevice<L : SyncLibraryAccess>(
     val hasJournal: Boolean get() = disk.exists(provider.journalFile)
 }
 
+internal typealias SimpleFileDevice = TestDevice<FileLibrary>
+
 /** The scope of one test: a dispatcher for everything, in real time, with a limit. */
 internal class EngineTestScope(scope: CoroutineScope) : CoroutineScope by scope {
 
@@ -360,6 +364,17 @@ internal class EngineTestScope(scope: CoroutineScope) : CoroutineScope by scope 
 
     fun valueDevice(name: String = "aaaaaaa1", transport: SyncTransport = InMemoryTransport(), sealer: BlobSealer = this.sealer) =
         TestDevice(name, transport, sealer, dispatcher) { ValueLibrary(it) }
+
+    /** A device with the files of the app, ordinary and, with a [vault], secure. */
+    fun fileDevice(name: String, transport: SyncTransport, vault: TestVault? = null): SimpleFileDevice {
+        lateinit var device: SimpleFileDevice
+        device = TestDevice(name, transport, sealer, dispatcher) { disk ->
+            FileLibrary(disk, name, vault, { AppleTime.fromUnixMillis(1_790_000_000_000) }) {
+                if (device.hasBase) device.journal.projectionKnowledge(device.base).envelopes else emptyMap()
+            }
+        }
+        return device
+    }
 
     fun seal(envelope: SyncEnvelope): WireRecord = WireCodec.seal(envelope, sealer)
 

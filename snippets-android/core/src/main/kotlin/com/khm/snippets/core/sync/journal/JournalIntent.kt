@@ -312,13 +312,21 @@ internal fun JournalDraft.rejectOffers(ids: Collection<UUID>) {
     }
 }
 
+internal fun JournalDraft.expectArrivals(envelopes: Collection<SyncEnvelope>) {
+    // A deletion leaves nothing behind that could be taken for an edit.
+    val expected = envelopes.filter { !it.deleted }.associateBy { it.id }
+    if (expected.isEmpty() && arrivals.isEmpty()) return
+    arrivals = expected
+}
+
 // Projection
 
 internal fun SyncJournal.knowledge(confirmed: SyncBase): SyncBase {
     if (isEmpty) return confirmed
     // In rising order of authority; the last value of an id wins. Only a record that is
     // both a copy and a source has more than one of the dependency values.
-    val overlay = ArrayList<SyncEnvelope>(entries.size)
+    val overlay = ArrayList<SyncEnvelope>(entries.size + arrivals.size)
+    overlay.addAll(arrivals.values)
     for (entry in entries.values) overlay.add(entry.offered?.envelope ?: entry.desired)
     val edges = conflictDependencies.values
     for (edge in edges) if (edge.sourceSnapshot.id !in entries) overlay.add(edge.sourceSnapshot)

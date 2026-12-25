@@ -40,18 +40,22 @@ internal class EngineContext(
     /** The library as it is now, projected against everything the journal knows. */
     suspend fun readLibrary(): SyncLibrarySnapshot = library.snapshot(store.knowledge())
 
-    /** The journal brought up to date with [current]: first the conflict graph, then ordinary intent. */
+    /** The conflict graph brought up to date with [reading]. Every reading goes through here before anything is concluded from it. */
+    fun SyncJournal.graphReconciledWith(reading: SyncLibrarySnapshot, acceptedSources: Set<UUID> = emptySet()): SyncJournal =
+        notingCopiesInLibrary(reading.departedConflictCopyIds)
+            .reconcileDependencies(reading.envelopes, base, acceptedSources, library.supportsSecureConflictMaterialization)
+
+    /** [graphReconciledWith], and then ordinary intent. */
     fun SyncJournal.reconciledWith(
-        current: Map<UUID, SyncEnvelope>,
+        reading: SyncLibrarySnapshot,
         acceptedSources: Set<UUID> = emptySet(),
         deletionIntents: Set<UUID> = emptySet(),
-    ): SyncJournal = reconcileDependencies(current, base, acceptedSources, library.supportsSecureConflictMaterialization)
-        .reconcile(current, base, deviceId, now(), deletionIntents)
+    ): SyncJournal = graphReconciledWith(reading, acceptedSources).reconcile(reading.envelopes, base, deviceId, now(), deletionIntents)
 
     /** Reads the library and folds it into [from], which becomes the durable journal. */
     suspend fun reconcileJournal(from: SyncJournal = journal, acceptedSources: Set<UUID> = emptySet()): SyncLibrarySnapshot {
         val reading = readLibrary()
-        store.persist(computeGraph { from.reconciledWith(reading.envelopes, acceptedSources) })
+        store.persist(computeGraph { from.reconciledWith(reading, acceptedSources) })
         return reading
     }
 }

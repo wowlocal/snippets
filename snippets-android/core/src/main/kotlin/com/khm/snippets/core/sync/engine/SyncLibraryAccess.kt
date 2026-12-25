@@ -115,6 +115,13 @@ class SyncLibrarySnapshot(
      * vault file. Empty for a library without a vault.
      */
     val installedConflictPrerequisiteHashes: Map<UUID, String> = emptyMap(),
+    /**
+     * Ordinary conflict copies that were in this library once and are gone. The projection
+     * sidecar remembers them (`ProjectionSidecar.replacedBy`); its tombstones are these. When
+     * the process died right after a merge was applied, nothing else can tell a copy the user
+     * has deleted since from one that never arrived.
+     */
+    val departedConflictCopyIds: Set<UUID> = emptySet(),
     private val primaryStates: (UUID) -> PrimaryState,
 ) {
     /** What primary storage holds for [id]: the token an apply compares again. */

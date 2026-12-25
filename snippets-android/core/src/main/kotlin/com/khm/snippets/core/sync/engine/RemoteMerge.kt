@@ -6,6 +6,9 @@ import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal
+import com.khm.snippets.core.sync.journal.hashOrNull
+import com.khm.snippets.core.sync.journal.sameExceptSeal
+import com.khm.snippets.core.sync.journal.sameVersion
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
@@ -21,6 +24,8 @@ internal class RemoteMerge private constructor(
     val stages: List<Stage>,
     /** The ancestor each fetched record was merged against. */
     val ancestors: Map<UUID, SyncEnvelope>,
+    /** Those of [merged] that are exactly what was fetched. */
+    val arrivals: Set<UUID>,
 ) {
     /** A survivor and the copies of the losing bodies it replaced, or carries sealed. */
     class Stage(val source: SyncEnvelope, val copies: List<SyncEnvelope>)
@@ -56,9 +61,18 @@ internal class RemoteMerge private constructor(
             for (remote in sourcesFirst(incoming, fetched)) {
                 // A copy made just now is the ancestor of whatever this record has become
                 // elsewhere, not a rival of it.
-                val ancestor = journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id]) ?: pristineCopies[remote.id]
+                val here = local[remote.id]
+                val ancestor = here?.takeIf { isDeletedKnowingly(it, remote) }
+                    ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id]) ?: pristineCopies[remote.id]
                 ancestor?.let { ancestors[remote.id] = it }
-                val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) { EnvelopeMerge.merge(ancestor, local[remote.id], remote) }
+                val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) {
+                    if (isUntouched(here, ancestor, remote) || sameExceptSeal(here, remote)) {
+                        ConflictCopies.validateContentConflictExtensions(remote)
+                        EnvelopeMerge.Outcome(remote, emptyList())
+                    } else {
+                        EnvelopeMerge.merge(ancestor, here, remote)
+                    }
+                }
                 val survivor = outcome.survivor ?: continue
                 merged[survivor.id] = survivor
                 local[survivor.id] = survivor
@@ -94,7 +108,8 @@ internal class RemoteMerge private constructor(
                     graph(SyncHaltCode.CONFLICT_MALFORMED) { ConflictCopies.secureContentConflictVariants(survivor) }.isNotEmpty()
                 if (copies.isNotEmpty() || carriesSealed) stages.add(Stage(survivor, copies))
             }
-            return RemoteMerge(merged.values.sortedWith(byId), stages, ancestors)
+            val arrivals = fetched.values.filter { sameVersion(it, merged[it.id]) }.mapTo(HashSet()) { it.id }
+            return RemoteMerge(merged.values.sortedWith(byId), stages, ancestors, arrivals)
         }
 
         /**
@@ -120,6 +135,35 @@ internal class RemoteMerge private constructor(
                 }
             }
         }
+
+        /**
+         * Whether [remote] simply replaces what is [here]: a newer version of a record nobody
+         * touched on this device.
+         *
+         * Swift merges here too, and the merge takes the later `updatedAt` of the two. After an
+         * edit on a device whose clock is behind, that is the older version's, so the result is
+         * a version nobody made. It is sent as this device's change, and wins over a deletion
+         * the user makes meanwhile. A version that lost a member of `x` is still merged: an
+         * older build may not have known it.
+         */
+        private fun isUntouched(here: SyncEnvelope?, ancestor: SyncEnvelope?, remote: SyncEnvelope): Boolean {
+            if (here == null || here.deleted || remote.deleted || remote.hlc <= here.hlc || !sameVersion(here, ancestor)) return false
+            return here.x.keys.all { it in remote.x || (!remote.secure && it in VAULT_MEMBERS) }
+        }
+
+        /**
+         * Whether [remote] is the deletion of exactly the version that is [here], as the user
+         * who deleted it left it on record.
+         *
+         * This device may not know that the other one ever saw that version: it was sent, the
+         * reply got lost, and the deletion came before the next round. Swift takes it for an
+         * unsent edit then, and brings the snippet back.
+         */
+        private fun isDeletedKnowingly(here: SyncEnvelope, remote: SyncEnvelope): Boolean =
+            remote.deleted && !here.deleted && !ConflictCopies.hasUnresolvedContentConflict(here) &&
+                remote.userInitiatedDeletionAncestorHashes.let { it.isNotEmpty() && hashOrNull(here) in it }
+
+        private val VAULT_MEMBERS = setOf(SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY, SyncEnvelope.VAULT_KEY_ID_EXTENSION_KEY)
 
         /** [incoming] in its order, except that a conflict copy comes after the record it is a copy of. */
         private fun sourcesFirst(incoming: List<SyncEnvelope>, fetched: Map<UUID, SyncEnvelope>): List<SyncEnvelope> {

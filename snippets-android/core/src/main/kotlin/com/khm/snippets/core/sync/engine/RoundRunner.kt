@@ -1,6 +1,5 @@
 package com.khm.snippets.core.sync.engine
 
-import com.khm.snippets.core.canonical.CanonicalJson
 import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.DeletionGuard
 import com.khm.snippets.core.merge.DeletionSafety
@@ -9,6 +8,8 @@ import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.RecoveryContext
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal
+import com.khm.snippets.core.sync.journal.hashOrNull
+import com.khm.snippets.core.sync.journal.sameExceptSeal
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncCursorKind
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -238,12 +239,12 @@ internal class RoundRunner(
         // Noted before the library is read. A deletion asked for later may not be in this
         // reading, and must keep its mark for the round that sees it.
         val intents = deletionIntents.noted
-        val current = library.snapshot(knowledge).envelopes
+        val reading = library.snapshot(knowledge)
         store.persist(
-            context.computeGraph { with(context) { repair(journal).reconciledWith(current, deletionIntents = intents) } },
+            context.computeGraph { with(context) { repair(journal).reconciledWith(reading, deletionIntents = intents) } },
         )
-        deletionIntents.consume(intents, current, context.journal)
-        return current
+        deletionIntents.consume(intents, reading.envelopes, context.journal)
+        return reading.envelopes
     }
 
     private suspend fun settle(submission: SyncSubmission, push: Push, round: RoundOutcome) {
@@ -386,6 +387,7 @@ internal class RoundRunner(
                 store.persist(context.compute { context.journal.reject(disproved) })
                 round.settledOffers += disproved.size
             }
+            store.persist(context.journal.settlingArrivals())
             if (opened.unreadable.isEmpty() && push.unexplained.isEmpty()) {
                 adopt(fetched)
                 context.transport.acknowledgeFetched(fetched.cursor)
@@ -421,18 +423,19 @@ internal class RoundRunner(
                 library.supportsSecureConflictMaterialization,
             )
         }
-        if (merge.stages.isNotEmpty()) {
-            store.persist(
-                context.computeGraph {
-                    merge.stages.fold(context.journal) { journal, stage -> journal.stageConflictDependency(stage.source, stage.copies) }
-                },
-            )
-        }
+        val fetchedById = opened.readable.associate { it.envelope.id to it.envelope }
+        store.persist(
+            context.computeGraph {
+                merge.stages.fold(context.journal.adoptingPublishedCopies(fetchedById)) { journal, stage ->
+                    journal.stageConflictDependency(stage.source, stage.copies)
+                }
+            },
+        )
 
         val classified = library.prepareRemote(merge.merged)
         val applicable = classified.applicable
         val allowed = guardDeletions(applicable, reading, merge)
-        val batch = batch(applicable, reading)
+        val batch = batch(applicable, reading, merge, fetchedById)
         currentCoroutineContext().ensureActive()
 
         // From here to the cursor nothing waits for the network. A round cancelled in the
@@ -460,36 +463,48 @@ internal class RoundRunner(
     }
 
     /** What the library has to take, with everything it must still hold when it does. */
-    private suspend fun batch(applicable: List<SyncEnvelope>, reading: SyncLibrarySnapshot): RemoteBatch {
+    private suspend fun batch(
+        applicable: List<SyncEnvelope>,
+        reading: SyncLibrarySnapshot,
+        merge: RemoteMerge,
+        fetched: Map<UUID, SyncEnvelope>,
+    ): RemoteBatch {
         val copiesBySource = context.computeGraph(SyncHaltCode.CONFLICT_MALFORMED) {
             applicable.associate { envelope -> envelope.id to ConflictCopies.secureContentConflictVariants(envelope).map { it.copyId } }
                 .filterValues { it.isNotEmpty() }
         }
-        val copyIds = copiesBySource.values.flatten()
+        val copyIds = copiesBySource.values.flatMapTo(HashSet()) { it }
         val expected = HashMap<UUID, PrimaryState>()
         for (envelope in applicable) expected[envelope.id] = reading.primaryState(envelope.id)
         // A carrier makes its copy in the same transaction, so what is at that id counts too.
         for (id in copyIds) expected[id] = reading.primaryState(id)
 
-        var evidence = library.prepareConflictCopyEvidence(applicable)
-        if (evidence.isNotEmpty()) {
-            val prepared = evidence
-            store.persist(
-                context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
-                    // A copy that was deleted everywhere before its carrier came by again stays
-                    // deleted: the first version is published once more, and the deletion after it.
-                    val deleted = copyIds.filter { it !in reading.envelopes && context.journal.entry(it) == null }
-                        .mapNotNull { context.base.envelope(it)?.takeIf { known -> known.deleted } }
-                    context.journal.recordConflictCopyEvidence(prepared)
-                        .holdPostPrerequisiteCopyIntents(reading.envelopes.values + deleted)
-                },
-            )
-            // The first seal of a copy counts, and its bytes may already be out.
-            evidence = context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
-                context.journal.frozenConflictCopyEvidence(prepared)
-            }
+        val prepared = library.prepareConflictCopyEvidence(applicable).map { fresh ->
+            // The same copy may be there already, as another device has sealed it. Swift always
+            // takes its own, which then looks like an edit of the other.
+            sequenceOf(fetched[fresh.id], reading.envelopes[fresh.id], context.base.envelope(fresh.id))
+                .firstOrNull { sameExceptSeal(it, fresh) } ?: fresh
         }
-        return RemoteBatch(applicable, expected, context.journal.heldConflictCopyIntents(copiesBySource.keys), evidence)
+        store.persist(
+            context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
+                val journal = context.journal.expectingArrivals(applicable.filter { it.id in merge.arrivals })
+                if (prepared.isEmpty()) return@computeGraph journal
+                // A copy that was deleted everywhere before its carrier came by again stays
+                // deleted: the first version is published once more, and the deletion after it.
+                val deleted = copyIds.filter { it !in reading.envelopes && journal.entry(it) == null }
+                    .mapNotNull { context.base.envelope(it)?.takeIf { known -> known.deleted } }
+                journal.recordConflictCopyEvidence(prepared).holdPostPrerequisiteCopyIntents(reading.envelopes.values + deleted)
+            },
+        )
+        // The first seal of a copy counts, and its bytes may already be out.
+        val evidence = context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
+            context.journal.frozenConflictCopyEvidence(prepared)
+        }
+        // Only for the copies this batch brings. The edge of the same source may have others,
+        // whose carriers are gone; the library refuses an intent it cannot place, and Swift,
+        // which passes them all, stops sync there.
+        val held = context.journal.heldConflictCopyIntents(copiesBySource.keys).filterKeys { it in copyIds }
+        return RemoteBatch(applicable, expected, held, evidence)
     }
 
     /**
@@ -525,7 +540,9 @@ internal class RoundRunner(
         }
         // The library again: it may hold a merge and not what was fetched, and that difference
         // is the next change to send.
-        context.reconcileJournal(context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved) })
+        context.reconcileJournal(
+            context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals() },
+        )
         round.settledOffers += disproved.size
 
         // Last, once no stale offer is left that could go out against a base it never knew.
@@ -577,11 +594,5 @@ internal class RoundRunner(
     private fun isExplained(deletion: SyncEnvelope, vararg known: SyncEnvelope?): Boolean {
         val named = deletion.userInitiatedDeletionAncestorHashes
         return named.isNotEmpty() && known.any { it != null && !it.deleted && hashOrNull(it) in named }
-    }
-
-    private fun hashOrNull(envelope: SyncEnvelope): String? = try {
-        envelope.envelopeHash()
-    } catch (_: CanonicalJson.Failure) {
-        null
     }
 }
