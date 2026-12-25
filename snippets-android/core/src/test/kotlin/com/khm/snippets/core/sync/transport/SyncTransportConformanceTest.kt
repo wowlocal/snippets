@@ -29,9 +29,13 @@ import kotlin.test.fail
  * What every [SyncTransport] owes the engine, written against the interface alone.
  *
  * A transport's test class extends this and supplies a transport on a fresh, empty
- * backend. The in-memory fake is the first subclass; the Git and Snippets Cloud
- * transports extend it next. Nothing here reads a concrete type, a fault switch or a
- * cursor's content.
+ * backend. The in-memory fake is the first subclass, the Git transport the second (once
+ * per storage mode); Snippets Cloud extends it next. Nothing here reads a concrete type, a
+ * fault switch or a cursor's content.
+ *
+ * Where Swift's Git transport answers a call more strictly than the general contract, the
+ * subclass states the exact answer ([emptyBatchFailure], [orphanUpdateFailure],
+ * [orphanUpdateRecordsADeletion]) and it is checked as strictly as the default.
  *
  * The suite covers: the shape of a fetch and of a submission, at-least-once delivery and
  * the cursor as a fixed point, per-record compare-and-swap in every direction, tombstones
@@ -54,6 +58,18 @@ abstract class SyncTransportConformanceTest {
 
     /** A transport whose `supportsPush` is `false`, when the backend has such a mode. */
     protected open fun newPollOnlyTransport(): SyncTransport? = null
+
+    /** What `submit` of no records throws; `null` when it returns an empty result. */
+    protected open val emptyBatchFailure: SyncTransportFailure? get() = null
+
+    /**
+     * What an update of a record the backend does not hold throws, for a backend where only
+     * outside interference can have removed the record; `null` when it is a conflict.
+     */
+    protected open val orphanUpdateFailure: SyncTransportFailure? get() = null
+
+    /** Whether that conflict makes the backend record the deletion it stands for, as a tombstone. */
+    protected open val orphanUpdateRecordsADeletion: Boolean get() = false
 
     /** How many records the paging test writes. Large enough to span several pages of the transport under test. */
     protected open val pagingRecordCount: Int get() = 25
@@ -276,8 +292,12 @@ abstract class SyncTransportConformanceTest {
 
     @Test fun anEmptyBatchIsAnEmptyResult() = runConformance {
         val transport = newTransport()
-        val submission = transport.submit(emptyList(), at = null)
-        assertEquals(emptyList(), submission.results)
+        val expected = emptyBatchFailure
+        if (expected != null) {
+            assertEquals(expected, assertFailsWith<SyncTransportFailure> { transport.submit(emptyList(), at = null) })
+        } else {
+            assertEquals(emptyList(), transport.submit(emptyList(), at = null).results)
+        }
         assertEquals(emptyList(), drain(transport, null).records)
     }
 
@@ -358,8 +378,19 @@ abstract class SyncTransportConformanceTest {
         val generation = accepted(transport.submit(listOf(record(0)), at = null), 0).recordVersion
 
         val orphan = record(1).copy(recordVersion = generation)
-        conflict(transport.submit(listOf(orphan), at = null), 0)
-        assertEquals(setOf(id(0)), drain(transport, null).latest.keys, "nothing was created")
+        val expected = orphanUpdateFailure
+        if (expected != null) {
+            assertEquals(expected, assertFailsWith<SyncTransportFailure> { transport.submit(listOf(orphan), at = null) })
+        } else {
+            conflict(transport.submit(listOf(orphan), at = null), 0)
+        }
+        val held = drain(transport, null).latest
+        if (orphanUpdateRecordsADeletion) {
+            assertEquals(setOf(id(0), id(1)), held.keys)
+            assertTrue(held.getValue(id(1)).deleted, "the deletion was recorded, and nothing was created")
+        } else {
+            assertEquals(setOf(id(0)), held.keys, "nothing was created")
+        }
     }
 
     @Test fun aReplayedSubmissionIsAConflictToMergeAndNeverASecondWrite() = runConformance {
