@@ -66,6 +66,22 @@ class AuthenticatorsTest {
     }
 
     @Test
+    fun gitSetupAsksWithItsOwnWording() = runTest {
+        val fake = FakeDeviceAuthenticator()
+        val vault = DeviceVaultAuthenticator(fake)
+        val expected = listOf(
+            VaultAuthenticationReason.ShareVaultWithGitLibrary to AuthReason.GitCreateRecoveryCode,
+            VaultAuthenticationReason.NewGitRecoveryCode to AuthReason.GitNewRecoveryCode,
+            VaultAuthenticationReason.ReplaceGitKeys to AuthReason.GitReplaceKeys,
+            VaultAuthenticationReason.FollowReplacedGitKeys to AuthReason.GitMoveSecureSnippets,
+        )
+        for ((reason, prompt) in expected) {
+            vault.authenticate(reason)
+            assertEquals(prompt, fake.requests.last())
+        }
+    }
+
+    @Test
     fun promptsAreRecordedByPurposeNeverByName() = runTest {
         val diagnostics = FakeDiagnosticsArchive()
         val app = AppAuthenticator(FakeDeviceAuthenticator(AuthResult.NotApproved), FakeDeviceAuthenticator(), MonotonicClock { 5 }, diagnostics)
