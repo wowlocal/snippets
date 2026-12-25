@@ -174,6 +174,7 @@ private fun refreshed(
         for (occupant in arrayOf(current[stored.copyId], confirmed.envelope(stored.copyId))) {
             if (occupant != null && !occupant.deleted && !hasProvenance(occupant, sourceId, stored)) malformed()
         }
+        if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) requirement = requirement.with(hasReachedLibrary = true)
 
         // The exact frozen copy in the durable base is the preservation itself. This also
         // heals a crash between the base and the journal; a later edit or a tombstone is
@@ -252,6 +253,11 @@ private fun JournalDraft.removeIfFinished(sourceId: UUID, confirmed: SyncBase) {
     if (!dependency.copiesAccepted || !sameVersion(offered, known)) return
     if (!offered.deleted && dependency.requirements.values.any { it.carrierValue != null }) return
     if (ConflictCopies.hasUnresolvedContentConflict(known)) return
+    // Without the edge, a copy that is confirmed and absent reads as deleted.
+    val isEveryCopyAccountedFor = dependency.requirements.values.all {
+        it.hasReachedLibrary || it.copyId in entries || confirmed.envelope(it.copyId)?.deleted == true
+    }
+    if (!isEveryCopyAccountedFor) return
 
     // Newer source intent stays and goes on as an ordinary change, and so do the copy
     // edits and deletions that were held.

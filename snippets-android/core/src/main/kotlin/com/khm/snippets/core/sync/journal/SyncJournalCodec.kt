@@ -38,7 +38,7 @@ import java.util.UUID
  * | | `reviewedLocalSnapshotKnown` | bool |
  * | | `reviewedLocalExistence` | bool: known, and an ancestor is present |
  * | | `reviewedLocalAncestor` | optional live *envelope*; only when known |
- * | | `preReviewMergeAncestor` | optional *envelope*; only when known |
+ * | | `preReviewMergeAncestor`, `preReviewOffer` | optional *envelopes*; only when known |
  * | *offer* | `envelope`, `generation` | |
  * | | `recordVersion` | optional *version*; absent means "create" |
  * | *dependency* | `sourceSnapshot` | *envelope* whose id is the key; its `contentConflict.v1.*` members are exactly the carriers below |
@@ -49,10 +49,12 @@ import java.util.UUID
  * | | `snapshot` | optional live *envelope* with the exact provenance; required without a carrier |
  * | | `offered` | optional *offer* of exactly `snapshot` |
  * | | `acceptedRecordVersion` | optional *version*; only with `snapshot` |
+ * | | `reachedLibrary` | bool |
  *
  * ## Compared with Swift
  *
- * Swift's key names and nesting are kept, without `modifiedAt`. The file is this app's
+ * Swift's key names and nesting are kept, without `modifiedAt` and with `preReviewOffer` and
+ * `reachedLibrary`. The file is this app's
  * own: only schema 5 is read or written, and every other version is
  * [ReadResult.Unsupported] (never empty, never migrated). Stricter than Swift only
  * towards things this app never writes: an explicit `null` is refused everywhere, and
@@ -108,6 +110,7 @@ object SyncJournalCodec {
     private const val REVIEWED_ANCESTOR = "reviewedLocalAncestor"
     private const val REVIEWED_KNOWN = "reviewedLocalSnapshotKnown"
     private const val PRE_REVIEW_ANCESTOR = "preReviewMergeAncestor"
+    private const val PRE_REVIEW_OFFER = "preReviewOffer"
 
     private const val ENVELOPE = "envelope"
     private const val RECORD_VERSION = "recordVersion"
@@ -122,17 +125,19 @@ object SyncJournalCodec {
     private const val CARRIER_VALUE = "carrierValue"
     private const val SNAPSHOT = "snapshot"
     private const val ACCEPTED_VERSION = "acceptedRecordVersion"
+    private const val REACHED_LIBRARY = "reachedLibrary"
 
     /** The closed key set of the top-level object. */
     val KEYS: Set<String> = setOf(SCHEMA_VERSION, ENTRIES, CONFLICT_DEPENDENCIES, REVIEW_FINGERPRINT)
 
     private val ENTRY_KEYS = setOf(
         DESIRED, OFFERED, GENERATION, REVIEWED_EXISTENCE, REVIEWED_ANCESTOR, REVIEWED_KNOWN, PRE_REVIEW_ANCESTOR,
+        PRE_REVIEW_OFFER,
     )
     private val OFFER_KEYS = setOf(ENVELOPE, GENERATION, RECORD_VERSION)
     private val DEPENDENCY_KEYS = setOf(SOURCE_SNAPSHOT, REQUIREMENTS, SOURCE_OFFERED)
     private val REQUIREMENT_KEYS =
-        setOf(COPY_ID, FINGERPRINT, CARRIER_KEY, CARRIER_VALUE, SNAPSHOT, OFFERED, ACCEPTED_VERSION)
+        setOf(COPY_ID, FINGERPRINT, CARRIER_KEY, CARRIER_VALUE, SNAPSHOT, OFFERED, ACCEPTED_VERSION, REACHED_LIBRARY)
 
     // The rules both directions check
 
@@ -140,12 +145,12 @@ object SyncJournalCodec {
         val id = entry.desired.id
         val offered = entry.offered
         val ancestor = entry.reviewedLocalAncestor
-        val older = entry.preReviewMergeAncestor
+        val older = listOfNotNull(entry.preReviewMergeAncestor, entry.preReviewOffer)
         return entry.generation > 0 &&
             (offered == null || (offered.envelope.id == id && offered.generation in 1..entry.generation)) &&
             (ancestor == null || (ancestor.id == id && !ancestor.deleted)) &&
-            (older == null || older.id == id) &&
-            (entry.reviewedLocalSnapshotKnown || (ancestor == null && older == null))
+            older.all { it.id == id } &&
+            (entry.reviewedLocalSnapshotKnown || (ancestor == null && older.isEmpty()))
     }
 
     private fun isConsistent(dependency: ConflictDependency): Boolean {
@@ -226,6 +231,7 @@ object SyncJournalCodec {
         members[REVIEWED_EXISTENCE] = JsonValue.of(entry.reviewedLocalExistence)
         entry.reviewedLocalAncestor?.let { members[REVIEWED_ANCESTOR] = envelopes.text(it) }
         entry.preReviewMergeAncestor?.let { members[PRE_REVIEW_ANCESTOR] = envelopes.text(it) }
+        entry.preReviewOffer?.let { members[PRE_REVIEW_OFFER] = envelopes.text(it) }
         return JsonValue.Object(members)
     }
 
@@ -251,6 +257,7 @@ object SyncJournalCodec {
         requirement.snapshot?.let { members[SNAPSHOT] = envelopes.text(it) }
         requirement.offered?.let { members[OFFERED] = offerValue(it, envelopes) }
         requirement.acceptedRecordVersion?.let { members[ACCEPTED_VERSION] = versionValue(it) }
+        members[REACHED_LIBRARY] = JsonValue.of(requirement.hasReachedLibrary)
         return JsonValue.Object(members)
     }
 
@@ -349,6 +356,7 @@ object SyncJournalCodec {
             reviewedLocalAncestor = envelope(stored, REVIEWED_ANCESTOR),
             reviewedLocalSnapshotKnown = stored.bool(REVIEWED_KNOWN),
             preReviewMergeAncestor = envelope(stored, PRE_REVIEW_ANCESTOR),
+            preReviewOffer = envelope(stored, PRE_REVIEW_OFFER),
         )
         if (stored.bool(REVIEWED_EXISTENCE) != entry.reviewedLocalExistence) inconsistent(stored.pathOf(REVIEWED_EXISTENCE))
         return entry
@@ -381,7 +389,7 @@ object SyncJournalCodec {
         val accepted = stored.optional(ACCEPTED_VERSION)?.let { version(it, stored.pathOf(ACCEPTED_VERSION)) }
         if ((carrierKey == null) != (carrierValue == null)) inconsistent(stored.pathOf(CARRIER_KEY))
         if (snapshot == null && (carrierValue == null || offered != null || accepted != null)) inconsistent(stored.pathOf(SNAPSHOT))
-        val requirement = ConflictRequirement(copyId, fingerprint, carrierValue, snapshot, offered, accepted)
+        val requirement = ConflictRequirement(copyId, fingerprint, carrierValue, snapshot, offered, accepted, stored.bool(REACHED_LIBRARY))
         if (carrierKey != null && carrierKey != requirement.carrierKey) inconsistent(stored.pathOf(CARRIER_KEY))
         return requirement
     }

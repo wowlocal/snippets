@@ -3,6 +3,7 @@ package com.khm.snippets.core.sync.journal
 import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.SyncJournal.ConflictRequirement
 import com.khm.snippets.core.sync.journal.SyncJournal.Entry
 import com.khm.snippets.core.sync.journal.SyncJournal.Offered
 import com.khm.snippets.core.wire.SyncEnvelope
@@ -36,13 +37,15 @@ internal fun JournalDraft.resetForLibraryRecovery(
     discoverSecureCarriers: Boolean,
 ) {
     prepareEdgesForReset(current, confirmed, discoverSecureCarriers)
+    // Before reconciling: an old offer or acceptance would turn a copy or source missing
+    // from the recovered library into a deletion, as it does in Swift.
+    leaveBackendScope { it.with(hasReachedLibrary = it.copyId in current) }
     // What the recovered library lacks and the journal knows is kept, not deleted; and an
     // empty ancestor leaves no old value whose absence could become a tombstone.
     val recovered = HashMap(current)
     for ((id, entry) in entries) if (id !in recovered) recovered[id] = entry.desired
     reconcileIntent(recovered, SyncBase.EMPTY, deviceId, now, emptySet())
     transformEntries { it.with(offered = null) }
-    leaveBackendScope()
     desireEverything(current)
 }
 
@@ -61,12 +64,12 @@ private fun JournalDraft.prepareEdgesForReset(
 }
 
 /** Forgets every offer and acceptance of the graph; the frozen copies and sources stay. */
-private fun JournalDraft.leaveBackendScope() {
+private inline fun JournalDraft.leaveBackendScope(change: (ConflictRequirement) -> ConflictRequirement = { it }) {
     for ((sourceId, edge) in dependencies.toList()) {
         put(
             sourceId,
             edge.with(
-                requirements = edge.requirements.mapValues { it.value.with(offered = null, acceptedRecordVersion = null) },
+                requirements = edge.requirements.mapValues { change(it.value.with(offered = null, acceptedRecordVersion = null)) },
                 sourceOffered = null,
             ),
         )
@@ -122,10 +125,7 @@ internal fun JournalDraft.reconcileReview(
 
 private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, deviceId: String, now: Double) {
     val prior = reviewed.preRecoveryConfirmedEnvelopes
-    val olderAncestors = HashMap<UUID, SyncEnvelope>()
-    prior?.let(olderAncestors::putAll)
-    val knownIds = HashSet(entries.keys)
-    for ((id, entry) in entries) entry.offered?.let { olderAncestors[id] = it.envelope }
+    val before = HashMap(entries)
 
     if (prior != null) {
         resetForAccountChange(reviewed.envelopes, SyncBase(envelopes = prior), deviceId, now, true)
@@ -138,11 +138,12 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val id = entry.desired.id
         val ancestor = reviewed.envelope(id)
         when {
-            ancestor != null -> entry.withReview(ancestor, known = true, olderAncestors[id])
+            ancestor != null -> entry.withReview(ancestor, known = true, prior?.get(id), before[id]?.offered?.envelope)
             // Repair reviewed an intact library, so the absence of a record that was known
             // before is a fact. A recovered library leaves it unknown.
-            prior != null && (id in knownIds || id in prior) -> entry.withReview(null, known = true, olderAncestors[id])
-            else -> entry.withReview(null, known = false, null)
+            prior != null && (id in before || id in prior) ->
+                entry.withReview(null, known = true, prior[id], before[id]?.offered?.envelope)
+            else -> entry.withReview(null, known = false)
         }
     }
 }
@@ -152,9 +153,9 @@ internal fun JournalDraft.markReviewed(envelopes: Collection<SyncEnvelope>, repl
         if (envelope.deleted) continue
         val entry = entries[envelope.id] ?: continue
         if (replacing) {
-            put(envelope.id, entry.withReview(envelope, known = true, null))
+            put(envelope.id, entry.withReview(envelope, known = true))
         } else if (!entry.reviewedLocalSnapshotKnown) {
-            put(envelope.id, entry.withReview(envelope, known = true, entry.preReviewMergeAncestor))
+            put(envelope.id, entry.withReview(envelope, known = true, entry.preReviewMergeAncestor, entry.preReviewOffer))
         }
     }
 }

@@ -202,6 +202,46 @@ class SyncJournalTest {
         assertTrue(recovered.entries.values.all { it.offered == null })
     }
 
+    // The ancestor of a merge
+
+    @Test
+    fun anEchoOfTheOfferIsTheAncestorAndTheBaseIsOtherwise() {
+        val confirmedValue = envelope(id(1), 100, "confirmed")
+        val offered = envelope(id(1), 200, "offered")
+        val remote = envelope(id(1), 300, "someone else's", device = DEVICE_B)
+        val confirmed = baseOf(confirmedValue)
+        val journal = SyncJournal.EMPTY.reconciled(libraryOf(offered), confirmed).offered(confirmed)
+        assertEquals(offered, journal.mergeAncestor(offered, confirmed))
+        assertEquals(confirmedValue, journal.mergeAncestor(remote, confirmed))
+        assertEquals(offered, SyncJournal.EMPTY.mergeAncestor(offered, confirmed, offeredThisRound = offered))
+        assertNull(SyncJournal.EMPTY.mergeAncestor(remote, SyncBase.EMPTY))
+    }
+
+    @Test
+    fun reviewFactsStandInForAnEmptiedBase() {
+        val old = envelope(id(1), 100, "confirmed before the repair")
+        val offered = envelope(id(1), 200, "offered before the repair")
+        val latest = envelope(id(1), 300, "in the library at the repair")
+        val remote = envelope(id(1), 250, "someone else's", device = DEVICE_B)
+        val before = SyncJournal.EMPTY.reconciled(libraryOf(offered), baseOf(old)).offered(baseOf(old))
+        val repair = review(libraryOf(latest), prior = libraryOf(old))
+        val journal = before.reconcileAfterReviewedLocalSnapshot(libraryOf(latest), repair, device, time(20.0))
+        val entry = journal.entry(id(1))!!
+        assertEquals(old, entry.preReviewMergeAncestor)
+        assertEquals(offered, entry.preReviewOffer)
+        assertEquals(journal, restarted(journal))
+        assertEquals(offered, journal.mergeAncestor(offered, SyncBase.EMPTY), "it arrived: later changes are changes to it")
+        assertEquals(old, journal.mergeAncestor(old, SyncBase.EMPTY), "it did not: the edit is still an edit")
+        assertEquals(old, journal.mergeAncestor(remote, SyncBase.EMPTY))
+        assertEquals(remote, journal.mergeAncestor(latest, baseOf(remote)), "agreed again since")
+
+        // Without an older ancestor, a value unchanged since the review has none, and a changed one is a change to it.
+        val recovered = SyncJournal.EMPTY.reconcileAfterReviewedLocalSnapshot(libraryOf(latest), review(libraryOf(latest)), device, time(20.0))
+        assertNull(recovered.mergeAncestor(remote, SyncBase.EMPTY))
+        val deleted = recovered.reconciled(emptyMap(), at = 30.0)
+        assertEquals(latest, deleted.mergeAncestor(remote, SyncBase.EMPTY))
+    }
+
     // Deletes after an ambiguous commit
 
     @Test

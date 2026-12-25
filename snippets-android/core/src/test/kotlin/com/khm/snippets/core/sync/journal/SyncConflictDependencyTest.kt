@@ -293,6 +293,44 @@ class SyncConflictDependencyTest {
         assertEquals(2, journal.conflictDependencies.size)
     }
 
+    /** The steps of a crash between staging and applying, for an ordinary copy. */
+    @Test
+    fun aCopyThatNeverReachedTheLibraryIsPublishedAndNotDeleted() {
+        val withoutCopy = libraryOf(plain.source)
+        var base = established.confirming(plain.ancestor, "v1")
+        var journal = restarted(stagedPlain()).reconcileDependencies(withoutCopy, base).reconciled(withoutCopy, base, 1.0)
+        publish(journal, base, plain.copy, "copy").let { journal = it.first; base = it.second }
+        journal = restarted(journal.reconcileDependencies(withoutCopy, base, setOf(plain.copy.id)).reconciled(withoutCopy, base, 2.0))
+        assertNull(journal.entry(plain.copy.id), "Swift records a deletion here, and the losing body is gone everywhere")
+        assertEquals(listOf(plain.source), journal.pending(base))
+        publish(journal, base, plain.source, "source").let { journal = it.first; base = it.second }
+
+        // The edge waits for the copy; without it, a confirmed and absent copy would read as deleted.
+        journal = journal.reconcileDependencies(withoutCopy, base, setOf(plain.source.id)).reconciled(withoutCopy, base, 3.0)
+        assertNotNull(journal.dependency(plain.source.id))
+        val arrived = journal.reconcileDependencies(plain.both, base, setOf(plain.source.id)).reconciled(plain.both, base, 4.0)
+        assertTrue(arrived.isEmpty)
+        val deletedElsewhere = base.confirming(plain.copy.tombstoned(Hlc.of(900, 0, DEVICE_A), DEVICE_A), "deleted")
+        assertTrue(journal.reconcileDependencies(withoutCopy, deletedElsewhere, setOf(plain.source.id)).isEmpty)
+
+        // Once it was seen, its absence is a deletion again.
+        val seen = stagedPlain().reconcileDependencies(plain.both, base).reconciled(plain.both, base, 1.0)
+        assertTrue(seen.reconciled(withoutCopy, base, 2.0).entry(plain.copy.id)!!.desired.deleted)
+    }
+
+    @Test
+    fun aRecoveredLibraryDeletesNoMemberOfAnEdge() {
+        var base = established.confirming(plain.ancestor, "v1")
+        var journal = stagedPlain().reconcileDependencies(plain.both, base).reconciled(plain.both, base, 1.0)
+        publish(journal, base, plain.copy, "copy").let { journal = it.first; base = it.second }
+        journal = journal.markOffered(listOf(plain.source), base)
+        for (recovered in listOf(emptyMap(), libraryOf(plain.copy), libraryOf(plain.source))) {
+            val next = restarted(journal.prepareForNonDestructiveLibraryRecovery(recovered, base, DEVICE_B, time(2.0)))
+            assertTrue(next.entries.values.none { it.desired.deleted })
+            assertEquals(listOf(plain.copy), next.pending(established))
+        }
+    }
+
     // Occupants of a reserved id
 
     @Test

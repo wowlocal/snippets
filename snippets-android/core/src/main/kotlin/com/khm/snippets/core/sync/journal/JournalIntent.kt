@@ -105,6 +105,10 @@ private fun JournalDraft.desiredState(
         if (protected != null) return protected
     }
 
+    // Never seen in the library, so it was not deleted there either: a round died between
+    // staging and applying. The copy arrives with the fetch that follows its acceptance.
+    if (previous == null && requirementFor(id)?.hasReachedLibrary == false) return null
+
     val reviewedOrOwned = previous?.desired?.takeIf {
         previous.reviewedLocalExistence || dependencies[id] != null || ownerOf(id) != null
     }
@@ -210,9 +214,11 @@ private fun SyncJournal.sourceRelease(
     dependency: SyncJournal.ConflictDependency,
     confirmed: SyncBase,
 ): SyncEnvelope? {
-    val known = confirmed.envelope(sourceId)
-    val offered = dependency.sourceOffered
-    if (offered != null && !sameVersion(offered.envelope, known)) return offered.envelope
+    // Also when the base already has it: then the edge is still there because the acceptance
+    // was not recorded in time, and only another one can end it. Swift goes on to a newer
+    // edit here, and later publishes the old offer over that edit, or finds the edit
+    // without an offer and stops.
+    dependency.sourceOffered?.let { return it.envelope }
 
     // A member still left in the desired source is a newer format, or a carrier that has
     // just come back. Falling back to an older source would strip it for a round.
@@ -221,12 +227,19 @@ private fun SyncJournal.sourceRelease(
 
     // Below, the source equals what is confirmed and is published again on purpose: only
     // an acceptance after the copies proves the order.
-    if (dependency.sourceSnapshot.deleted || dependency.requirements.values.all { it.carrierValue == null }) {
-        // Swift returns a snapshot with an opaque newer member too, and the engine then
-        // stops because no offer can be recorded for it. It is held instead.
-        return dependency.sourceSnapshot.takeUnless(ConflictCopies::hasUnresolvedContentConflict)
+    val known = confirmed.envelope(sourceId)
+    // Deleted and confirmed, and the reply to that deletion was lost. The frozen snapshot
+    // is from before it: Swift brings the record back from there, or with a carrier still in
+    // place publishes nothing, and then the edge holds back every later change of its copies.
+    if (known != null && known.deleted) return known
+    val release = if (dependency.sourceSnapshot.deleted || dependency.requirements.values.all { it.carrierValue == null }) {
+        dependency.sourceSnapshot
+    } else {
+        known
     }
-    return known?.takeUnless { it.deleted || ConflictCopies.hasUnresolvedContentConflict(it) }
+    // An opaque newer member holds the source here too. Swift returns the snapshot with it,
+    // and the engine then stops because no offer can be recorded.
+    return release?.takeUnless(ConflictCopies::hasUnresolvedContentConflict)
 }
 
 internal fun JournalDraft.offer(envelopes: Collection<SyncEnvelope>, confirmed: SyncBase) {
