@@ -11,3 +11,6 @@ captures/
 *.aab
 *.jks
 *.keystore
+
+# The repository ignores macOS "Icon?" files, which matches "icons" on a case-insensitive disk.
+!icons/
