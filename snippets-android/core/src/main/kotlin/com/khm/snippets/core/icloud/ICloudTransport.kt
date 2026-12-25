@@ -113,6 +113,9 @@ class ICloudTransport internal constructor(
     /** Index into [CloudKitLimits.PAGE_SIZES]. Only ever grows. */
     private var pageSize = 0
 
+    /** Whether the last operation ended with a refused sign-in: a poll every minute must not announce it every minute. */
+    private var isSignInRefused = false
+
     @Volatile private var isShutDown = false
 
     // Scope
@@ -196,6 +199,8 @@ class ICloudTransport internal constructor(
             if (position.syncToken == null || !CloudKitErrorWords.mayMeanStaleCursor(refused.error.kind)) {
                 throw missingZone(refused, position)
             }
+            // A full read that has just begun: starting over again could go on for ever.
+            if (position.reading == CloudKitPosition.Reading.FULL) throw SyncTransportFailure.Unreachable("icloud_cursor_refused")
             // If it works without the token, it was the token.
             position = CloudKitPosition.RESTART
             try {
@@ -283,7 +288,7 @@ class ICloudTransport internal constructor(
                 if (verdict == ICloudKeyCheck.Verdict.OPENS) return verdict
                 seen.add(verdict)
             }
-            position = CloudKitPosition(CloudKitPosition.Reading.FIRST, read.page.syncToken)
+            position = CloudKitPosition(read.position.reading, read.page.syncToken)
         } while (read.page.moreComing)
         return if (ICloudKeyCheck.Verdict.REFUSED in seen) ICloudKeyCheck.Verdict.REFUSED else seen.firstOrNull()
     }
@@ -316,7 +321,7 @@ class ICloudTransport internal constructor(
                     ICloudKeyCheck.Verdict.UNKNOWN_FORMAT -> Unit
                 }
             }
-            position = CloudKitPosition(CloudKitPosition.Reading.FIRST, read.page.syncToken)
+            position = CloudKitPosition(read.position.reading, read.page.syncToken)
         } while (read.page.moreComing)
         if (records > 0 && opened == 0) throw permanent(ICloudFailureCode.KEY_MISMATCH)
         unreadable.replace(refused)
@@ -487,15 +492,15 @@ class ICloudTransport internal constructor(
         gate.withLock {
             if (isShutDown) throw SyncTransportFailure.Unreachable("icloud_stopped")
             try {
-                operation()
+                operation().also { isSignInRefused = false }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 val failure = iCloudTransportFailure(error)
-                if ((failure as? SyncTransportFailure.Rejected)?.rejection is SyncRejection.AuthenticationRequired) {
-                    eventChannel.trySend(SyncTransportEvent.AuthenticationRequired)
-                }
+                val isRefusedNow = (failure as? SyncTransportFailure.Rejected)?.rejection is SyncRejection.AuthenticationRequired
+                if (isRefusedNow && !isSignInRefused) eventChannel.trySend(SyncTransportEvent.AuthenticationRequired)
+                isSignInRefused = isSignInRefused || isRefusedNow
                 throw failure
             }
         }

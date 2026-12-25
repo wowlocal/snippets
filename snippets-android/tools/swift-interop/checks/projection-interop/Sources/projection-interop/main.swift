@@ -101,6 +101,9 @@ func handle(_ request: Object) async throws -> Object {
         devices[name]?.close()
         devices[name] = nil
         let device = try Device(root: work.appendingPathComponent(name, isDirectory: true), request: request)
+        if let origin = request.optionalString("iCloudOrigin") {
+            device.iCloud = try iCloudTransport(origin: origin, user: try request.string("iCloudUser"))
+        }
         devices[name] = device
         return [:]
     case "unlock", "lock", "addKey", "edit", "read", "snapshot", "apply", "resolve", "reveal", "sync":

@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -268,6 +269,42 @@ class ICloudTransportTest {
         assertRefused(permanent("internal_error")) { transport.fetchChanges(null) }
         assertRefused(permanent("internal_error")) { transport.fetchChanges(null) }
         assertEquals(2, fake.calls.size)
+    }
+
+    /** Every token refused, for ever: the engine follows pages without a limit, so this must end here. */
+    @Test fun aServiceThatRefusesEveryCursorIsGivenUp() = live {
+        fake.pageLimit = 1
+        writeAsAppleDevice(sealed(1), sealed(2))
+        val transport = phone().transport()
+        suspend fun refusingEveryToken(block: suspend () -> Unit) {
+            repeat(20) {
+                fake.plan(Fault.Hold().apply { release() }, "changes/zone")   // The one without a token.
+                fake.plan(Fault.Refuse(400, "BAD_REQUEST"), "changes/zone")
+            }
+            withTimeout(10_000) { assertRefused(SyncTransportFailure.Unreachable("icloud_cursor_refused")) { block() } }
+        }
+        refusingEveryToken {
+            var cursor: SyncCursor? = null
+            while (true) cursor = transport.fetchChanges(cursor).cursor
+        }
+        val writes = writes()
+        refusingEveryToken { transport.submit(listOf(sealed(3)), null) }
+        refusingEveryToken { phone().transport().proveKeyAfterLinking() }
+        assertEquals(writes, writes())
+    }
+
+    @Test fun aRefusedSignInIsAnnouncedOnce() = live {
+        val phone = phone()
+        val transport = phone.transport()
+        val session = phone.sessions.stored
+        phone.client.signOut()
+        repeat(3) { runCatching { transport.preflightScope() } }
+        phone.sessions.stored = session
+        transport.preflightScope()
+        phone.client.signOut()
+        runCatching { transport.fetchChanges(null) }
+        transport.shutdown()
+        assertEquals(List(2) { SyncTransportEvent.AuthenticationRequired }, transport.events.toList())
     }
 
     @Test fun aFeedThatLeadsNowhereEnds() = live {

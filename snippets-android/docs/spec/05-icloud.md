@@ -1,6 +1,7 @@
 # 05. iCloud sync on Android
 
-Status: design, 2026-12-25. Nothing here is implemented except the format spike (§12). The owner
+Status: design of 2026-12-25. K1 to K4 and the vault half of K5 (§13) are built in `core.icloud` and
+`core.vault` and tested against `FakeCloudKit`; no real account has been reached. The owner
 reversed the earlier "no iCloud on Android" decision: an Android phone must read and write the
 library that a Mac, iPhone or iPad keeps in iCloud, ordinary and secure snippets alike.
 
@@ -148,7 +149,7 @@ and E3 both fail. A device with no browser at all gets `No browser is available 
 
 ### 3.4 The callback
 
-`CloudKitWebSpike.callbackToken` with its test is the reference **[C]**:
+`CloudKitTokenRules.callbackToken` with its test is the reference **[C]**:
 
 - a literal `+` belongs to the token (base64 has no spaces). A form decoder turns it into a space and
   CloudKit then rejects the token without saying why **[R]** ([Gainsbook][gains]). When sending, encode
@@ -183,9 +184,14 @@ from the lenient one:
 
 - **One request at a time.** A fair mutex around "read token, send, read headers, store token".
 - **Store first.** The new token is durable before the body is used or the mutex is released.
-- **Cancellation never loses a token.** The exchange runs in the transport's own scope with a 60 s limit
+- **Cancellation never loses a token.** The exchange runs in the client's own scope with a 60 s limit
   and keeps the mutex until it ends; a cancelled caller stops waiting for it at once.
-- An error response renews the token too **[R]**: read the headers before the status.
+- An error response renews the token too **[R]**: read the headers before the status. The same holds for an
+  answer whose body breaks off or is too large, so the HTTP engine hands over headers without a body.
+- A token that could not be stored stays in memory; the next exchange stores it first and sends nothing until
+  that works. The answer it came with counts as failed.
+- What cannot be saved: with strict tokens, an answer that never arrives takes the sign-in with it. If E7 shows
+  strict tokens, expect a new sign-in after some network failures, not only every two weeks.
 - Never compare an old with a new token, and never fall back to an older one.
 
 ### 3.6 Refusals
@@ -251,13 +257,14 @@ rests on the task's summary.
 - Web `syncToken`s and device change tokens are different formats. Nothing is shared between devices
   except the records, so CKSyncEngine devices do not notice how a record was written **[R]** (a vault
   shared by iPhone, Mac and Linux), E4.
+- An answer above 8 MiB is not read. The page is asked for again with `resultsLimit` 40, then 5, which always fits.
 - Which error an expired or foreign `syncToken` gives is undocumented; one project treats `BAD_REQUEST`
   on a request that carried a token as that case **[R]**. Rule: any 400 on a call with a `syncToken` is
   retried **once without it**. If that works, it was the token (§5.3).
 
 ### 4.3 Write
 
-`CloudKitWebSpike.modifyBody` is the reference **[C]**:
+`CloudKitRequests.save` is the reference **[C]**:
 
 ```json
 {"zoneID":{"zoneName":"SnippetLibrary"},"atomic":false,"desiredKeys":["rev","deleted"],
@@ -291,6 +298,7 @@ CloudKit JS also knows **[O]**:
 | `TRY_AGAIN_LATER` (503 **[D]**, 409 **[R]**), `THROTTLED` (429), `ZONE_BUSY`, `INTERNAL_ERROR` (500), any other 5xx | §4.5 | rate-limited, `retryAfter` or 5 s |
 | `ACCESS_DENIED` (403) | private database blocked (§6) | permanent `forbidden` |
 | `QUOTA_EXCEEDED` (413) | `quota_exceeded` | permanent `quota_exceeded` |
+| 413 without a code | the request is halved until the record is found | permanent `record_too_large` |
 | `BAD_REQUEST` (400) | with a `syncToken`: §4.2; else permanent `internal_error` | permanent `internal_error` |
 | `ATOMIC_ERROR`, `VALIDATING_REFERENCE_ERROR` | permanent `internal_error` | same |
 | `AUTHENTICATION_*` | §3.6 | whole call |
@@ -352,7 +360,7 @@ Not the legacy `Sync/base.json` that Apple devices use for iCloud.
 | `resolveAccountIdentity`, `preflightScope` | §5.1. `checkpointIssue` is always `null`: there is no private checkpoint |
 | `fetchChanges(since)` | one `changes/zone` page. Cursor `ck1:<syncToken>`, kind `LEGACY` |
 | `submit(records, at)` | key probe (§5.6); batches of at most 200 records and 1,500,000 blob bytes, one after another; conflicts looked up |
-| `resetAfterAccountReview`, `resetAfterCheckpointReview`, `resetForLocalFullResync` | check both expected values, forget the in-memory notes of §5.5 |
+| `resetAfterAccountReview`, `resetAfterCheckpointReview`, `resetForLocalFullResync` | check both expected values, forget the in-memory notes of §5.4 and §5.5 |
 | `resetAfterRemoteDataResetReview` | the default: refuse. Only an Apple device may recreate the zone |
 | `acknowledgeFetched` | default |
 | `shutdown` | stop accepting calls, wait for the running exchange (at most 60 s) |
@@ -367,7 +375,10 @@ When §4.2 had to drop the token, the page is returned with `isFullResync = true
 given, `replacesPriorPages = true`, as `InMemoryTransport` does. A cursor without the `ck1:` prefix is
 treated the same way. The flag stays set on every page of that read (the engine refuses a mix,
 `SyncEngine.swift:1784-1790`); the transport marks it in the cursor: `ck1f:<syncToken>` while a full read
-continues, `ck1:` on its last page. A read that starts from `null` is not marked, as in the in-memory fake.
+continues, `ck1:` on its last page. A read that starts from `null` is not flagged, as in the in-memory fake, but
+its cursor is `ck1n:<syncToken>` until its last page, because a physical deletion means nothing during a first
+read and data loss after it (§5.5). If a token of the full read is refused as well, the call fails as
+unreachable: starting over again could go on for ever.
 
 ### 5.4 Never an older generation than an answered submit
 
@@ -376,14 +387,20 @@ transport satisfies it by construction:
 
 - it keeps **no inbox**: a page is requested after the submit was answered, never before;
 - the pages read by the key probe are thrown away, not reused;
-- as a guard, the transport remembers for the current round, per submitted id, the tag the write
-  *replaced*. A feed entry that still carries exactly that tag is older than the answer: the page is
-  requested once more, then the call fails as unreachable. The cursor does not move.
+- as a guard, the transport remembers, per submitted id and for as long as it lives, every tag that a later one
+  has *replaced*. A feed entry that carries one of them is older than the answer: the page is requested once
+  more, then the call fails as unreachable. The cursor does not move. The notes go when a full read replaces an
+  invalid cursor: a recreated zone could issue the same tags again.
 
 A `CONFLICT` answer names no server value **[D]**, so the transport looks up all conflicting ids of the
 batch in one `records/lookup` and returns `Conflict(remote)`. A lookup that fails gives `Conflict(null)`,
 and the engine holds the cursor. If the value found has our own `rev` and flag, the first attempt had landed:
 it is still reported as a conflict, and the engine settles the exact echo.
+
+When a call of several batches fails halfway, the answers that did come are returned. The records of the batch
+without an answer are `Conflict(null)`, because only that keeps the engine from forgetting an offer that may have
+landed (`finishSubmit` in `CloudKitSyncEngineAdapter.swift`); those never sent are rate-limited. If nothing was
+accepted yet, the call throws.
 
 ### 5.5 Data that disappeared
 
@@ -391,7 +408,7 @@ it is still reported as a conflict, and the engine settles the exact echo.
 |---|---|---|
 | `ZONE_NOT_FOUND` | linking or first sync stops with `icloud_library_missing`. The zone is **never** created | `RemoteDataReset("icloud_zone_missing")` |
 | physical deletion in the feed | ignored | `RemoteDataReset("icloud_record_removed")`, as on Apple devices |
-| `NOT_FOUND` for an `update` | cannot happen | `Conflict(null)` for the record (the conformance suite requires it), and the next `fetchChanges` with a cursor throws `RemoteDataReset("icloud_record_removed")`. Otherwise the engine would wait for ever for a value that never comes |
+| `NOT_FOUND` for an `update` | cannot happen | `Conflict(null)` for the record (the conformance suite requires it), and the next `fetchChanges` with a cursor throws `RemoteDataReset("icloud_record_removed")`. Without a cursor the first full read may show the record; if the same record is missing again, the next one throws. Otherwise the engine would wait for ever for a value that never comes |
 
 The review offers no "Restore from This Device" on Android: text and button say to use an Apple device.
 After an Apple device recreated the zone, `Check Again` finds it, §5.3 applies, and everything is merged.
@@ -399,25 +416,33 @@ After an Apple device recreated the zone, `Check Again` finds it, §5.3 applies,
 ### 5.6 The key probe
 
 The engine submits before it fetches, so a changed `K_sync` would be noticed only after damage (§1.2).
-Before the first batch of a `submit`, the transport reads one page from `at` and asks a predicate given by
-the app, `opens(WireRecord): Boolean`:
+Before the first batch of a `submit`, the transport reads the feed from `at` and judges each record's seal
+(`ICloudKeyCheck`: opens, refused, or a format this build does not know, which says nothing about the key):
 
-- records already known to be unreadable do not count. The transport keeps their ids and tags in
-  `unreadable.json` beside `base.json`, written when a fetched page is checked with the same predicate. It is
-  disposable: without it one old unreadable record can cause one false stop, which linking again clears;
-- if other live records exist and **none** opens, throw `Rejected(Permanent("icloud_key_changed"))` and
-  write nothing;
-- otherwise go on. The page is discarded.
+- one record since `at` that **refuses the key** stops the submit: `Rejected(Permanent("icloud_key_changed"))`,
+  nothing written. A record that opens beside it proves nothing. It may be older than the change of keys, or be
+  this phone's own write from the moment between check and write;
+- a transport that has not yet seen any record of the library open also reads the library until one does. This
+  covers a start, or a new key, with nothing new since `at`. An empty library passes;
+- records known not to speak against the key do not count. They are in `unreadable.json` beside `base.json`, by id
+  and tag, and are written **only when a link has just proven the key** (`proveKeyAfterLinking`, §7.6). The file is
+  disposable: without it one old damaged record causes one false stop, which linking again clears;
+- otherwise go on. The pages are discarded.
+
+The first version of this section noted unreadable records at every fetch and left them out of the check, and
+stopped only when *none* opened. A poll between the change of keys and the next edit would then have noted every
+re-uploaded record, and the edit would have gone out under the old key. The engine holds its cursor before the
+first record that does not open, so those records stay in the feed from `at`; no note is needed to see them.
 
 When two Macs settle on the other key, the losing side uploads every record again
-(`SyncCoordinator.swift:1494`), so the page is full of records the phone cannot open and the probe stops
-it. The window that remains is the time between two requests.
+(`SyncCoordinator.swift:1494`), so the check stops the phone. The window that remains is the time between two
+requests.
 
 ### 5.7 Conformance
 
 `ICloudTransportConformanceTest` extends the abstract suite with a fake service on a loopback server
-(`com.sun.net.httpserver`, as the Git tests do): zones, tags, `CONFLICT`, paging at 7 records, token
-rotation in **strict** mode (an old token is refused at once), and fault switches for §4.4. Suite cases
+(`FakeCloudKit`, on `com.sun.net.httpserver`): zones, tags, `CONFLICT`, paging at 7 records, token
+rotation in **strict** and in lenient mode, and fault switches for §4.4. Suite cases
 that need care: *update of a record the backend does not hold is a conflict* (§5.5), *a cursor never
 issued is not answered with silence* (§5.3), *every reset refuses another scope* (§5.1).
 
@@ -534,11 +559,18 @@ The reader checks, in this order: the code's check symbol (a typo is reported as
 before shape, exact key sets, the tag, the account identity, then the two inner formats. The version check
 comes first so that a newer file reads as "update Snippets".
 
+What the Kotlin reader insists on, so S1 must not write anything else: the exact key sets above at every level;
+integers without a fraction; `linkID` in lower case; `kid`, `saltP` and `alg` as printable ASCII without `"` or `\`,
+at most 128, 128 and 64 characters; `vaultSalt` of 32 bytes; `iterations` from 1 to 100,000,000; `wrapRecovery` at most
+1,024 characters. The record needs `rev = "link-v1"`; another `rev` reads as "update Snippets".
+
 ### 7.4 Expiry
 
 Neither device's clock is trusted. The record carries the server's `modified.timestamp` **[D]** and every
 answer an HTTP `Date` header **[O]**. The phone refuses a file when `Date − modified` exceeds 600 s, or is
-negative by more than 60 s. The Apple device removes the zone at 10 minutes by its own timer.
+negative by more than 60 s. The Apple device removes the zone at 10 minutes by its own timer. An answer without
+either time counts as expired. An old file put back by someone in the account would look fresh, and still opens
+only with the code it was made for.
 
 ### 7.5 Apple device: "Add an Android Phone"
 
@@ -573,7 +605,7 @@ present with its key. "Vault here, key not here yet" is refused with an explanat
 | `signing-in` | §3.3 | `checking`, or back with the checklist |
 | `checking` | `zones/list` | `no-library`, or `needs-code` |
 | `needs-code` | the user enters the code; read `SnippetLink`/`link` | no file: "create a code on your Apple device"; too old: expired; wrong code: field error, file untouched |
-| `verifying` | open the file (§7.3); read `SnippetLibrary` once and require that at least one record opens if there are any | `icloud_key_mismatch`: nothing stored |
+| `verifying` | open the file (§7.3); `proveKeyAfterLinking` on a transport with the new key: reads `SnippetLibrary` once and requires that at least one record opens if there are any | `icloud_key_mismatch`: nothing stored |
 | `vault-check` | §7.7 | `different-vault`, or go on |
 | `saving` | in this order: `K_sync`, `K_lib`, `vault.json`, provider record | crash at any point: repeat from `needs-code` with a new code, every step replaces its own result |
 | `consuming` | `delete` of `link` in `SnippetLink`, with its tag. Failure is ignored: the Apple device's timer cleans up | `linked` |
@@ -587,10 +619,14 @@ or screen lock where the Keystore policy requires it.
 | Vault on the phone | What happens |
 |---|---|
 | none, or never used (`isUnusedVault`) | replaced by the iCloud vault |
-| same `kid` and salt | kept; the key is stored if it was missing |
+| same `kid` and salt | kept, with its own recovery wrap; the key is stored if it was missing |
 | different, used, and **never synced** by any provider | offer to move: `resealIntoLibraryVault` re-seals every record under the iCloud key in one write, after authentication. Nobody else has the old scope |
 | different and used with Git or Snippets Cloud | refuse with `differentVault(count)`. Other devices still use that scope. Way out: export an encrypted backup, remove secure snippets from this phone, link, import the backup |
 | the file has no vault, the phone has one | link ordinary sync; the phone's secure snippets would reach Apple devices under a scope they do not know. Refuse until the user sets up secure snippets on the Apple device, then treat as above |
+| the file has no vault, the phone has an unused one | the unused `vault.json` is removed. Otherwise the next `Make Secure` would seal under it, since only *minting* is refused (G3) |
+
+Built as `SecureSnippetStore.planLinkedVault`, `adoptLinkedVault` and `moveIntoLinkedVault`. "Never synced" is
+`SecureSyncBookkeeping.hasSecureSyncHistory`, asked before and again after the owner's prompt.
 
 ### 7.8 Keys that change later
 
@@ -771,14 +807,31 @@ Also press back in the middle of a sign-in, and rotate the phone while the page 
 
 | Statement | By |
 |---|---|
-| Kotlin derives the same account identity as the shipping Swift code | `ICloudSpikeTest`, vector `I01` (emitted from the unmodified `CloudKitRecordMapping.swift`) |
-| A link file written with Swift's crypto opens in Kotlin; typos, other codes, other accounts, edits and newer versions are told apart | same |
-| The user's recovery wrap survives linking and does not answer to the one-time code | same |
-| A sealed record survives the JSON form bit for bit and still opens | same |
-| The fields written are exactly those of the shipping mapper, and shipped Swift reads INT64 0/1 as the deletion flag | same |
-| An error inside a successful answer never reads as an empty feed; every known refusal has its own class | same |
+| Kotlin derives the same account identity as the shipping Swift code | `ICloudSwiftVectorsTest`, vector `I01` (emitted from the unmodified `CloudKitRecordMapping.swift`) |
+| A link file written with Swift's crypto opens in Kotlin; typos, other codes, other accounts, damage, age and newer versions are told apart | `ICloudLinkFileTest` |
+| The user's recovery wrap survives linking and does not answer to the one-time code | same, and `LinkedVaultTest` |
+| Every row of §7.7, and a crash before and after every durable step | `LinkedVaultTest`, `SecureStoreCrashTest` |
+| A sealed record survives the web form bit for bit | `ICloudTransportTest` |
+| The fields written are exactly those of the shipping mapper, and shipped Swift reads INT64 0/1 as the deletion flag | `ICloudSwiftVectorsTest` |
+| An error inside a successful answer never reads as an empty feed; every known refusal has its own class | `CloudKitWebClientTest`, `ICloudTransportTest` |
+| The transport contract, with strict and with lenient tokens | `ICloudTransportConformanceTest` |
+| Secure snippets created, edited, promoted, demoted, deleted and in conflict from both sides, through one zone | `ICloudInteropTest`: the shipping Swift engine, bridge, stores, vault and `CloudKitTransport` with only `CKSyncEngine` replaced, against this transport. The Kotlin side is still the harness's stand-in for the engine |
+| §1.1 rules 1 and 2 and §1.2: another record type stops an Apple device, a physical deletion halts it, a record under another key leaves it "synced" for ever | same, with the shipping adapter and engine. Rule 3 is only read from the code: E6 |
 | Error bodies for a missing and a wrong API token | requests to Apple, 2026-12-25 |
 | Which sign-in outcomes return to an app (only success) | Apple's `ckauth.js`, 2026-12-25 |
+
+### 12.1 Where an experiment's answer goes
+
+| Assumption | The one place | Experiment |
+|---|---|---|
+| Header names, encoding, length, callback, wait before the retry of a fresh token | `CloudKitTokenRules` | E1, E2, E3, E7 |
+| Error words and statuses, and which one means a stale cursor | `CloudKitErrorWords` | E1, E4, E8, E9 |
+| Blob, batch, page and answer sizes | `CloudKitLimits` | E8 |
+| What a place in the feed is, and its cursor | `CloudKitPosition` | E4 |
+| Whose name the service reports, and how | `CloudKitAccount` | E5 |
+| Names of container, zones, record type and link record | `CloudKitSchema` | E6 |
+
+`FakeCloudKit` has a switch for each open question (token mode, words, sizes, where the user is named).
 
 Not proven, because it needs an account: everything marked **[A]**, and every **[R]** in §3 and §4.
 
@@ -792,14 +845,14 @@ Sizes: S under 300 lines with tests, M under 1,000, L more.
 
 | # | Item | Size | Needs |
 |---|---|---|---|
-| K1 | `core.icloud.CloudKitWebClient`: addresses, mutex, token rotation, error classes, limits on answer size | M | none; E1, E4 to confirm |
-| K2 | `FakeCloudKit` test server, strict and lenient token modes, fault switches | M | none |
-| K3 | `ICloudTransport` + conformance + the cases of §5.3 to §5.6 | L | K1, K2 |
-| K4 | `ICloudLinkFile` reader in main (replaces the spike; strict JSON from `core.json`, wiped arrays) | S | none |
-| K5 | Vault join that takes `keyWrap` and `wrapRecovery` separately; `icloud_vault_setup_required`; the table of §7.7 | M | the `android/vault` branch |
+| K1 | **Built.** `core.icloud.CloudKitWebClient`: addresses, mutex, token rotation, error classes, limits on answer size | M | E1, E4 to confirm |
+| K2 | **Built.** `FakeCloudKit` test server, strict and lenient token modes, fault switches | M | none |
+| K3 | **Built** against K2. `ICloudTransport` + conformance + the cases of §5.3 to §5.6 | L | K1, K2 |
+| K4 | **Built.** `ICloudLinkFile` reader in main (strict JSON from `core.canonical`, wiped arrays) and `ICloudLinkMailbox`, which reads and removes the record | S | none |
+| K5 | **Vault half built.** `LinkedVault` carries the key itself and `wrapRecovery`, so the one-time wrap cannot reach `vault.json`; the table of §7.7. `icloud_vault_setup_required` is `Failure.LibraryVaultSetupRequired`, given by `VaultProviderPolicy.libraryOwnsVault`, which the provider selection (K7) must set for iCloud | M | K7 |
 | K6 | `ICloudSetup`: the state machine of §7.6, crash points tested as in the vault tests | M | K3, K4, K5 |
 | K7 | Provider selection: raw value `icloud`, state directory, wire-key fingerprint per provider | S | the coordinator port |
-| K8 | Two-engine tests: Kotlin engine against a Swift engine through a shared `FakeCloudKit`, secure create, edit, delete, promote, demote, conflict | M | K3, the engine port, `tools/swift-interop` |
+| K8 | Two-engine tests: Kotlin engine against a Swift engine through a shared `FakeCloudKit`, secure create, edit, delete, promote, demote, conflict. **The harness exists** (`ICloudInteropTest`); replace its stand-in with the ported engine | S | the engine port |
 
 ### Kotlin `:app`
 
