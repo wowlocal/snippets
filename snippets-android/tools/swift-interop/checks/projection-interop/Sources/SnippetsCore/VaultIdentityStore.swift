@@ -1,0 +1,1 @@
+../../../../../../../snippets/Vault/VaultIdentityStore.swift
