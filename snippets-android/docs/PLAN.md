@@ -60,7 +60,7 @@ Orchestrator's running plan. Updated as waves finish.
 | `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
 | `store` | done; not wired to the app yet |
 | `sync.app` (bridge, coordinator, provider selection) | after engine and store |
-| `icloud` | designed (`spec/05-icloud.md`); waits for the owner's experiments E1-E6 |
+| `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
 | `:app` | all screens except Sync, Git and iCloud done; real store, vault and backup being connected (`android/wire`) |
 
