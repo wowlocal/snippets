@@ -1,0 +1,295 @@
+package com.khm.snippets.core.sync.engine
+
+import com.khm.snippets.core.git.testing.GitFixture
+import com.khm.snippets.core.git.testing.GitTestServer
+import com.khm.snippets.core.git.testing.transport
+import com.khm.snippets.core.icloud.testing.FakeCloudKit.Fault
+import com.khm.snippets.core.icloud.testing.ICloudFixture
+import com.khm.snippets.core.merge.MergeFixtures
+import com.khm.snippets.core.state.HaltReason
+import com.khm.snippets.core.state.SyncRecoveryAction
+import com.khm.snippets.core.sync.testing.InMemoryTransport
+import com.khm.snippets.core.sync.transport.SyncRecordVersion
+import com.khm.snippets.core.sync.transport.SyncRejection
+import com.khm.snippets.core.sync.transport.SyncSubmission
+import com.khm.snippets.core.sync.transport.SyncSubmitOutcome
+import com.khm.snippets.core.sync.transport.SyncSubmitResult
+import com.khm.snippets.core.sync.transport.SyncTransport
+import com.khm.snippets.core.sync.transport.SyncTransportFailure
+import com.khm.snippets.core.wire.SyncEnvelope
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** [SyncEngineState.Idle] is what a screen calls "synced". It is said only when that is so. */
+class EngineSyncedTest {
+    private val a = "aaaaaaa1"
+    private val b = "bbbbbbb2"
+    private val follows = SyncEngine.PRODUCTION_FOLLOW_UP_ROUNDS
+
+    private fun edit(id: UUID, content: String, ms: Long, device: String = a) = MergeFixtures.plainEnvelope(id, ms, device, content, name = "Name")
+    private fun ValueLibrary.write(count: Int) = List(count) { UUID(0, it + 1L) }.also { ids ->
+        put(*ids.map { edit(it, "text ${it.leastSignificantBits}", 1_000) }.toTypedArray())
+    }
+
+    private fun live(held: Map<UUID, SyncEnvelope>) = held.filterValues { !it.deleted }.mapValues { contentOf(it.value) }
+    private val ValueLibrary.texts get() = envelopes.mapValues { contentOf(it.value) }
+
+    // Whatever a transport answers
+
+    /** Answers as it likes: takes, refuses, puts off, keeps quiet, or answers what nobody asked. */
+    private inner class MoodyBackend(private val random: Random) {
+        val memory = InMemoryTransport()
+        val transport = HookedTransport(memory)
+        var isMoody = true
+
+        init {
+            transport.beforeSubmit = { records, _ ->
+                memory.configure { rejectRecords = mutableMapOf() }
+                if (isMoody) {
+                    if (random.nextInt(12) == 0) throw SyncTransportFailure.Unreachable("moody")
+                    if (random.nextInt(12) == 0) throw SyncTransportFailure.Rejected(SyncRejection.RateLimited(pause()))
+                    memory.configure { for (record in records) if (random.nextInt(3) == 0) rejectRecords[record.id] = rejection() }
+                }
+            }
+            transport.afterSubmit = { if (isMoody) garbled(it) else it }
+            transport.beforeFetch = { if (isMoody && random.nextInt(12) == 0) throw SyncTransportFailure.Unreachable("moody") }
+        }
+
+        private fun pause() = listOf(0.0, 1.0, 5.0, -3.0, Double.NaN, Double.POSITIVE_INFINITY).random(random)
+
+        private fun rejection() = when (random.nextInt(8)) {
+            0 -> SyncRejection.Conflict(null)
+            1 -> SyncRejection.Permanent("refused")
+            2 -> SyncRejection.Permanent("record_too_large")
+            3 -> SyncRejection.AuthenticationRequired("expired")
+            else -> SyncRejection.RateLimited(pause())
+        }
+
+        private fun garbled(submission: SyncSubmission): SyncSubmission = when (random.nextInt(6)) {
+            0 -> throw SyncTransportFailure.Unreachable("the reply is lost")
+            1 -> submission.copy(results = submission.results.filter { random.nextBoolean() })
+            2 -> submission.copy(results = emptyList())
+            3 -> submission.copy(
+                results = submission.results.reversed() + SyncSubmitResult(UUID.randomUUID(), SyncSubmitOutcome.Accepted("r", SyncRecordVersion("r".toByteArray()))),
+            )
+            else -> submission
+        }
+    }
+
+    @Test fun syncedIsSaidOnlyWhenEveryChangeIsConfirmedOrNamedAsHeld() {
+        val seen = HashMap<String, Int>()
+        for (seed in 1L..400L) engineTest {
+            val random = Random(seed)
+            val backend = MoodyBackend(random)
+            val device = valueDevice(a, backend.transport)
+            val engine = device.engine(followUpRounds = follows)
+            var ms = 1_000L
+            val ids = List(8) { UUID(seed, it + 1L) }
+
+            fun assertAllIsThere() {
+                val held = live(backend.memory.held())
+                val named = engine.heldRecords.value.keys
+                val here = device.library.texts
+                assertEquals(here - named, held.filterKeys { it !in named || it !in here } - named, "seed $seed: said to be synced")
+            }
+            repeat(12) { step ->
+                repeat(random.nextInt(4)) {
+                    val id = ids.random(random)
+                    ms += 1_000
+                    if (random.nextInt(5) == 0 && id in device.library.envelopes) {
+                        device.library.remove(id)
+                        engine.noteUserDeletions(setOf(id))
+                    } else {
+                        device.library.put(edit(id, "$step here", ms))
+                    }
+                }
+                if (random.nextInt(4) == 0) {
+                    ms += 1_000
+                    backend.memory.seed(listOf(seal(edit(ids.random(random), "$step elsewhere", ms, b))))
+                }
+                val state = engine.sync(bypassingBackoff = true)
+                seen.merge(state::class.simpleName!!, 1, Int::plus)
+                if (state is SyncEngineState.Idle) assertAllIsThere()
+                if (state is SyncEngineState.Offline) {
+                    assertTrue(state.retryAfter - device.clock.time in 1.0..86_400.0, "seed $seed: it is tried again after ${state.retryAfter - device.clock.time}")
+                }
+            }
+            backend.isMoody = false
+            repeat(3) { engine.sync(bypassingBackoff = true) }
+            assertIdle(engine.state.value)
+            assertAllIsThere()
+            assertTrue(device.journal.isEmpty, "seed $seed")
+        }
+        for (state in listOf("Idle", "Offline", "NeedsAttention", "NeedsAuthentication")) assertTrue((seen[state] ?: 0) > 100, "$seen")
+    }
+
+    // What a backend puts off
+
+    @Test fun whatWasPutOffIsTriedAgainWhenTheBackendSaid() = engineTest {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        val ids = device.library.write(4)
+        backend.configure {
+            rejectRecords[ids[1]] = SyncRejection.RateLimited(7.0)
+            rejectRecords[ids[2]] = SyncRejection.RateLimited(40.0)
+            rejectRecords[ids[3]] = SyncRejection.RateLimited(12.0)
+        }
+        val engine = device.engine(followUpRounds = follows)
+        val start = device.clock.time
+        assertEquals(SyncEngineState.Offline(start + 40), engine.sync(), "the longest of them")
+        assertEquals(1, backend.submittedBatches.size, "it is not asked again at once")
+        assertEquals(setOf(ids[0]), engine.confirmedBase.envelopes.keys, "what was taken stays taken")
+
+        backend.configure { rejectRecords = mutableMapOf() }
+        device.clock.time = start + 39
+        engine.sync()
+        assertEquals(1, backend.submittedBatches.size)
+        device.clock.time = start + 40
+        assertIdle(engine.sync())
+        assertEquals(listOf(ids, ids.drop(1)), backend.submittedBatches.map { batch -> batch.map { it.id } })
+    }
+
+    @Test fun thePauseGrowsOnlyWhileNothingGoesThrough() = engineTest {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        device.library.write(40)
+        val engine = device.engine(followUpRounds = follows)
+        suspend fun pause() = assertIs<SyncEngineState.Offline>(engine.sync(bypassingBackoff = true)).retryAfter - device.clock.time
+
+        backend.configure {
+            acceptAtMostPerBatch = 1
+            partialBatchRejection = SyncRejection.RateLimited(3.0)
+        }
+        assertEquals(List(6) { 3.0 }, List(6) { pause() }, "a part went through every time")
+        backend.configure { acceptAtMostPerBatch = 0 }
+        assertEquals(listOf(3.0, 3.0, 4.0, 8.0, 16.0), List(5) { pause() })
+        backend.configure { acceptAtMostPerBatch = 1 }
+        assertEquals(3.0, pause())
+        backend.configure {
+            acceptAtMostPerBatch = 1
+            partialBatchRejection = SyncRejection.RateLimited(0.0)
+        }
+        assertEquals(1.0, pause(), "never without one")
+    }
+
+    /** The same words, for the whole call. */
+    @Test fun aRefusedCallIsRepeatedWhenTheBackendSaid() = engineTest {
+        val transport = HookedTransport(InMemoryTransport())
+        transport.beforeFetch = { throw SyncTransportFailure.Rejected(SyncRejection.RateLimited(90.0)) }
+        val device = valueDevice(a, transport)
+        assertEquals(SyncEngineState.Offline(device.clock.time + 90), device.engine().sync())
+    }
+
+    /** Neither accepted nor refused: the journal knows better than the answer. */
+    @Test fun aRecordTheBackendSaidNothingAboutIsNotSynced() = engineTest {
+        val backend = InMemoryTransport()
+        val transport = HookedTransport(backend)
+        val device = valueDevice(a, transport)
+        val ids = device.library.write(3)
+        backend.configure { rejectRecords[ids[1]] = SyncRejection.RateLimited(1.0) }
+        transport.afterSubmit = { it.copy(results = it.results.filter { result -> result.id != ids[1] }) }
+        val engine = device.engine(followUpRounds = follows)
+        assertIs<SyncEngineState.Offline>(engine.sync())
+        assertTrue(backend.submittedBatches.size <= 2)
+        backend.configure { rejectRecords = mutableMapOf() }
+        transport.afterSubmit = { it }
+        assertIdle(engine.sync(bypassingBackoff = true))
+        assertEquals(ids.toSet(), live(backend.held()).keys)
+    }
+
+    // A deletion the user is reviewing
+
+    private class Review(val device: TestDevice<ValueLibrary>, val backend: InMemoryTransport, val engine: SyncEngine)
+
+    /** Thirty of forty records are gone from the backend, and the user has just agreed to that. */
+    private suspend fun EngineTestScope.agreedDeletion(before: (ValueLibrary, InMemoryTransport) -> Unit = { _, _ -> }): Review {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        val ids = device.library.write(40)
+        val engine = device.engine(followUpRounds = follows)
+        assertIdle(engine.sync())
+        backend.seed(ids.take(30).map { seal(tombstone(it, 9_000, b)) })
+        before(device.library, backend)
+        assertHalted(engine.sync(), HaltReason.MASS_DELETION)
+        engine.performRecovery(SyncRecoveryAction.APPLY_REMOTE_DELETIONS)
+        return Review(device, backend, engine)
+    }
+
+    /** The library kept changing under it, so nothing was deleted yet. */
+    @Test fun aReviewThatCouldNotBeCarriedOutIsNotOver() = engineTest {
+        val h = agreedDeletion()
+        h.device.library.missNext = 2
+        assertHalted(h.engine.sync(), HaltReason.MASS_DELETION)
+        assertEquals(40, h.device.library.envelopes.size)
+        assertEquals(HaltReason.MASS_DELETION, h.device.halt?.reason)
+
+        h.engine.performRecovery(SyncRecoveryAction.APPLY_REMOTE_DELETIONS)
+        assertIdle(h.engine.sync())
+        assertEquals(10, h.device.library.envelopes.size)
+        assertNull(h.device.halt)
+    }
+
+    /** The deletion is done and saved. That something else has to wait is no reason to ask about it again. */
+    @Test fun aReviewIsOverAlthoughSomethingOfThisDeviceWasPutOff() = engineTest {
+        val mine = UUID.randomUUID()
+        val h = agreedDeletion { library, backend ->
+            library.put(edit(mine, "written meanwhile", 10_000))
+            backend.configure { rejectRecords[mine] = SyncRejection.RateLimited(20.0) }
+        }
+        assertEquals(SyncEngineState.Offline(h.device.clock.time + 20), h.engine.sync())
+        assertEquals(11, h.device.library.envelopes.size)
+        assertNull(h.device.halt)
+        h.backend.configure { rejectRecords = mutableMapOf() }
+        h.device.clock.time += 20
+        assertIdle(h.engine.sync())
+        assertTrue(mine in live(h.backend.held()))
+    }
+
+    // The same through the real transports
+
+    private suspend fun EngineTestScope.goesOnWithTheRest(transport: SyncTransport, count: Int, sent: Int, pause: Double, stored: () -> Int) {
+        val device = valueDevice(a, transport)
+        device.library.write(count)
+        val engine = device.engine(followUpRounds = follows)
+        val state = engine.sync()
+        assertEquals(sent, stored(), "a part of it was taken")
+        assertEquals(SyncEngineState.Offline(device.clock.time + pause), state)
+        assertEquals(sent, engine.confirmedBase.envelopes.size)
+        device.clock.time += pause
+        assertIdle(engine.sync())
+        assertEquals(count, stored())
+        assertEquals(count, engine.confirmedBase.envelopes.size)
+        assertTrue(device.journal.isEmpty)
+    }
+
+    /** Git sends fifty records in a commit. The second push does not get through. */
+    @Test fun gitThatLosesTheHostInTheMiddleOfAnUploadIsNotSynced() = GitFixture().use { fixture ->
+        engineTest(seconds = 120) {
+            fixture.transport("setup").initializeRepository()
+            val pushes = AtomicInteger()
+            fixture.server.intercept = { request ->
+                val isPush = request.method == "POST" && request.path.endsWith("/git-receive-pack")
+                if (isPush && pushes.incrementAndGet() == 2) GitTestServer.Response(500) else null
+            }
+            goesOnWithTheRest(fixture.transport(a), count = 120, sent = 50, pause = 5.0) {
+                fixture.bareGit("ls-tree", "-r", "--name-only", "main").lines().count { it.startsWith("records/") }
+            }
+        }
+    }
+
+    /** iCloud takes two hundred records in a request, and has enough after the first. */
+    @Test fun iCloudThatThrottlesAnUploadIsNotSynced() = ICloudFixture().use { fixture ->
+        engineTest(seconds = 120) {
+            val first = Fault.Hold().apply { release() }
+            fixture.fake.plan(first, "records/modify")
+            fixture.fake.plan(Fault.Refuse(503, "THROTTLED", retryAfter = 45.0), "records/modify")
+            goesOnWithTheRest(fixture.phone().transport(sealer), count = 450, sent = 200, pause = 45.0) { fixture.fake.recordNames().size }
+        }
+    }
+}

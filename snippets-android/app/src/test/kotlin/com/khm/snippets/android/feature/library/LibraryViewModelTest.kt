@@ -2,8 +2,10 @@ package com.khm.snippets.android.feature.library
 
 import androidx.lifecycle.SavedStateHandle
 import com.khm.snippets.android.R
+import com.khm.snippets.android.data.EmptyStart
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.SyncFailureCode
+import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncRecoveryAction
 import com.khm.snippets.android.data.SyncState
@@ -214,6 +216,95 @@ class LibraryViewModelTest {
         library.onConfirmDialog(dialog)
         runCurrent()
         assertTrue(h.fakes.sync.status.value.isEnabled)
+    }
+
+    private fun Harness.quarantined(provider: SyncProvider?, isMissing: Boolean, enabled: Boolean = true) {
+        fakes.store.setAvailability(LibraryAvailability.Quarantined, isMissing)
+        if (provider != null) fakes.sync.connect(provider, enabled)
+        fakes.sync.setStatus(
+            fakes.sync.status.value.copy(
+                state = SyncState.Halted(if (isMissing) SyncHaltReason.LocalLibraryMissing else SyncHaltReason.LocalLibraryQuarantined),
+                recoveryAction = SyncRecoveryAction.CheckAgain,
+            ),
+        )
+    }
+
+    private fun TestScope.startEmpty(library: LibraryViewModel): AppDialog.StartEmpty {
+        library.onEmptyAction(1)
+        val dialog = library.uiState.value.dialog as AppDialog.StartEmpty
+        library.onConfirmDialog(dialog)
+        runCurrent()
+        return dialog
+    }
+
+    /** Sync can bring everything back, so an import is not the only way out. The question says what it costs. */
+    @Test
+    fun aDamagedLibraryCanBeFetchedAgainWhenSyncIsConnected() = runTest {
+        for (enabled in listOf(true, false)) {
+            val h = harness()
+            h.quarantined(git, isMissing = false, enabled)
+            val library = h.library()
+            val empty = library.empty() as LibraryEmptyUi.Quarantined
+            assertTrue(empty.missing == null && empty.canFetchInstead)
+            assertEquals(AppDialog.StartEmpty(gitName, turnsSyncOn = !enabled, isDamaged = true), startEmpty(library))
+            assertEquals(LibraryAvailability.Ready, h.fakes.library.snapshot.value.availability)
+            assertTrue(h.fakes.sync.status.value.isEnabled)
+        }
+    }
+
+    /** What an import has brought waits for its review here too. */
+    @Test
+    fun aDamagedLibraryWithAnImportThatWaitsCannotStartEmpty() = runTest {
+        val h = harness(mail)
+        h.quarantined(git, isMissing = false)
+        assertFalse((h.library().empty() as LibraryEmptyUi.Quarantined).canFetchInstead)
+    }
+
+    @Test
+    fun aLibraryThatCameBackIsNotReplacedAndSyncStaysOff() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        val library = h.library()
+        h.fakes.library.nextEmptyStart = EmptyStart.LibraryIsBack
+        library.onEmptyAction(1)
+        h.fakes.seed(listOf(mail))
+        library.onConfirmDialog(library.uiState.value.dialog!!)
+        runCurrent()
+        assertEquals(listOf(uiText(R.string.snackbar_library_is_back)), h.snackbars().map { it.message })
+        assertEquals(listOf(SyncRecoveryAction.CheckAgain), h.fakes.sync.performedRecoveries)
+        assertFalse(h.fakes.sync.status.value.isEnabled)
+    }
+
+    /** The empty library of an earlier try, whose check failed, is not one that came back. */
+    @Test
+    fun startingEmptyAgainAfterAFailedCheckGoesOn() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        h.fakes.library.nextEmptyStart = EmptyStart.LibraryIsBack
+        startEmpty(h.library())
+        assertTrue(h.fakes.sync.status.value.isEnabled)
+        assertEquals(emptyList<SnackbarRequest>(), h.snackbars())
+    }
+
+    @Test
+    fun aDamagedFileThatCameBackIsAskedAboutAgain() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        h.fakes.library.nextEmptyStart = EmptyStart.DamagedFileIsBack
+        startEmpty(h.library())
+        assertEquals(listOf(uiText(R.string.snackbar_damaged_file_is_back)), h.snackbars().map { it.message })
+        assertEquals(LibraryAvailability.Quarantined, h.fakes.library.snapshot.value.availability)
+        assertTrue(h.fakes.sync.performedRecoveries.isEmpty() && !h.fakes.sync.status.value.isEnabled)
+    }
+
+    @Test
+    fun aNewLibraryThatCouldNotBeCheckedIsTold() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        h.fakes.sync.failNextRecovery = true
+        startEmpty(h.library())
+        assertEquals(listOf(uiText(R.string.snackbar_start_empty_failed)), h.snackbars().map { it.message })
+        assertFalse("not with a library that waits", h.fakes.sync.status.value.isEnabled)
     }
 
     /** What was imported waits for its review: starting empty would throw it away. */

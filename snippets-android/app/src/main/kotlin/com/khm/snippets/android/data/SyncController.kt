@@ -240,7 +240,8 @@ interface SyncController {
 
     /**
      * A connection was saved, changed or removed (by the Git or iCloud setup): read them again,
-     * so that [status] shows them. Returns when it does.
+     * so that [status] shows them. Returns when it does. With sync on, a round begins with the new
+     * connection; [syncNow] after it would only be a second one.
      */
     suspend fun connectionsChanged()
 }

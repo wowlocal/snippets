@@ -26,6 +26,7 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -304,7 +305,8 @@ class SyncEngineConflictTest {
         val edited = conflict.editedCopy()
         for (incoming in listOf(listOf(conflict.winning, edited), listOf(edited, conflict.winning))) {
             val result = fetch(conflict.ancestor, conflict.losing, incoming)
-            assertIdle(result.state)
+            // The copy goes out once more before its edit is taken for known, and all offers were put off.
+            assertIs<SyncEngineState.Offline>(result.state)
             assertEquals(libraryOf(conflict.winning, edited), result.device.library.envelopes, "the order of arrival decides nothing")
         }
     }

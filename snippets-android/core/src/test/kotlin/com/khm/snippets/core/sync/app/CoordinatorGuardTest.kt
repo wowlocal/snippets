@@ -434,7 +434,7 @@ class CoordinatorGuardTest {
         assertTrue(left.await())
     }
 
-    /** The losing side of a conflict is sent first, and the winner only by the round after that. */
+    /** What is typed while a round fetches is left for the one after it. */
     @Test fun leavingTheAppSendsWhatARoundLeftForTheNext() = sendsTheRest { assertTrue(it.sync.pushWaitingChange()) }
 
     /** Setup replaces the keys of a library only when this says that nothing of this device is missing in it. */
@@ -455,9 +455,19 @@ class CoordinatorGuardTest {
         away.sync.switchTo(SyncProviderId.ICLOUD)
         app.sync.switchTo(SyncProviderId.ICLOUD)
         val sealed = { TestVault.SHARED.reveal(LibraryProjection.vaultRecord(clouds[1].live().getValue(id))!!) }
-        assertEquals("before", sealed(), "the control: there is something left")
+        // The losing side of a conflict is sent first, and the winner only by the round after that.
+        assertEquals("after", sealed(), "the switch follows it to its end")
+
+        app.edit(id, "sent by the first round")
+        var fetches = 0
+        phone.backends.filterIsInstance<TestBackend>().single { it.id == SyncProviderId.ICLOUD }.beforeCall = { call ->
+            if (call == "fetch" && ++fetches == 1) {
+                assertEquals("sent by the first round", sealed())
+                app.edit(id, "typed meanwhile")
+            }
+        }
         finish(app)
-        assertEquals("after", sealed())
+        assertEquals("typed meanwhile", sealed())
         assertTrue(phone.isJournalEmpty)
     }
 

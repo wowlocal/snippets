@@ -1,6 +1,7 @@
 package com.khm.snippets.android.data.fake
 
 import com.khm.snippets.android.data.Deletion
+import com.khm.snippets.android.data.EmptyStart
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.LibraryRepository
@@ -44,6 +45,9 @@ class FakeLibraryRepository(
 
     override val snapshot: StateFlow<LibrarySnapshot> get() = store.snapshot
     override val saveProblem: StateFlow<SaveProblem?> = problem.asStateFlow()
+
+    /** What the next [startEmpty] finds. */
+    @Volatile var nextEmptyStart = EmptyStart.Started
 
     /** What [saveProblem] reports from now on. */
     fun setSaveProblem(value: SaveProblem?) {
@@ -219,6 +223,18 @@ class FakeLibraryRepository(
             availability = LibraryAvailability.Ready
         }
         return checked
+    }
+
+    override suspend fun startEmpty(): Outcome<EmptyStart, LibraryError> = when (nextEmptyStart) {
+        EmptyStart.Started -> when (val started = recoverWith(emptyList())) {
+            is Outcome.Success -> Outcome.Success(EmptyStart.Started)
+            is Outcome.Failure -> started
+        }
+        EmptyStart.LibraryIsBack -> {
+            store.mutate { availability = LibraryAvailability.Ready }
+            Outcome.Success(EmptyStart.LibraryIsBack)
+        }
+        EmptyStart.DamagedFileIsBack -> Outcome.Success(EmptyStart.DamagedFileIsBack)
     }
 
     override suspend fun unsavedLibraries(): List<UnsavedLibrary> {

@@ -31,6 +31,7 @@ import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.core.codec.SnippetLibraryCodec
+import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.state.DurableFileIo
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
@@ -40,9 +41,14 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 
-/** A disk that can be full, for `snippets.json` only. */
-internal class FullDisk : DurableFileIo by DurableFileIo.Default {
+/** A disk that can be full, for `snippets.json` only. While it [isLocked] the library does not open. */
+internal class FullDisk(@Volatile var isLocked: Boolean = false) : DurableFileIo by DurableFileIo.Default {
     @Volatile var isFull = false
+    override fun read(file: File): FileRead {
+        // Not an `IOException`: to the store that is a damaged file, and it opens quarantined.
+        if (isLocked && file.name == "snippets.json") throw SecurityException("the storage is not ready yet")
+        return DurableFileIo.Default.read(file)
+    }
     override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) {
         if (isFull && destination.name == "snippets.json") throw IOException("no space left")
         DurableFileIo.Default.writeAtomically(data, destination, temporaryDirectory)
@@ -84,12 +90,12 @@ internal class LiveApp(
     val activity: ActivityScenario<MainActivity> get() = checkNotNull(scenario)
 
     /** A new graph on the same files. @param systemPrompt The real prompt instead of the scripted one. */
-    fun prepare(systemPrompt: Boolean = false): LiveApp = apply {
+    fun prepare(systemPrompt: Boolean = false, isLocked: Boolean = false): LiveApp = apply {
         scenario?.close()
         scenario = null
         // The process before is gone, and with it whatever it would still have written.
         disk.isFull = true
-        disk = FullDisk()
+        disk = FullDisk(isLocked)
         instrumentation.runOnMainSync {
             val previous = if (::container.isInitialized) container else null
             container = AppContainer(application, memoryDiagnostics = AppDiagnostics(diagnostics, diagnostics)) { services ->

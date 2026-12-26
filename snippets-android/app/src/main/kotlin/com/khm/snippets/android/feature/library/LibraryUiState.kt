@@ -44,8 +44,15 @@ sealed interface LibraryEmptyUi {
     @Immutable
     data class FirstFetchStalled(val sentence: UiText, val action: StalledAction) : LibraryEmptyUi
 
+    /**
+     * @param missing The file is gone; null when it is there and cannot be read.
+     * @param canFetchInstead It cannot be read, and a sync provider is connected. The user can start
+     *   empty then too: what was synced comes back, and the damaged file is kept. Without a provider
+     *   only an import brings anything back, so that is all there is. As with a missing one, not once
+     *   an import waits for its review.
+     */
     @Immutable
-    data class Quarantined(val sentence: UiText, val missing: MissingLibrary? = null) : LibraryEmptyUi
+    data class Quarantined(val sentence: UiText, val missing: MissingLibrary? = null, val canFetchInstead: Boolean = false) : LibraryEmptyUi
 
     @Immutable
     data class NoResults(val hasFilters: Boolean) : LibraryEmptyUi
