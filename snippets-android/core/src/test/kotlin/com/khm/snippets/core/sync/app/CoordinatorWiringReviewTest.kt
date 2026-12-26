@@ -2,7 +2,6 @@ package com.khm.snippets.core.sync.app
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
-import org.junit.Ignore
 import org.junit.Test
 import kotlin.test.assertEquals
 
@@ -10,7 +9,6 @@ import kotlin.test.assertEquals
 class CoordinatorWiringReviewTest {
 
     /** The user saves a new token while something else has the coordinator for longer than its patience. */
-    @Ignore("connectionsChanged gives up after ten seconds and says nothing")
     @Test fun aRenewedConnectionIsUsedAlsoWhenItWasSavedDuringAnotherChange() = phoneTest {
         val phone = phone { listOf(TestBackend(SyncProviderId.GIT, Cloud(), it), TestBackend(SyncProviderId.ICLOUD, Cloud(2), it)) }
         val git = phone.backends.first { it.id == SyncProviderId.GIT } as TestBackend

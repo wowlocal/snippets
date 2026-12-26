@@ -202,7 +202,12 @@ class CoreBackends(
 
     override suspend fun onLibrarySaved() = coreSync.pushSoon()
 
-    override suspend fun runSyncTask(task: SyncTask): Boolean = coreSync.run(task)
+    override suspend fun runSyncTask(task: SyncTask): Boolean {
+        // The start of the process opened the library, or could not. Nobody comes to the front here,
+        // and the next attempt of this work may well run in the same process.
+        if (!backups.isCompleted) open()
+        return coreSync.run(task)
+    }
 
     companion object {
         /**

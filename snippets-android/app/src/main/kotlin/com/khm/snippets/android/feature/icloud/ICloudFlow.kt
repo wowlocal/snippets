@@ -161,8 +161,9 @@ class ICloudFlow(
     fun unlinkAgain() = run { unlinkNow() }
 
     private suspend fun unlinkNow() {
-        // A round that still runs needs the key and the sign-in.
-        if (sync.status.value.isActive(SyncProviderKind.ICloud) && sync.setEnabled(false) is Outcome.Failure) {
+        // A round that still runs needs the key and the sign-in, also one of a sync that is shown as
+        // off already: only this waits for its end.
+        if (sync.status.value.provider?.kind == SyncProviderKind.ICloud && sync.setEnabled(false) is Outcome.Failure) {
             return fail(ICloudError.StillSyncing)
         }
         val result = overlays.whileWorking { linking.unlink() }
@@ -245,7 +246,6 @@ class ICloudFlow(
             // The keys are still here; only the sign-in had ended.
             showFinishedSteps()
             sync.connectionsChanged()
-            if (sync.status.value.isActive(SyncProviderKind.ICloud)) scope.launch { sync.syncNow() }
         } else {
             goOn()
         }
@@ -318,11 +318,7 @@ class ICloudFlow(
         closeCode()
         showFinishedSteps()
         sync.connectionsChanged()
-        if (sync.status.value.isActive(SyncProviderKind.ICloud)) {
-            scope.launch { sync.syncNow() }
-        } else {
-            switcher.request(SyncProviderKind.ICloud)
-        }
+        if (!sync.status.value.isActive(SyncProviderKind.ICloud)) switcher.request(SyncProviderKind.ICloud)
     }
 
     // region Plumbing

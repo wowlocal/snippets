@@ -30,7 +30,7 @@ class FakeSyncController(
     /** What the next manual round ends in instead of `Idle(now)`; consumed by that round. */
     @Volatile var nextRoundState: SyncState? = null
 
-    /** Number of manual rounds started, for assertions. */
+    /** Number of rounds started, by hand or with a new connection, for assertions. */
     @Volatile var manualRounds: Int = 0
         private set
 
@@ -133,13 +133,15 @@ class FakeSyncController(
     }
 
     override suspend fun connectionsChanged() {
-        val connections = readConnections() ?: return
-        current.update { status ->
-            // A provider in use stays the provider; its connection may have changed. Else what is connected is.
-            val provider = status.provider?.let { connections.of(it.kind) }
-                ?: SyncProviderKind.entries.firstNotNullOfOrNull(connections::of)
-            status.copy(connections = connections, provider = provider, isEnabled = status.isEnabled && provider != null)
+        readConnections()?.let { connections ->
+            current.update { status ->
+                // A provider in use stays the provider; its connection may have changed. Else what is connected is.
+                val provider = status.provider?.let { connections.of(it.kind) }
+                    ?: SyncProviderKind.entries.firstNotNullOfOrNull(connections::of)
+                status.copy(connections = connections, provider = provider, isEnabled = status.isEnabled && provider != null)
+            }
         }
+        if (current.value.isEnabled) syncNow()
     }
 
     private fun connectionsOf(provider: SyncProvider?): SyncConnections = SyncConnections().with(provider)
