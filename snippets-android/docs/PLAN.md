@@ -116,6 +116,10 @@ Orchestrator's running plan. Updated as waves finish.
   once the snippet is ordinary again (Swift saves in the same order; read, not reproduced there).
 - A library file that is missing at launch probably counts as deletions in Swift (read; the Kotlin port of the
   same behaviour deleted four snippets from the backend without a review). Android will stop and ask.
+- **"Synced" shown too early** (read, not reproduced in Swift; reproduced in Kotlin, fix in progress):
+  `SyncEngine.sync()` ends `.idle(lastSync: now())` without looking at `retryableRejections`. When a large
+  upload is cut off, Git reports the records it did not send as `.rateLimited`, so the round looks finished.
+  Nothing is lost; the rest goes out in a later round.
 - **Swift sync can stop for good** ("an incoming secure conflict snapshot was malformed") with Apple devices
   only: a device still owes the copy of an earlier conflict when a new secure conflict of the same snippet
   arrives. `heldConflictCopyIntents` returns the copies of all conflicts of that snippet, and
