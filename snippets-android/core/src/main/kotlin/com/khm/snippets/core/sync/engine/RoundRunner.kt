@@ -456,6 +456,7 @@ internal class RoundRunner(
         )
 
         val allowed = guardDeletions(applicable, reading, merge)
+        val earlierArrivals = context.journal.arrivals
         val batch = batch(applicable, reading, merge, fetchedById)
         currentCoroutineContext().ensureActive()
 
@@ -478,6 +479,9 @@ internal class RoundRunner(
                 addAll(merge.held.keys)
                 addAll(outcome.retryIds)
             }
+            // The library still has what arrived before, and that is no edit of the user's either.
+            val stillThere = earlierArrivals.filterKeys { it in notApplied }.values
+            if (stillThere.isNotEmpty()) store.persist(context.journal.expectingArrivals(stillThere))
             confirm(fetched, opened, applicable, notApplied, push, round)
         }
         if (isComplete) context.transport.acknowledgeFetched(fetched.cursor)
