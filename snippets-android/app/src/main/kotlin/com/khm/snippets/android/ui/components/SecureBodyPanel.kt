@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
@@ -289,7 +288,7 @@ private fun RevealedContent(
         }
         HorizontalDivider(thickness = Dimens.borderThin, color = colors.outlineVariant)
         SecretTextInput {
-            BasicTextField(
+            SteadyTextField(
                 value = body,
                 onValueChange = onBodyChange,
                 modifier = fieldModifier

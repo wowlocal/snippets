@@ -418,6 +418,10 @@ Tags: `countdown.row`, `countdown.text`, `countdown.clear`, `countdown.progress`
 
 ## 11. Form fields and validation
 
+Every text field, the search bar and the secure body included, is a `SteadyTextField`, never a `BasicTextField` of
+Compose: that one can lose a letter when a layout comes between two frames, for example while the keyboard moves (see
+its documentation; `TextFieldGuardTest` checks it).
+
 ### 11.1 Labeled field (`LabeledField`)
 
 ```
