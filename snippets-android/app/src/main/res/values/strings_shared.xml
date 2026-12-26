@@ -89,6 +89,8 @@
     <string name="snackbar_deleted">Deleted “%1$s”.</string>
     <string name="snackbar_secure_deleted">Secure snippet deleted.</string>
     <string name="snackbar_deleted_elsewhere">“%1$s” was deleted on another device.</string>
+    <string name="snackbar_kept_as_ordinary">A snippet was made secure on another device while you were typing. Your text was kept in an ordinary copy, which isn’t protected.</string>
+    <string name="action_open_copy">Open Copy</string>
     <string name="snackbar_syncing">Syncing…</string>
     <string name="snackbar_start_empty_failed">The new library could not be checked. Review Sync, then choose Check Again.</string>
     <string name="snackbar_library_is_back">The library file is back, so nothing was replaced.</string>

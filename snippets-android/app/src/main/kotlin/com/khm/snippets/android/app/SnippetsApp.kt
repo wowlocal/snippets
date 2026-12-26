@@ -24,9 +24,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.khm.snippets.android.data.AppSettings
 import com.khm.snippets.android.data.ThemePreference
+import com.khm.snippets.android.feature.editor.EditorNoticeHost
 import com.khm.snippets.android.feature.git.GitCodeHost
 import com.khm.snippets.android.feature.incoming.IncomingHost
 import com.khm.snippets.android.feature.secure.RecoveryKeyHost
+import com.khm.snippets.android.feature.shared.LibraryCommand
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.TransferRequest
@@ -72,6 +74,7 @@ fun SnippetsApp(container: AppContainer) {
                 // Flows that run on top of whatever screen is open.
                 TransferHost(container)
                 UnsavedHost(container)
+                EditorNoticeHost(container.editorNotices)
                 IncomingHost(container, navigator)
                 SwitchHost(container)
                 RecoveryKeyHost(container.recoveryKeys, container.clipboard)
@@ -139,6 +142,10 @@ private fun perform(action: SnackbarAction, container: AppContainer, navigator: 
         is SnackbarAction.DiscardCreated -> {
             navigator.closeEditor(action.id.toString())
             container.appScope.launch { container.operations.delete(action.id) }
+        }
+        is SnackbarAction.OpenCopy -> {
+            container.libraryCommands.send(LibraryCommand.ShowEverything)
+            navigator.openFromOutside(action.id.toString())
         }
         is SnackbarAction.ShareDocument -> container.shareSheet.shareDocument(action.uri, action.mimeType)
     }

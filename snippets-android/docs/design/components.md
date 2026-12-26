@@ -640,12 +640,12 @@ One `SnackbarHost` per window, in the root scaffold, fed by an app-level `Snackb
 
 | Rule | Spec |
 |---|---|
-| Use | Results of an action that need no decision (`Deleted “name”.`, `Imported 12 snippets.`), progress notes (`Reading import…`), and system authentication messages. Never for errors that need a decision, never for routine sync |
+| Use | Results of an action that need no decision (`Deleted “name”.`, `Imported 12 snippets.`), progress notes (`Reading import…`), system authentication messages, and what an editor that has gone could not say any more. Never for errors that need a decision, never for routine sync |
 | Not used | Ordinary copy on API 33+ (the system overlay confirms); secure copy (countdown row); anything on secret screens |
 | Text | One or two sentences, ends with a full stop, `bodyMedium`; names in `“ ”` |
 | Action | At most one, a verb (`Undo`, `Share`); runs at most once (the action is cleared before its callback runs) |
 | Duration | No action: 4 s (`SnackbarDuration.Short`). With an action: 10 s, or `AccessibilityManager.getRecommendedTimeoutMillis(10_000, FLAG_CONTENT_TEXT or FLAG_CONTENT_CONTROLS)` with a floor of 20 s when touch exploration is on. Progress notes stay until replaced by their result |
-| Queue | A new snackbar replaces the current one immediately (dismiss, then show) |
+| Queue | A new snackbar replaces the current one immediately (dismiss, then show). Only a notice of the editor (`screens-library-editor.md` §6.7) waits until no other shows, and comes again if it was replaced |
 | Position | Bottom, above the navigation-bar inset, the IME and the FAB (the FAB moves up with it through the scaffold). Compact: full width minus 16 dp. Medium and larger: max width 400 dp, bottom-start of the pane that raised it, 24 dp margins |
 | Colours | M3 default (`inverseSurface`, `inverseOnSurface`, action `inversePrimary`) |
 | Accessibility | Polite live region: `%message%` or `%message% %action% available.`; never takes focus; does not block touches outside itself |

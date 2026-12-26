@@ -11,6 +11,7 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.data.UndoToken
 import com.khm.snippets.android.ui.components.SnackbarController
 import com.khm.snippets.android.ui.components.SnackbarKind
+import kotlinx.coroutines.Job
 import java.util.UUID
 
 /**
@@ -31,6 +32,12 @@ sealed interface SnackbarAction {
     @Immutable
     data class DiscardCreated(val id: UUID) : SnackbarAction {
         override val label: Int get() = R.string.action_discard
+    }
+
+    /** Opens the ordinary copy that text typed into a snippet became. */
+    @Immutable
+    data class OpenCopy(val id: UUID) : SnackbarAction {
+        override val label: Int get() = R.string.action_open_copy
     }
 
     /** Offers a document that was just written to other apps. */
@@ -62,16 +69,19 @@ class AppSnackbars internal constructor(
 ) {
     private var shown: SnackbarRequest? = null
 
-    fun show(request: SnackbarRequest) {
+    /** @return as [SnackbarController.show]. */
+    fun show(request: SnackbarRequest): Job {
         shown = request
         val action = request.action
-        controller.show(
+        return controller.show(
             message = request.message.resolve(resources),
             actionLabel = action?.let { resources.getString(it.label) },
             kind = request.kind,
             onAction = action?.let { { onAction(it) } },
         )
     }
+
+    suspend fun awaitQuiet() = controller.awaitQuiet()
 
     /** Removes the current snackbar if it is a [kind]: a progress note without a result, a tip whose screen has gone. */
     fun dismiss(kind: SnackbarKind) {

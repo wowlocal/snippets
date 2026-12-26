@@ -11,6 +11,7 @@ import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.feature.editor.EditorEffect
+import com.khm.snippets.android.feature.editor.EditorNotices
 import com.khm.snippets.android.feature.editor.EditorViewModel
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
 import com.khm.snippets.android.feature.shared.SnippetOperations
@@ -44,6 +45,7 @@ class EditorHarness(
     val service = ClipboardService(clipboard, clock, scope.backgroundScope, RecordingScheduler(), PlatformInfo(sdk))
     val presenter = RecoveryKeyPresenter()
     val operations = SnippetOperations(library, vault, resolver(), service, presenter, scope.backgroundScope)
+    val notices = EditorNotices(fakes.settings, library, scope.backgroundScope)
     val capture = MutableStateFlow(CaptureRisk.None)
     val store = ViewModelStore()
     val effects = mutableListOf<EditorEffect>()
@@ -64,6 +66,7 @@ class EditorHarness(
                     appScope = scope,
                     clipboardStandIn = "[Clipboard content]",
                     isPlainTextLibrary = { false },
+                    notices = notices,
                 )
             }
         }

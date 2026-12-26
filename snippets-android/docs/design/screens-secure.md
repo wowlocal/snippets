@@ -108,6 +108,9 @@ isn’t saved yet. Reveal the body to save it.` It waits for 30 minutes after th
 edit couldn’t be saved and was removed from memory.`): 30 minutes is also the most
 that one authentication keeps a revealed body in memory, and a secret must not stay for as long as Android keeps the process. Sealing it
 without the vault key would need a key beside it, which protects nothing. Only deleting the snippet here ends it earlier.
+If the editor has gone by then, or nobody sees it, the sentence comes as a snackbar on the screen the user is on, or
+at the next start (`screens-library-editor.md` §6.7). If Android ends the process during the 30 minutes, the text is
+gone without a word.
 
 ### 3.3 Session, as the user experiences it
 

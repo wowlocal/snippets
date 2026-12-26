@@ -3,6 +3,8 @@ package com.khm.snippets.android.feature.editor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.khm.snippets.android.R
+import com.khm.snippets.android.data.EditorNotice
+import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.VaultError
 import com.khm.snippets.android.data.VaultLockCause
@@ -17,6 +19,8 @@ import com.khm.snippets.android.testing.seed
 import com.khm.snippets.android.testing.snippet
 import com.khm.snippets.android.ui.model.LockReason
 import com.khm.snippets.android.ui.model.SecurePanelState
+import com.khm.snippets.core.merge.LocalMerge
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -177,6 +181,126 @@ class EditorUnsavedTextTest {
         advanceTimeBy(1_000)
         assertEquals(emptySet<String>(), h.ordinaryBodies())
         assertEquals(false, editor.uiState.value.isKeptAsOrdinary)
+    }
+
+    // What nobody saw
+
+    private val EditorHarness.unseen get() = fakes.settings.editorNotices.value
+    private val copy = EditorNotice.KeptAsOrdinary(LocalMerge.typedCopyId(id(1), "hello, typed here"))
+
+    @Test
+    fun anOrdinaryCopyMadeAfterTheEditorWasLeftIsTold() = runTest {
+        val h = harness()
+        val editor = h.editor(id(1))
+        editor.onVisibilityChanged(true)
+        editor.onBodyChange("hello, typed here")
+        h.secureElsewhere()
+        editor.onVisibilityChanged(false)
+        h.store.clear()
+        advanceTimeBy(1_000)
+        assertEquals(setOf("hello, typed here"), h.ordinaryBodies())
+        assertEquals(listOf(copy), h.unseen)
+        assertEquals(copy, h.notices.next())
+        h.notices.seen(copy)
+        runCurrent()
+        assertEquals(emptyList<EditorNotice>(), h.unseen)
+    }
+
+    /** The library refused the text as the user left; a later try of the editor that has gone makes the copy. */
+    @Test
+    fun anOrdinaryCopyMadeByALaterTryIsTold() = runTest {
+        val h = harness()
+        val editor = h.editor(id(1))
+        editor.onVisibilityChanged(true)
+        h.fakes.controls.writeError = LibraryError.RecoveryRequired
+        editor.onBodyChange("hello, typed here")
+        advanceTimeBy(3_000)
+        editor.onVisibilityChanged(false)
+        h.store.clear()
+        runCurrent()
+        h.secureElsewhere()
+        h.fakes.controls.writeError = null
+        advanceTimeBy(EditorViewModel.RETRY_MILLIS + 100)
+        assertEquals(setOf("hello, typed here"), h.ordinaryBodies())
+        assertEquals(listOf(copy), h.unseen)
+    }
+
+    @Test
+    fun aBannerThatCouldBeReadIsNotToldAgain() = runTest {
+        for (reads in listOf(true, false)) {
+            val h = harness()
+            val editor = h.editor(id(1))
+            editor.onVisibilityChanged(true)
+            editor.onBodyChange("hello, typed here")
+            h.secureElsewhere()
+            advanceTimeBy(1_000)
+            assertEquals(true, editor.uiState.value.isKeptAsOrdinary)
+            assertEquals(listOf(copy), h.unseen)
+            advanceTimeBy(if (reads) EditorViewModel.READING_MILLIS else EditorViewModel.READING_MILLIS / 2)
+            // Back was pressed as the banner came: it was gone at once.
+            editor.onVisibilityChanged(false)
+            h.store.clear()
+            advanceTimeBy(EditorViewModel.READING_MILLIS)
+            assertEquals(if (reads) emptyList() else listOf(copy), h.unseen)
+        }
+    }
+
+    /** Saved as the app went to the background: the banner tells it, unless the editor goes before anybody is back. */
+    @Test
+    fun anEditorInTheBackgroundTellsItWhenItIsSeenAgain() = runTest {
+        for (comesBack in listOf(true, false)) {
+            val h = harness()
+            val editor = h.editor(id(1))
+            editor.onBodyChange("hello, typed here")
+            h.secureElsewhere()
+            advanceTimeBy(1_000)
+            assertEquals("a later run would tell it", listOf(copy), h.unseen)
+            val told = async { h.notices.next() }
+            advanceTimeBy(60_000)
+            assertEquals("its banner is still there", false, told.isCompleted)
+            if (comesBack) editor.onVisibilityChanged(true) else h.store.clear()
+            advanceTimeBy(EditorViewModel.READING_MILLIS + 1)
+            assertEquals(if (comesBack) emptyList() else listOf(copy), h.unseen)
+            assertEquals(!comesBack, told.isCompleted)
+            told.cancel()
+            h.store.clear()
+        }
+    }
+
+    @Test
+    fun aCopyThatIsNoLongerOrdinaryNeedsNoWord() = runTest {
+        val h = harness()
+        h.notices.raise(copy, isHeld = false)
+        h.notices.raise(EditorNotice.SecureEditDropped, isHeld = false)
+        runCurrent()
+        assertEquals(EditorNotice.SecureEditDropped, h.notices.next())
+        assertEquals(listOf(EditorNotice.SecureEditDropped), h.unseen)
+    }
+
+    @Test
+    fun secureTextDroppedAfterItsEditorHasGoneIsTold() = runTest {
+        val h = harness()
+        lockedWithUnsavedText(h).onVisibilityChanged(false)
+        h.store.clear()
+        advanceTimeBy(EditorViewModel.LOCKED_TEXT_MILLIS - 60_000)
+        assertEquals(emptyList<EditorNotice>(), h.unseen)
+        advanceTimeBy(60_000)
+        assertEquals(listOf(EditorNotice.SecureEditDropped), h.unseen)
+        assertEquals(EditorNotice.SecureEditDropped, h.notices.next())
+        h.vault.unlock("")
+        advanceTimeBy(5_000)
+        assertEquals("s3cret", h.secureBody(id(2)))
+    }
+
+    @Test
+    fun secureTextThatWasSavedAfterAllIsNotToldAsDropped() = runTest {
+        val h = harness()
+        lockedWithUnsavedText(h)
+        h.store.clear()
+        h.vault.reveal(id(2))
+        advanceTimeBy(EditorViewModel.LOCKED_TEXT_MILLIS * 2)
+        assertEquals("typed here", h.secureBody(id(2)))
+        assertEquals(emptyList<EditorNotice>(), h.unseen)
     }
 
     // Keystrokes that come late
