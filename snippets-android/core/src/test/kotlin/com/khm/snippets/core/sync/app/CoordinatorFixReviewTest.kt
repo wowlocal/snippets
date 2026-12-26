@@ -13,7 +13,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.junit.Ignore
 import org.junit.Test
 import java.io.IOException
 import kotlin.test.assertEquals
@@ -224,7 +223,6 @@ class CoordinatorFixReviewTest {
     // The stop that could not be saved
 
     /** The disk is full when sync stops, and the user turns sync off before it was tried again. */
-    @Ignore("turning sync off saves the switch without the stop that is still unsaved: the next launch does not say why sync is off")
     @Test fun turningSyncOffKeepsTheReasonOfAnUnsavedStop() = phoneTest {
         val cloud = Cloud().apply { account = 1 }
         val phone = git(cloud)

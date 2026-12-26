@@ -415,7 +415,7 @@ class SyncCoordinator(
         return isSaved
     }
 
-    /** The user goes on after a stop nobody could save. What caused it stops the next round again. */
+    /** The stop is saved, or the user goes on after one nobody could save. What caused it stops the next round again. */
     private fun passUnsavedHalt() {
         unsavedHalt = null
         savingOff?.cancel()
@@ -601,11 +601,11 @@ class SyncCoordinator(
             !save {
                 it.copy(
                     isEnabled = isEnabled, unfinishedSwitch = it.unfinishedSwitch.takeIf { isEnabled },
-                    switchedOffBy = it.switchedOffBy.takeUnless { isEnabled },
+                    switchedOffBy = (unsavedHalt?.copy(problem = null) ?: it.switchedOffBy).takeUnless { isEnabled },
                 )
             } -> SyncActionResult.NotSaved
             else -> {
-                if (isEnabled) passUnsavedHalt()
+                passUnsavedHalt()
                 close()
                 openAndSync()
                 SyncActionResult.Done

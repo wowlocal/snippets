@@ -56,6 +56,13 @@
     <string name="dialog_delete_secure_message">This permanently removes the encrypted snippet from this device and, when sync is on, from your other devices.</string>
     <string name="dialog_clipboard_empty_title">Clipboard Is Empty</string>
     <string name="dialog_clipboard_empty_message">Copy some text, then try again.</string>
+    <string name="dialog_start_empty_fetch_title">Start Empty and Fetch from Sync?</string>
+    <string name="dialog_start_empty_fetch_message">This device starts with an empty library and fetches your snippets from %1$s again. Ordinary snippets and changes that were not synced yet are gone with the file.</string>
+    <string name="dialog_start_empty_turns_on">%1$s sync will turn on.</string>
+    <string name="dialog_start_empty_fetch_confirm">Start Empty and Fetch</string>
+    <string name="dialog_start_empty_title">Start with an Empty Library?</string>
+    <string name="dialog_start_empty_message">The ordinary snippets that were on this device are gone with the file. If you have an export or a backup of them, import it instead. Secure snippets stay as they are.</string>
+    <string name="dialog_start_empty_confirm">Start Empty</string>
     <string name="dialog_screen_lock_title">Set a Screen Lock First</string>
     <string name="dialog_screen_lock_message">Secure snippets use this device’s screen lock: fingerprint, face, PIN, pattern or password. Set one in system settings, then try again.</string>
     <string name="dialog_make_ordinary_title">Make This Snippet Ordinary?</string>
@@ -80,6 +87,7 @@
     <string name="snackbar_secure_deleted">Secure snippet deleted.</string>
     <string name="snackbar_deleted_elsewhere">“%1$s” was deleted on another device.</string>
     <string name="snackbar_syncing">Syncing…</string>
+    <string name="snackbar_start_empty_failed">The new library could not be checked. Review Sync, then choose Check Again.</string>
     <string name="snackbar_still_unreadable">The library still can’t be read. Import a complete export first.</string>
     <string name="snackbar_connecting">Connecting to %1$s…</string>
     <string name="snackbar_copied_share_link">Copied share link.</string>

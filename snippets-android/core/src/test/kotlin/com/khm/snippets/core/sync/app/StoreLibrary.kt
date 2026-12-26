@@ -262,7 +262,12 @@ internal class StoreLibrary(
             }
         }
         try {
-            return apply()
+            val outcome = apply()
+            // What the library had like that already changed nothing. The phone has taken it in as well.
+            val left = outcome.run { deferredIds + incompatibleVaultIds + retryIds }.toSet()
+            val unchanged = candidates.filter { it.id !in told && it.id !in left }
+            if (unchanged.isNotEmpty()) onApplied(unchanged)
+            return outcome
         } finally {
             disk.observer = {}
         }

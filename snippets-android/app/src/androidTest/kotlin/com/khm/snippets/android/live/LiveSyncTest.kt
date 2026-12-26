@@ -3,11 +3,13 @@ package com.khm.snippets.android.live
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryEntry
 import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.Outcome
@@ -18,9 +20,12 @@ import com.khm.snippets.android.data.VaultLockCause
 import com.khm.snippets.android.data.VaultResult
 import com.khm.snippets.android.data.VaultWait
 import com.khm.snippets.android.feature.git.GitTags
+import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.sync.SyncTags
 import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
 import com.khm.snippets.android.ui.components.TestTags
+import java.io.File
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -79,9 +84,10 @@ class LiveSyncTest {
 
     private fun LiveApp.bodies(): List<String> = entries().map { body(it) }.sorted()
 
-    private fun LiveApp.sync() = assertEquals(
-        "${container.sync.status.value}", Outcome.Success(Unit), runBlocking { container.sync.syncNow() },
-    )
+    private fun LiveApp.sync() {
+        val result = runBlocking { container.sync.syncNow() }
+        assertEquals("${container.sync.status.value}", Outcome.Success(Unit), result)
+    }
 
     private fun LiveApp.state(): SyncState = container.sync.status.value.state
 
@@ -324,6 +330,66 @@ class LiveSyncTest {
                 assertEquals(expected, first.bodies())
             }
         }
+    }
+
+    @Test
+    fun aLibraryFileThatIsGoneIsFetchedAgain() {
+        val repository = GitHost.newRepository()
+        LiveApp(rule).use { app ->
+            app.createLibrary(repository)
+            val token = app.write("Token", "s3cret", isSecure = true)
+            app.write("One", "one")
+            app.sync()
+            app.loseLibrary()
+            app.startEmpty("Start Empty and Fetch from Sync")
+            app.waitUntil("everything is back") { app.state() is SyncState.Idle && app.entries().size == 2 }
+            assertEquals(listOf("one", "s3cret"), app.bodies())
+            app.write("Two", "two")
+            app.sync()
+            app.launch()
+            assertEquals("nothing was deleted anywhere", listOf("one", "s3cret", "two"), app.bodies())
+            assertTrue(app.entry(token)!!.isSecure)
+        }
+    }
+
+    @Test
+    fun aLibraryFileThatIsGoneIsReplacedByAnEmptyOneWithoutAConnection() {
+        val repository = GitHost.newRepository()
+        LiveApp(rule).use { app ->
+            app.createLibrary(repository)
+            app.write("One", "one")
+            app.sync()
+            runBlocking {
+                assertTrue(app.container.sync.setEnabled(false) is Outcome.Success)
+                app.container.gitSetup.disconnect()
+                app.container.sync.connectionsChanged()
+            }
+            val before = repository.commits()
+            app.loseLibrary()
+            app.startEmpty("Start with an Empty Library")
+            app.waitUntil("empty") { app.container.library.snapshot.value.availability == LibraryAvailability.Ready }
+            assertEquals(emptyList<String>(), app.bodies())
+            app.write("New", "new")
+            app.launch()
+            assertEquals(listOf("new"), app.bodies())
+            assertEquals(before, repository.commits())
+        }
+    }
+
+    private fun LiveApp.loseLibrary() {
+        leave()
+        disk.isFull = true
+        container.appScope.cancel()
+        assertTrue(File(root, "snippets.json").delete())
+        launch()
+        waitForText(LibraryTags.EMPTY_AREA + TestTags.Empty.TITLE, "Library Recovery Required")
+    }
+
+    private fun LiveApp.startEmpty(label: String) {
+        rule.onNode(hasText(label)).performScrollTo()
+        press(LibraryTags.EMPTY_AREA + TestTags.Empty.ACTION_2)
+        waitFor("dialog.start-empty")
+        press(TestTags.DIALOG_CONFIRM)
     }
 
     private companion object {

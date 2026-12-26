@@ -721,7 +721,7 @@ class EditorViewModel(
             is AppDialog.MakeOrdinary -> viewModelScope.launch { convert(madeSecure = false) { operations.makeOrdinary(id) } }
             AppDialog.ScreenLockRequired -> effectChannel.send(EditorEffect.OpenSecuritySettings)
             is AppDialog.Error -> dialog.recovery?.let { effectChannel.send(EditorEffect.OpenSettings(it.pane)) }
-            AppDialog.ClipboardEmpty, is AppDialog.StartSync, is AppDialog.SyncOptInPrompt -> Unit
+            AppDialog.ClipboardEmpty, is AppDialog.StartSync, is AppDialog.SyncOptInPrompt, is AppDialog.StartEmpty -> Unit
         }
     }
 

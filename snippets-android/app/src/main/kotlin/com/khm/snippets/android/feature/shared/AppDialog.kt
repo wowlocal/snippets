@@ -54,6 +54,14 @@ sealed interface AppDialog {
     @Immutable
     data class StartSync(val provider: UiText, val destination: UiText, val snippetCount: Int, val plainText: Boolean) : AppDialog
 
+    /**
+     * The library file is gone, and the user starts with an empty one.
+     *
+     * @param provider Where the synced snippets are fetched from again; null without one.
+     */
+    @Immutable
+    data class StartEmpty(val provider: UiText?, val turnsSyncOn: Boolean) : AppDialog
+
     @Immutable
     data object ScreenLockRequired : AppDialog
 
@@ -113,6 +121,22 @@ fun AppDialogHost(
                 dismissLabel = stringResource(R.string.action_cancel),
                 onDismiss = onDismiss,
                 confirmLabel = stringResource(R.string.dialog_switch_confirm),
+                onConfirm = { onConfirm(dialog) },
+            )
+        }
+        is AppDialog.StartEmpty -> {
+            val provider = dialog.provider?.resolve()
+            ConfirmDialog(
+                tag = "dialog.start-empty",
+                title = stringResource(if (provider != null) R.string.dialog_start_empty_fetch_title else R.string.dialog_start_empty_title),
+                paragraphs = listOfNotNull(
+                    if (provider != null) stringResource(R.string.dialog_start_empty_fetch_message, provider) else null,
+                    if (provider != null && dialog.turnsSyncOn) stringResource(R.string.dialog_start_empty_turns_on, provider) else null,
+                    if (provider == null) stringResource(R.string.dialog_start_empty_message) else null,
+                ),
+                dismissLabel = stringResource(R.string.action_cancel),
+                onDismiss = onDismiss,
+                confirmLabel = stringResource(if (provider != null) R.string.dialog_start_empty_fetch_confirm else R.string.dialog_start_empty_confirm),
                 onConfirm = { onConfirm(dialog) },
             )
         }

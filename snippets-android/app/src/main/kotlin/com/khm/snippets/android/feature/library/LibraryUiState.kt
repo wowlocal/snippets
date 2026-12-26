@@ -45,7 +45,7 @@ sealed interface LibraryEmptyUi {
     data class FirstFetchStalled(val sentence: UiText, val action: StalledAction) : LibraryEmptyUi
 
     @Immutable
-    data class Quarantined(val sentence: UiText, val isMissing: Boolean = false) : LibraryEmptyUi
+    data class Quarantined(val sentence: UiText, val missing: MissingLibrary? = null) : LibraryEmptyUi
 
     @Immutable
     data class NoResults(val hasFilters: Boolean) : LibraryEmptyUi
@@ -53,6 +53,15 @@ sealed interface LibraryEmptyUi {
     @Immutable
     data object NoFilterMatch : LibraryEmptyUi
 }
+
+/**
+ * The library file is gone, so there is nothing to preserve.
+ *
+ * @param canStartEmpty Not once an import waits for its review: starting empty would drop it.
+ * @param canFetch A sync provider is connected: what was synced comes back from there.
+ */
+@Immutable
+data class MissingLibrary(val canStartEmpty: Boolean, val canFetch: Boolean)
 
 /** What fills the list area. */
 @Immutable

@@ -135,7 +135,7 @@
     <string name="sync_halt_guidance_remote_reset">No local data was deleted or re-uploaded. Choose Restore only on the device whose current library should repopulate the cloud.</string>
     <string name="sync_halt_guidance_backend_refused">Usually the cloud service is not configured for this app, the account is out of space, or one snippet is too large. None of them is fixed by waiting.</string>
     <string name="sync_halt_guidance_quarantined">Import an exported library or a backup, then choose Check Again. The library that could not be read stays as it is.</string>
-    <string name="sync_halt_guidance_library_missing">Import an exported library or a backup, then choose Check Again. Snippets will not treat the missing library as an empty one.</string>
+    <string name="sync_halt_guidance_library_missing">Import an exported library or a backup, then choose Check Again. Or start with an empty library from the library screen.</string>
     <string name="sync_halt_guidance_vault_unreadable">Restore or repair the secure vault, then choose Check Again.</string>
     <string name="sync_halt_guidance_schema_too_new">Update Snippets on this device.</string>
     <string name="sync_halt_detail_deletion">cloud sync wants to delete %1$d of %2$d snippets. Sync stopped before finishing. If you apply all of it, at least %3$d snippets stay. Up to %4$d deletions need no confirmation</string>
