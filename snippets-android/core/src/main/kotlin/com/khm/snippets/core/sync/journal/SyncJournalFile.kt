@@ -121,8 +121,11 @@ class SyncJournalFile(
     /** [write] for a caller that already holds the library guard. */
     fun writeWhileHolding(held: LibraryGuard.Held, journal: SyncJournal): SyncJournalWrite {
         guard.requireHeldBy(held)
-        return encoded(journal) { store(journal, it) }
+        return writeInsideTransaction(journal)
     }
+
+    /** The caller holds the guard and cannot prove it. */
+    internal fun writeInsideTransaction(journal: SyncJournal): SyncJournalWrite = encoded(journal) { store(journal, it) }
 
     private inline fun encoded(journal: SyncJournal, store: (ByteArray) -> SyncJournalWrite): SyncJournalWrite {
         val envelopes = SyncJournalCodec.EncodedEnvelopes(latestEnvelopes)

@@ -56,10 +56,10 @@ Orchestrator's running plan. Updated as waves finish.
 | `wire`, `sync.transport`, `sync.testing`, `state`, `sync.base`, `library`, `merge`, `search`, `placeholders`, `assist`, `interchange`, `settings` | done, independent review running |
 | `vault`, `backup` | done; on `LibraryTransaction` |
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
-| `sync.engine` | in progress (`android/engine`) |
+| `sync.engine` | done; compared with the real Swift engine; independent review running |
 | `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | after engine and store |
+| `sync.app` (bridge, coordinator, provider selection) | in progress (`android/coordinator`) |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
 | `:app` | runs on the real store, vault, backup and Keystore; missing: coordinator, and the Sync, Git and iCloud screens |
@@ -98,6 +98,18 @@ Orchestrator's running plan. Updated as waves finish.
   library changed mid-round), the next round publishes the copy's deletion. Checkpoint repair also
   drops an edit that was offered but never reached the server. Six smaller journal/engine defects
   in the same report. Fixed in Kotlin; the owner was asked about the Apple apps on 2026-12-25.
+- More Swift sync defects from the engine port (Kotlin avoids them):
+  - Swift sends the frozen first version of a conflict copy over a later one. Two Swift devices can
+    then swap versions for ever (one shared-library run ended so), and a simulation lost the newer text.
+  - A text restored by undo can be replaced when the reply to its deletion or edit was lost.
+  - Losing versions attached again after a clean-up are published again: a Swift device stopped for
+    good at its own evidence.
+  - A conflict copy that is made ordinary, deleted and restored within moments loses its provenance
+    and stops every other device.
+  - A recovered library that still carries an unsealed losing version stops in every round (read, not
+    reproduced in Swift).
+  - Repairs and key changes forget confirmed ancestors; a new halt can be dropped or cleared by an
+    unrelated recovery.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
   Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
   Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
@@ -130,6 +142,12 @@ Orchestrator's running plan. Updated as waves finish.
 - `GitSyncTransportDataPlaneTest.aBatchOfLargeRecordsIsSplitByItsSize` failed once on Mojo and never
   since (50 runs under load, three more full suites). It needs 200 to 300 MB, and the test JVM had 512 MB:
   it has 1 GB now, and a failure prints its exception.
+- Engine: `journal.json` has an optional key `arrivals`; a build from before it stops at the file as
+  unreadable. No released build is affected.
+- `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
+  The engine stops at that, so every real transport has to mark each page.
+- Tests with a wall-clock limit fail when the Mac is overloaded (three did at load 167 and passed on
+  Mojo). Repeat them there before looking for a defect.
 - Gboard shows the text of a sensitive clip in its suggestion strip (seen on the API 35 emulator),
   although the clip carries `EXTRA_IS_SENSITIVE` and the system's own overlay hides it.
 

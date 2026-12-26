@@ -509,7 +509,7 @@ class LibraryTransactionTest {
                 return f
             }
             val clean = prepare()
-            clean.transaction.perform(2_000, scenario.body)
+            clean.transaction.perform(2_000, body = scenario.body)
             val steps = clean.io.mutations
             assertTrue(steps > 0, "${scenario.label} wrote nothing")
             val after = clean.libraryIds().toSet() to (clean.vaultIds()?.toSet() ?: emptySet())
@@ -520,7 +520,7 @@ class LibraryTransactionTest {
                 val f = prepare()
                 if (crashAfter) f.io.crashAfter = step else f.io.crashBefore = step
                 val label = "${scenario.label}: crash ${if (crashAfter) "after" else "before"} step $step of $steps"
-                assertFailsWith<SimulatedCrash>(label) { f.transaction.perform(2_000, scenario.body) }
+                assertFailsWith<SimulatedCrash>(label) { f.transaction.perform(2_000, body = scenario.body) }
                 assertTrue(!s.locations.guard.isHeld, label)
 
                 val libraryIds = f.libraryIds().toSet()

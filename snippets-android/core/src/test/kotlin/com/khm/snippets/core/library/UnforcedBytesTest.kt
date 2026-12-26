@@ -89,11 +89,11 @@ class UnforcedBytesTest {
         val transaction = LibraryTransaction(s.locations, disk.io, disk.io)
         val add = { contents: LibraryTransaction.Contents -> contents.change(snippets = listOf(testSnippet(2))) }
         repeat(2) {
-            val failure = assertFailsWith<LibraryTransaction.Failure.WriteFailed> { transaction.perform(1_000, add) }
+            val failure = assertFailsWith<LibraryTransaction.Failure.WriteFailed> { transaction.perform(1_000, body = add) }
             assertEquals(LibraryTransaction.Failure.WriteFailed.Step.WRITE_LIBRARY, failure.step)
         }
         disk.heal()
-        assertFalse(transaction.perform(1_000, add).wroteLibrary)
+        assertFalse(transaction.perform(1_000, body = add).wroteLibrary)
         assertEquals(setOf("snippets.json", "vault.json"), disk.io.forced.toSet())
     }
 
@@ -106,12 +106,12 @@ class UnforcedBytesTest {
             contents.change(snippets = emptyList(), vault = vaultDocument(moved), marker = LibraryTransaction.CrashMarker.Promoting(moving.id))
         }
         repeat(2) {
-            assertFailsWith<LibraryTransaction.Failure.WriteFailed> { transaction.perform(1_000, promote) }
+            assertFailsWith<LibraryTransaction.Failure.WriteFailed> { transaction.perform(1_000, body = promote) }
             assertEquals(listOf(moving.id), LibraryWriter(s.locations).read().snippets.map { it.id }, "the source stays while the destination may vanish")
         }
         disk.heal()
         disk.io.beforeMutation = { _, file -> if (file.name == "snippets.json") assertTrue("vault.json" in disk.io.forced) }
-        assertTrue(transaction.perform(1_000, promote).wroteLibrary)
+        assertTrue(transaction.perform(1_000, body = promote).wroteLibrary)
         assertTrue(LibraryWriter(s.locations).read().snippets.isEmpty())
     }
 

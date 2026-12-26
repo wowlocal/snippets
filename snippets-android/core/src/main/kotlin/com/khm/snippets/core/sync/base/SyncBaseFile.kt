@@ -124,6 +124,11 @@ class SyncBaseFile(
     /** [write] for a caller that already holds the library guard. */
     fun writeWhileHolding(held: LibraryGuard.Held, base: SyncBase): SyncBaseWrite {
         guard.requireHeldBy(held)
+        return writeInsideTransaction(base)
+    }
+
+    /** The caller holds the guard and cannot prove it. */
+    internal fun writeInsideTransaction(base: SyncBase): SyncBaseWrite {
         val data = try {
             SyncBaseCodec.encode(base)
         } catch (failure: SyncBaseCodec.EncodeFailure) {

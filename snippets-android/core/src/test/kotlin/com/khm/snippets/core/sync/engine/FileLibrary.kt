@@ -33,22 +33,20 @@ internal class FileLibrary(
     private val now: () -> Double = AppleTime::now,
     /** What base and journal say, for a move into or out of the vault. */
     private val agreed: () -> Map<UUID, SyncEnvelope> = { emptyMap() },
-) : SyncLibraryAccess {
+) : UserLibrary {
 
     var files: LibrarySnapshot = LibrarySnapshot(emptyList(), vault?.document()).reread()
         private set
-    var sidecar: ProjectionSidecar? = null
+    override var sidecar: ProjectionSidecar? = null
         private set
 
-    var isUnlocked = true
+    override var isUnlocked = true
     private val key: VaultKey get() = if (vault == null || !isUnlocked) VaultKey.Locked else vault.open
     private val clock = HlcGenerator(deviceId) { AppleTime.hlcMillis(now()) }
 
-    /** Runs between reading the library for a merge and applying the merge. */
-    var beforeApply: () -> Unit = {}
+    override var beforeApply: suspend () -> Unit = {}
 
-    /** Told what an apply changed, inside the transaction. */
-    var onApplied: (List<SyncEnvelope>) -> Unit = {}
+    override var onApplied: (List<SyncEnvelope>) -> Unit = {}
 
     override val supportsSecureConflictMaterialization: Boolean get() = vault != null
 
@@ -58,7 +56,7 @@ internal class FileLibrary(
         if (projected.sidecar != sidecar) disk.step("library:sidecar") { sidecar = projected.sidecar }
         return SyncLibrarySnapshot(
             projected.envelopes, projected.installedConflictPrerequisiteHashes,
-            projected.sidecar.envelopes.filterValues { it.deleted }.keys, projected::primaryState,
+            projected.sidecar.envelopes.filterValues { it.deleted }.keys, primaryStates = projected::primaryState,
         )
     }
 
@@ -123,17 +121,18 @@ internal class FileLibrary(
 
     // What the user does. Not steps: the user does nothing while the process is dead.
 
-    val liveIds: Set<UUID> get() = files.liveIds
+    override val ordinary: List<Snippet> get() = files.snippets
+    override val liveIds: Set<UUID> get() = files.liveIds
 
-    fun isSecure(id: UUID): Boolean = files.vault?.record(id) != null
+    override fun isSecure(id: UUID): Boolean = files.vault?.record(id) != null
 
-    fun body(id: UUID): String = files.vault?.record(id)?.let(vault!!::reveal) ?: files.snippets.single { it.id == id }.content
+    override fun body(id: UUID): String = files.vault?.record(id)?.let(vault!!::reveal) ?: files.snippets.single { it.id == id }.content
 
-    fun bodies(): Map<UUID, String> = liveIds.associateWith(::body)
+    override fun snippet(id: UUID): Snippet = files.vault?.record(id)?.shell ?: files.snippets.single { it.id == id }
 
-    fun snippet(id: UUID): Snippet = files.vault?.record(id)?.shell ?: files.snippets.single { it.id == id }
+    override fun projected(agreed: Map<UUID, SyncEnvelope>): Map<UUID, SyncEnvelope> = project(agreed).envelopes
 
-    fun add(id: UUID, body: String, name: String = "", keyword: String = "", tags: List<String> = emptyList(), secure: Boolean = false) {
+    override suspend fun add(id: UUID, body: String, name: String, keyword: String, tags: List<String>, secure: Boolean) {
         val time = now()
         if (secure) {
             val record = VaultRecord(
@@ -146,13 +145,7 @@ internal class FileLibrary(
         }
     }
 
-    fun edit(
-        id: UUID,
-        body: String? = null,
-        name: String? = null,
-        tags: List<String>? = null,
-        isPinned: Boolean? = null,
-    ) {
+    override suspend fun edit(id: UUID, body: String?, name: String?, tags: List<String>?, isPinned: Boolean?) {
         val time = now()
         val record = files.vault?.record(id)
         if (record == null) {
@@ -178,20 +171,23 @@ internal class FileLibrary(
     /** What an Undo needs to put the record back. */
     class Deleted(val snippet: Snippet?, val record: VaultRecord?)
 
-    fun delete(id: UUID): Deleted {
+    override suspend fun delete(id: UUID): Deleted {
         val deleted = Deleted(files.snippets.firstOrNull { it.id == id }, files.vault?.record(id))
         change(files.snippets.filter { it.id != id }, files.vault?.records.orEmpty().filter { it.id != id })
         return deleted
     }
 
-    fun restore(deleted: Deleted) =
+    override suspend fun restore(deleted: Any): Boolean {
+        deleted as Deleted
         change(files.snippets + listOfNotNull(deleted.snippet), files.vault?.records.orEmpty() + listOfNotNull(deleted.record))
+        return true
+    }
 
     private fun move(id: UUID): SyncEnvelope = SecureMoves.source(
         id, files.snippets, files.vault!!.records, vault!!.kid, deviceId, sidecar?.envelopes.orEmpty(), agreed(),
     )
 
-    fun promote(id: UUID) {
+    override suspend fun promote(id: UUID) {
         val snippet = files.snippets.single { it.id == id }
         val time = now()
         val source = move(id)
@@ -207,7 +203,7 @@ internal class FileLibrary(
         change(files.snippets.filter { it.id != id }, files.vault!!.records + promotion.record)
     }
 
-    fun demote(id: UUID) {
+    override suspend fun demote(id: UUID) {
         val record = files.vault!!.record(id)!!
         sidecar = (sidecar ?: ProjectionSidecar.EMPTY).recording(listOf(move(id)))
         change(
@@ -216,8 +212,7 @@ internal class FileLibrary(
         )
     }
 
-    /** Another library file in place of this one, as after a damaged one was restored from a copy. */
-    fun replaceSnippets(snippets: List<Snippet>) = change(snippets = snippets)
+    override suspend fun replaceSnippets(snippets: List<Snippet>) = change(snippets = snippets)
 
     private fun change(snippets: List<Snippet> = files.snippets, records: List<VaultRecord> = files.vault?.records.orEmpty()) {
         files = LibrarySnapshot(snippets, files.vault?.copy(records = records)).reread()

@@ -1278,7 +1278,7 @@ class SecureSnippetStore(
         // a pre-lock hook on another thread would otherwise wait on this transaction.
         val key = session.currentKey()
         val outcome = try {
-            runTransaction { contents ->
+            runTransaction(::setDocument) { contents ->
                 val vault = contents.vault
                 if (vault == null || vault.kid != document.kid || vault.vaultSalt != document.vaultSalt) {
                     throw Failure.SetupChanged()
@@ -1303,7 +1303,7 @@ class SecureSnippetStore(
         } finally {
             key.fill(0)
         }
-        adopt(outcome.vault, notifyChange = true)
+        notifyChanged()
         return id
     }
 
@@ -1398,7 +1398,7 @@ class SecureSnippetStore(
         val document = requireDocument()
         val key = session.currentKey()
         val outcome = try {
-            runTransaction { contents ->
+            runTransaction(::setDocument) { contents ->
                 val index = contents.snippets.indexOfFirst { it.id == snippetId }
                 if (index < 0) throw Failure.NoSuchRecord()
                 val vault = contents.vault ?: document
@@ -1445,7 +1445,7 @@ class SecureSnippetStore(
         } finally {
             key.fill(0)
         }
-        adopt(outcome.vault, notifyChange)
+        if (notifyChange) notifyChanged()
     }
 
     /**
@@ -1458,7 +1458,7 @@ class SecureSnippetStore(
         requireDocument()
         val key = session.currentKey()
         val outcome = try {
-            runTransaction { contents ->
+            runTransaction(::setDocument) { contents ->
                 val vault = contents.vault ?: throw Failure.NotSecure()
                 val index = vault.records.indexOfFirst { it.id == recordId }
                 if (index < 0) throw Failure.NotSecure()
@@ -1496,7 +1496,7 @@ class SecureSnippetStore(
         } finally {
             key.fill(0)
         }
-        adopt(outcome.vault, notifyChange)
+        if (notifyChange) notifyChanged()
     }
 
     /** Announces a move whose notification was deferred until both stores had been reloaded. */
@@ -1616,7 +1616,7 @@ class SecureSnippetStore(
     fun reconcileInterruptedMove(): Int {
         if (isUnreadable) return 0
         val outcome = try {
-            runTransaction { contents ->
+            runTransaction(::setDocument) { contents ->
                 // Read under the lock, unlike Swift's single actor, so that a move that is
                 // finishing on another thread is not mistaken for an interrupted one.
                 val marker = transaction.pendingMarker()
@@ -1639,7 +1639,7 @@ class SecureSnippetStore(
         } catch (_: Exception) {
             return 0
         }
-        if (outcome.value > 0) adopt(outcome.vault, notifyChange = true)
+        if (outcome.value > 0) notifyChanged()
         return outcome.value
     }
 
@@ -1704,24 +1704,26 @@ class SecureSnippetStore(
     /** A vault-only change. Takes the shared lock, because a concurrent promotion touches this file too. */
     private fun mutateVault(change: (VaultDocument) -> VaultDocument) {
         if (isUnreadable) throw Failure.VaultUnreadable("the vault could not be read")
+        val before = document
         val updated = try {
-            vaultFile.update(lockTimeoutMillis) { current -> change(current ?: throw Failure.NoSuchRecord()) }
+            vaultFile.update(lockTimeoutMillis, ::setDocument) { current -> change(current ?: throw Failure.NoSuchRecord()) }
         } catch (failure: VaultFileError) {
             throw Failure.Transaction(failure.message ?: "the vault could not be written")
         }
         // Only a real change is announced: on the content path this runs on every keystroke.
-        val changed = updated != document
-        setDocument(updated)
-        if (changed) notifyChanged()
+        if (updated != before) notifyChanged()
     }
 
     /**
      * Runs [body] in the two-file transaction. File and crypto failures become
      * [Failure.Transaction]; what [body] throws otherwise propagates unchanged.
      */
-    internal fun <T> runTransaction(body: (LibraryTransaction.Contents) -> LibraryTransaction.Change<T>): LibraryTransaction.Outcome<T> =
+    internal fun <T> runTransaction(
+        adopt: (VaultDocument?) -> Unit = {},
+        body: (LibraryTransaction.Contents) -> LibraryTransaction.Change<T>,
+    ): LibraryTransaction.Outcome<T> =
         try {
-            transaction.perform(lockTimeoutMillis, body)
+            transaction.perform(lockTimeoutMillis, adopt, body)
         } catch (failure: LibraryTransaction.Failure) {
             throw Failure.Transaction(failure.message ?: "the library could not be written")
         } catch (failure: SnippetCrypto.Failure) {
@@ -1730,11 +1732,8 @@ class SecureSnippetStore(
             throw Failure.Transaction(refused.detail)
         }
 
-    /** Takes over the vault a transaction left on disk. */
-    internal fun adopt(vault: VaultDocument?, notifyChange: Boolean) {
-        setDocument(vault)
-        if (notifyChange) notifyChanged()
-    }
+    /** Takes over the vault a sync round writes. Called while the round's transaction holds the library guard. */
+    internal fun adopt(vault: VaultDocument?) = setDocument(vault)
 
     companion object {
 

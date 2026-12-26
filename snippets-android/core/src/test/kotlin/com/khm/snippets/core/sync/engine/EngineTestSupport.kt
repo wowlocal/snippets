@@ -17,6 +17,7 @@ import com.khm.snippets.core.state.RecoveryClaimOwners
 import com.khm.snippets.core.state.RecoveryContext
 import com.khm.snippets.core.state.SyncState
 import com.khm.snippets.core.state.SyncStateCodec
+import com.khm.snippets.core.vault.VaultFileIo
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.base.SyncBaseCodec
 import com.khm.snippets.core.sync.journal.SyncJournal
@@ -54,7 +55,7 @@ internal class ProcessDeath : Error("the process died here")
  * The durable half of one device, in memory. Everything that survives a restart is changed
  * through [step], which can be told to fail, or to be the last thing the process did.
  */
-internal class TestDisk : DurableFileIo {
+internal class TestDisk : DurableFileIo, VaultFileIo {
 
     private val contents = HashMap<File, ByteArray>()
 
@@ -77,6 +78,12 @@ internal class TestDisk : DurableFileIo {
     /** Runs after each step that happened, also when it was the last. */
     var afterStep: (String) -> Unit = {}
 
+    /** The same, for the library that is applying something at the moment. */
+    var observer: (String) -> Unit = {}
+
+    /** While this is true nothing is a step: what the user does is over before the process dies. */
+    var isQuiet = false
+
     fun dieAt(step: Int, after: Boolean) {
         remaining = step
         dieAfter = after
@@ -93,6 +100,7 @@ internal class TestDisk : DurableFileIo {
     @Synchronized
     fun <T> step(name: String, action: () -> T): T {
         if (isDead) throw ProcessDeath()
+        if (isQuiet) return action()
         beforeStep(name)
         val isLast = remaining > 0 && --remaining == 0
         if (isLast && !dieAfter) die()
@@ -100,6 +108,7 @@ internal class TestDisk : DurableFileIo {
         val result = action()
         log.add(name)
         afterStep(name)
+        observer(name)
         if (isLast) die()
         return result
     }
@@ -124,7 +133,9 @@ internal class TestDisk : DurableFileIo {
 
     override fun removeDurably(file: File) = step("remove:${file.name}") { remove(file) }
 
-    override fun moveAside(source: File, destination: File) = error("nothing here moves files")
+    override fun moveAside(source: File, destination: File) = step("move:${source.name}") {
+        contents[destination.absoluteFile] = contents.remove(source.absoluteFile) ?: throw IOException("nothing to move")
+    }
 
     @Synchronized
     override fun exists(file: File): Boolean = file.absoluteFile in contents
@@ -272,6 +283,7 @@ internal open class HookedTransport(val inner: SyncTransport) : SyncTransport by
 /** What the engine reported. An unexpected failure is a bug unless a test says otherwise. */
 internal class RecordingEvents : SyncEngineEvents {
     val consumed = HashSet<UUID>()
+    var onConsumed: (Set<UUID>) -> Unit = {}
     var unsavedHalts = 0
     val reports = ArrayList<SyncRoundReport>()
     val unexpected = ArrayList<Exception>()
@@ -279,6 +291,7 @@ internal class RecordingEvents : SyncEngineEvents {
 
     override fun userDeletionIntentsConsumed(ids: Set<UUID>) {
         consumed.addAll(ids)
+        onConsumed(ids)
     }
 
     override fun safetyHaltNotSaved() {
@@ -306,22 +319,33 @@ internal class TestClock(var time: Double = MergeFixtures.unix(1_000.0)) : () ->
 internal class TestDevice<L : SyncLibraryAccess>(
     val name: String,
     val transport: SyncTransport,
-    val sealer: BlobSealer,
+    sealer: BlobSealer,
     private val dispatcher: CoroutineDispatcher,
     val disk: TestDisk = TestDisk(),
-    makeLibrary: (TestDisk) -> L,
+    makeLibrary: (TestDisk, StorageLocations) -> L,
 ) {
-    val library: L = makeLibrary(disk)
 
     // Never a real folder: the unreadable-record store is the only code that would create one.
     val storage = StorageLocations(File("/nowhere/snippets-engine-test/${UUID.randomUUID()}"))
     val provider = storage.protocolLocations("0123456789abcdef0123456789abcdef")!!
+    val library: L = makeLibrary(disk, storage)
+    var sealer: BlobSealer = sealer
+        private set
     var events = RecordingEvents()
     val clock = TestClock()
 
     /** One process launch. A test that restarts the app replaces it. */
     var owners = RecoveryClaimOwners(UUID.randomUUID())
     val marker = LibraryQuarantineMarker(storage, disk)
+
+    /** Another transport key, which no engine has adopted yet. */
+    private var keyAdopted: (suspend () -> Unit)? = null
+
+    /** From the next launch on this device seals with [next]. */
+    fun changeKey(next: BlobSealer) {
+        sealer = next
+        keyAdopted = { disk.step("key") { keyAdopted = null } }
+    }
 
     suspend fun engine(
         followUpRounds: Int = 0,
@@ -330,12 +354,17 @@ internal class TestDevice<L : SyncLibraryAccess>(
         dispatchers: SyncEngineDispatchers = SyncEngineDispatchers(dispatcher, dispatcher),
     ): SyncEngine = SyncEngine.open(
         transport, library, sealer, SyncEngineFiles(storage, provider, disk, lockTimeoutMillis = 20), name, owners, dispatchers,
-        events, followUpRounds, clock,
-    )
+        events, followUpRounds, keyAdopted, now = clock,
+    ).also { engine ->
+        val library = this.library as? UserLibrary ?: return@also
+        library.attach(engine)
+        events.onConsumed = library::deletionsConsumed
+    }
 
     /** The app starts again: everything in memory is gone. */
     suspend fun relaunched(followUpRounds: Int = 0): SyncEngine {
         disk.revive()
+        (library as? UserLibrary)?.restart()
         owners = RecoveryClaimOwners(UUID.randomUUID())
         return engine(followUpRounds)
     }
@@ -371,12 +400,12 @@ internal class EngineTestScope(scope: CoroutineScope) : CoroutineScope by scope 
     val sealer: BlobSealer = testSealer()
 
     fun valueDevice(name: String = "aaaaaaa1", transport: SyncTransport = InMemoryTransport(), sealer: BlobSealer = this.sealer) =
-        TestDevice(name, transport, sealer, dispatcher) { ValueLibrary(it) }
+        TestDevice(name, transport, sealer, dispatcher) { disk, _ -> ValueLibrary(disk) }
 
     /** A device with the files of the app, ordinary and, with a [vault], secure. */
     fun fileDevice(name: String, transport: SyncTransport, vault: TestVault? = null): SimpleFileDevice {
         lateinit var device: SimpleFileDevice
-        device = TestDevice(name, transport, sealer, dispatcher) { disk ->
+        device = TestDevice(name, transport, sealer, dispatcher) { disk, _ ->
             FileLibrary(disk, name, vault, { AppleTime.fromUnixMillis(1_790_000_000_000) }) {
                 if (device.hasBase) device.journal.projectionKnowledge(device.base).envelopes else emptyMap()
             }
@@ -388,7 +417,8 @@ internal class EngineTestScope(scope: CoroutineScope) : CoroutineScope by scope 
 
     fun open(record: WireRecord): SyncEnvelope = WireCodec.open(record, sealer)
 
-    fun InMemoryTransport.held(): Map<UUID, SyncEnvelope> = snapshot.associate { it.id to open(it) }
+    fun InMemoryTransport.held(sealer: BlobSealer = this@EngineTestScope.sealer): Map<UUID, SyncEnvelope> =
+        snapshot.associate { it.id to WireCodec.open(it, sealer) }
 
     fun InMemoryTransport.submitted(after: Int = 0): List<List<SyncEnvelope>> = submittedBatches.drop(after).map { it.map(::open) }
 }
