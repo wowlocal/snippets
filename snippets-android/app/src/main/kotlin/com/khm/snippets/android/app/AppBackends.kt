@@ -15,6 +15,7 @@ import com.khm.snippets.android.platform.AppAuthenticator
 import com.khm.snippets.android.platform.DeviceVaultAuthenticator
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.android.platform.sync.GitFlowStore
+import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.core.diagnostics.Diagnostics
 import com.khm.snippets.core.vault.VaultKeyStore
 import kotlinx.coroutines.CoroutineScope
@@ -46,8 +47,21 @@ interface AppBackends {
     /** The app came back: the screen lock, a file or free space may have changed meanwhile. */
     suspend fun onForegrounded()
 
+    /** The app left the foreground. Its last edits are still being saved. */
+    fun onBackgrounded()
+
     /** The library is saved and the app is in the background: the last chance to hand a change to sync. */
     suspend fun onLibrarySaved()
+
+    /** Whether sync was on when the app was last used. There before the library is. */
+    suspend fun isSyncLeftOn(): Boolean
+
+    /**
+     * For the system, which may have started this process only for it. Waits until the library is open.
+     *
+     * @return false when trying again later may help.
+     */
+    suspend fun runSyncTask(task: SyncTask): Boolean
 }
 
 /** What an implementation of [AppBackends] gets from the [AppContainer]. */

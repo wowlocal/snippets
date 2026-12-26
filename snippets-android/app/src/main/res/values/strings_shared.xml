@@ -37,6 +37,7 @@
     <string name="error_vault_no_key">No vault key is available on this device.</string>
     <string name="error_vault_key_not_on_device">The key for your secure snippets is not on this device yet. Restore it with your recovery key under Secure Snippets, or, for a Git library, choose Set Up Secure Snippets in the Git repository screen.</string>
     <string name="error_vault_git_setup_required">Secure snippets are not set up for your Git library on this device yet. Open Sync settings, then the Git repository, and choose Set Up Secure Snippets. If it isn’t offered there, finish connecting the repository first.</string>
+    <string name="error_vault_icloud_setup_required">Secure snippets have to be set up on your Apple device first. Then link this device again with a new code.</string>
     <string name="error_vault_newer_metadata">This secure snippet contains metadata from a newer version. Update Snippets before making it ordinary.</string>
     <string name="error_vault_keyword_exists">That keyword already exists.</string>
     <string name="error_vault_invalid_text">The secure snippet does not contain valid text.</string>

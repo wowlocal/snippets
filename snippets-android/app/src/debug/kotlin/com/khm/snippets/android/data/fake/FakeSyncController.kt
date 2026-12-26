@@ -11,16 +11,10 @@ import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.SyncSwitchPhase
 import com.khm.snippets.core.clock.AppleTime
-import com.khm.snippets.core.git.GitSyncBusyException
-import com.khm.snippets.core.git.GitSyncCoordination
-import com.khm.snippets.core.git.GitSyncRoundResult
-import com.khm.snippets.core.sync.engine.SyncHoldReason
-import com.khm.snippets.core.sync.transport.SyncCursor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.UUID
 
 /**
  * [SyncController] that syncs nothing. A fresh one is "not set up"; tests and the debug launch
@@ -57,7 +51,6 @@ class FakeSyncController(
 
     /** Sync cannot be stopped: another change is running. */
     @Volatile var isBusy = false
-    @Volatile var hasUnfinishedSwitch = false
 
     /** What the setups have saved. */
     @Volatile var readConnections: () -> SyncConnections? = { null }
@@ -147,27 +140,6 @@ class FakeSyncController(
                 ?: SyncProviderKind.entries.firstNotNullOfOrNull(connections::of)
             status.copy(connections = connections, provider = provider, isEnabled = status.isEnabled && provider != null)
         }
-    }
-
-    override val gitCoordination: GitSyncCoordination = object : GitSyncCoordination {
-        override val isGitActive: Boolean get() = current.value.isActive(SyncProviderKind.Git)
-        override val isGitSelected: Boolean get() = current.value.provider?.kind == SyncProviderKind.Git
-        override val hasUnfinishedProviderSwitch: Boolean get() = hasUnfinishedSwitch
-        override fun mayMoveGitTo(syncStateFolderKey: String): Boolean = !hasUnfinishedSwitch
-        override fun mayRemoveGit(): Boolean = !isGitActive && !hasUnfinishedSwitch
-        override val isWaitingForVault: Boolean get() = current.value.state is SyncState.WaitingForVault
-        override val heldRecords: Map<UUID, SyncHoldReason> get() = emptyMap()
-        override val attentionDetail: String? get() = (current.value.state as? SyncState.NeedsAttention)?.code?.value
-
-        override suspend fun syncNow(): GitSyncRoundResult =
-            if (this@FakeSyncController.syncNow() is Outcome.Success) GitSyncRoundResult.SYNCED else GitSyncRoundResult.NOT_SYNCED
-
-        override suspend fun <T> withSyncStopped(block: suspend () -> T): T {
-            if (isBusy) throw GitSyncBusyException()
-            return block()
-        }
-
-        override suspend fun mergedCursor(syncStateFolderKey: String): SyncCursor? = null
     }
 
     private fun connectionsOf(provider: SyncProvider?): SyncConnections = SyncConnections().with(provider)

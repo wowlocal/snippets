@@ -16,6 +16,7 @@ data class RestoreUi(val working: Boolean = false, val error: UiText? = null)
  *
  * @param lockNow Null: no row (no vault). False: disabled, `Already locked.`
  * @param showGitSetup The Git library has a vault that is not set up on this device.
+ * @param showICloudSetup The vault comes from an Apple device, and linking again brings it here.
  * @param showGitRecovery The vault belongs to a Git library, whose code is managed in Sync.
  * @param removeBlockedBySync The open remove dialog can only say `Turn off sync first.`
  */
@@ -25,6 +26,7 @@ data class SecureSettingsUiState(
     val keyStorage: UiText,
     val lockNow: Boolean? = null,
     val showGitSetup: Boolean = false,
+    val showICloudSetup: Boolean = false,
     val showGitRecovery: Boolean = false,
     val showAddRecoveryKey: Boolean = false,
     val isAddingRecoveryKey: Boolean = false,

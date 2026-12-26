@@ -4,16 +4,21 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.data.AppSettings
 import com.khm.snippets.android.data.GitLibrarySetup
 import com.khm.snippets.android.data.ICloudLinking
+import com.khm.snippets.android.data.ICloudState
 import com.khm.snippets.android.data.LibraryBackup
 import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.SecureVault
+import com.khm.snippets.android.data.SyncConnections
 import com.khm.snippets.android.data.SyncController
 import com.khm.snippets.android.data.SyncOffer
+import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.core.CoreGitLibrarySetup
 import com.khm.snippets.android.data.core.CoreICloudLinking
 import com.khm.snippets.android.data.core.CoreLibraryBackup
 import com.khm.snippets.android.data.core.CoreLibraryRepository
 import com.khm.snippets.android.data.core.CoreSecureVault
+import com.khm.snippets.android.data.core.CoreSync
+import com.khm.snippets.android.data.core.asProvider
 import com.khm.snippets.android.platform.PreferencesAppSettings
 import com.khm.snippets.android.platform.security.SecretRead
 import com.khm.snippets.android.platform.security.SecretStore
@@ -21,6 +26,9 @@ import com.khm.snippets.android.platform.security.diagnosticFailure
 import com.khm.snippets.android.platform.sync.AppICloudSessionStore
 import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.android.platform.sync.GitServices
+import com.khm.snippets.android.platform.sync.SyncSchedule
+import com.khm.snippets.android.platform.sync.SyncTask
+import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
 import com.khm.snippets.core.backup.EncryptedBackupService
 import com.khm.snippets.core.crypto.PassphraseKdf
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
@@ -41,6 +49,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -56,13 +65,13 @@ import java.io.File
  * @param root Tests give each case a folder of its own.
  * @param io The disk of the ordinary library; a test makes it fail.
  * @param git Tests give each case a connection of its own.
+ * @param schedule Who runs sync while the app is not open.
  */
 class CoreBackends(
     private val services: AppServices,
     root: File = File(services.privateFolder, LIBRARY_FOLDER),
     vaultKeys: VaultKeyStore? = null,
     override val settings: AppSettings = PreferencesAppSettings(services.context, services.scope, services.dispatchers.io),
-    private val seams: SyncSeams = SyncSeams.None,
     private val io: DurableFileIo = DurableFileIo.Default,
     timing: StoreTiming = TIMING,
     vaultIdleWindowMillis: Long = VaultSession.DEFAULT_IDLE_WINDOW_MILLIS,
@@ -72,6 +81,7 @@ class CoreBackends(
         LazySecretStore(secrets), File(services.privateFolder, GitServices.FOLDER), File(services.context.cacheDir, GitServices.FOLDER),
     ),
     private val build: ProviderBuild = ProviderBuild.Current,
+    schedule: SyncSchedule = WorkManagerSyncSchedule(services.context),
 ) : AppBackends {
     private val dispatchers = services.dispatchers
     private val locations = StorageLocations(root)
@@ -81,6 +91,24 @@ class CoreBackends(
 
     internal val store = LibraryStore(locations, services.scope, dispatchers.io, io, timing, monotonicMillis = services.clock::nowMillis)
     private val repository = CoreLibraryRepository(store, services.scope, services.diagnostics, dispatchers.default)
+    private val linking: CoreICloudLinking? = build.iCloud?.let { apple ->
+        CoreICloudLinking(
+            client = CloudKitWebClient(
+                apple.environment, apple.token, AppICloudSessionStore(LazySecretStore(secrets)), apple.engine(), dispatchers.io,
+            ),
+            secrets = LazySecretStore(secrets),
+            stateFolder = File(services.privateFolder, ICLOUD_FOLDER),
+            prompt = services.vaultAuthenticator,
+            movePromptTitle = { services.context.getString(R.string.icloud_move_prompt) },
+            io = dispatchers.io,
+        )
+    }
+    override val offer = SyncOffer(hasICloud = linking != null, hasSnippetsCloud = build.hasSnippetsCloud)
+    private val coreSync = CoreSync(
+        store, locations, listOfNotNull(git.backend(dispatchers.io), linking?.backend), offer.hasChoice, schedule, services.scope, dispatchers, io,
+        readConnections = ::connections,
+    )
+    override val sync: SyncController get() = coreSync
     private val secureVault = CoreSecureVault(
         store = store,
         keyStore = LazyVaultKeyStore { keys },
@@ -90,7 +118,8 @@ class CoreBackends(
         scope = services.scope,
         main = dispatchers.main,
         io = dispatchers.io,
-        policy = seams.policy,
+        policy = coreSync.policy,
+        owner = coreSync.vaultOwner,
         diagnostics = services.diagnostics,
         idleWindowMillis = vaultIdleWindowMillis,
         showLibrary = repository::show,
@@ -104,28 +133,18 @@ class CoreBackends(
     override val backup: LibraryBackup = CoreLibraryBackup(
         store, secureVault, services.authenticator, dispatchers.io, repository::show, backupIterations, backups::await,
     )
-    private val linking: CoreICloudLinking? = build.iCloud?.let { apple ->
-        CoreICloudLinking(
-            client = CloudKitWebClient(
-                apple.environment, apple.token, AppICloudSessionStore(LazySecretStore(secrets)), apple.engine(), dispatchers.io,
-            ),
-            secrets = LazySecretStore(secrets),
-            stateFolder = File(services.privateFolder, ICLOUD_FOLDER),
-            prompt = services.vaultAuthenticator,
-            movePromptTitle = { services.context.getString(R.string.icloud_move_prompt) },
-            io = dispatchers.io,
-        )
-    }
     override val iCloud: ICloudLinking? get() = linking
-    override val offer = SyncOffer(hasICloud = linking != null, hasSnippetsCloud = build.hasSnippetsCloud)
-    override val sync: SyncController = seams.controller(store, locations, SyncProviders(offer, git, linking, dispatchers.io))
     private val gitLibrarySetup =
         CoreGitLibrarySetup(git.allowsLoopback, git.hostKeys, services.vaultAuthenticator, services.scope, dispatchers.io) { secureVault.withOwnerOnce(it) }
     override val gitSetup: GitLibrarySetup get() = gitLibrarySetup
     override val gitFlowStore: GitFlowStore get() = git.flowStore
 
-    init {
-        store.syncDelegate = seams.delegate(store)
+    private suspend fun connections(): SyncConnections {
+        linking?.refresh()
+        return SyncConnections(
+            iCloud = SyncProvider.ICloud.takeIf { linking?.state?.value is ICloudState.Linked },
+            git = withContext(dispatchers.io) { git.connection.asProvider() },
+        )
     }
 
     override fun open() {
@@ -138,25 +157,25 @@ class CoreBackends(
             store.load { deviceId ->
                 val secure = SecureSnippetStore(
                     secureVault.session, keys, locations, deviceId,
-                    policy = seams.policy, sync = seams.bookkeeping(locations), libraryIo = io,
+                    policy = coreSync.policy, sync = coreSync.bookkeeping(), libraryIo = io,
                 )
                 secureStore = secure
                 VaultRows(secure)
             }
             val secure = checkNotNull(secureStore)
-            seams.onOpened(store, secure)
+            val coordination = coreSync.open(secure, secureVault.session)
             secureVault.open(secure)
             linking?.open(secure)
             gitLibrarySetup.open(
                 GitSyncSetup(
-                    git.connection, sync.gitCoordination, secure, services.vaultAuthenticator, git.ssh, git.scratchDirectory,
+                    git.connection, coordination, secure, services.vaultAuthenticator, git.ssh, git.scratchDirectory,
                     ioDispatcher = dispatchers.io, timeSource = git.timeSource,
                 ),
             )
-            sync.connectionsChanged()
             backups.complete(
                 EncryptedBackupService(secure, store, dispatchers.default, dispatchers.io, ownerCheck = services.vaultAuthenticator),
             )
+            coreSync.start()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -167,12 +186,19 @@ class CoreBackends(
         }
     }
 
+    override suspend fun isSyncLeftOn(): Boolean = coreSync.isLeftOn()
+
     override suspend fun onForegrounded() {
+        coreSync.setForeground(true)
         if (!backups.isCompleted) open()
         secureVault.refresh()
     }
 
-    override suspend fun onLibrarySaved() = seams.pushWaitingChange()
+    override fun onBackgrounded() = coreSync.setForeground(false)
+
+    override suspend fun onLibrarySaved() = coreSync.pushSoon()
+
+    override suspend fun runSyncTask(task: SyncTask): Boolean = coreSync.run(task)
 
     companion object {
         /**

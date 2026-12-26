@@ -21,5 +21,7 @@ fun vaultFailureFeedback(@StringRes title: Int, error: VaultError): Feedback = w
     is VaultError.AuthenticationBlocked -> Feedback.Snackbar(UiText.Raw(error.systemMessage))
     VaultError.GitVaultSetupRequired ->
         Feedback.Dialog(errorDialog(title, vaultErrorText(error), ErrorRecovery.OpenGitRepository))
+    VaultError.ICloudVaultSetupRequired ->
+        Feedback.Dialog(errorDialog(title, vaultErrorText(error), ErrorRecovery.OpenICloudSettings))
     else -> Feedback.Dialog(errorDialog(title, vaultErrorText(error)))
 }

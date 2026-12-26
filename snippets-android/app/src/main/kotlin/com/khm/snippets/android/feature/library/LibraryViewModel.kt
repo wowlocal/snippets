@@ -34,7 +34,6 @@ import com.khm.snippets.android.feature.shared.AppDialog
 import com.khm.snippets.android.feature.shared.ConversionResult
 import com.khm.snippets.android.feature.shared.CopyResult
 import com.khm.snippets.android.feature.shared.EffectChannel
-import com.khm.snippets.android.feature.shared.ErrorRecovery
 import com.khm.snippets.android.feature.shared.Feedback
 import com.khm.snippets.android.feature.shared.LibraryCommand
 import com.khm.snippets.android.feature.shared.LibrarySyncUi
@@ -54,7 +53,6 @@ import com.khm.snippets.android.feature.shared.saveProblemText
 import com.khm.snippets.android.feature.shared.toUuidOrNull
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
-import com.khm.snippets.android.nav.SettingsSyncGitRoute
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.platform.ClipboardService
@@ -516,9 +514,7 @@ class LibraryViewModel(
             is AppDialog.SyncOptInPrompt -> if (dialog.variant == SyncOptIn.NothingSetUp) openSyncSettings() else turnSyncOn()
             is AppDialog.StartSync -> turnSyncOn()
             AppDialog.ScreenLockRequired -> effectChannel.send(LibraryEffect.OpenSecuritySettings)
-            is AppDialog.Error -> if (dialog.recovery == ErrorRecovery.OpenGitRepository) {
-                effectChannel.send(LibraryEffect.OpenSettings(SettingsSyncGitRoute))
-            }
+            is AppDialog.Error -> dialog.recovery?.let { effectChannel.send(LibraryEffect.OpenSettings(it.pane)) }
             AppDialog.ClipboardEmpty -> Unit
         }
     }

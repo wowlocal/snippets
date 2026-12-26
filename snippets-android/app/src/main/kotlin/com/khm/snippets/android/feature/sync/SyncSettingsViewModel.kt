@@ -8,9 +8,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.app.Overlays
+import com.khm.snippets.android.data.HeldSnippet
 import com.khm.snippets.android.data.ICloudState
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryRepository
+import com.khm.snippets.android.data.LibrarySnapshot
 import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SyncController
 import com.khm.snippets.android.data.SyncOffer
@@ -59,8 +61,8 @@ class SyncSettingsViewModel(
 
     val effects: Flow<SyncSettingsEffect> = effectChannel.flow
 
-    val uiState: StateFlow<SyncSettingsUiState> = combine(sync.status, local, iCloud ?: flowOf(null), ::state)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, state(sync.status.value, local.value, iCloud?.value))
+    val uiState: StateFlow<SyncSettingsUiState> = combine(sync.status, local, iCloud ?: flowOf(null), library.snapshot, ::state)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, state(sync.status.value, local.value, iCloud?.value, library.snapshot.value))
 
     init {
         viewModelScope.launch { overlays.dismissals.collect { onDismissChooser() } }
@@ -89,6 +91,8 @@ class SyncSettingsViewModel(
             SyncActionRow.None -> Unit
         }
     }
+
+    fun onHeldSnippet(id: String) = effectChannel.send(SyncSettingsEffect.OpenSnippet(id))
 
     private suspend fun recover(action: SyncRecoveryAction) {
         val failed = sync.performRecovery(action) is Outcome.Failure
@@ -130,7 +134,7 @@ class SyncSettingsViewModel(
         }
     }
 
-    private fun state(status: SyncStatus, local: Local, iCloud: ICloudState?): SyncSettingsUiState {
+    private fun state(status: SyncStatus, local: Local, iCloud: ICloudState?, library: LibrarySnapshot): SyncSettingsUiState {
         val recovery = status.recoveryAction
         return SyncSettingsUiState(
             provider = when (val provider = status.provider) {
@@ -154,7 +158,18 @@ class SyncSettingsViewModel(
                 else -> SyncActionRow.None
             },
             isWorking = local.isWorking || status.isEnabled && status.state == SyncState.Syncing,
+            held = status.heldSnippets.map { held(it, library) },
             options = if (local.isChoosing) offer.kinds.map { option(it, status, iCloud) } else null,
+        )
+    }
+
+    private fun held(held: HeldSnippet, library: LibrarySnapshot): HeldSnippetUi {
+        val entry = library.entry(held.id)
+        return HeldSnippetUi(
+            key = held.id.toString(),
+            name = entry?.let { UiText.Raw(it.displayName) } ?: uiText(R.string.sync_held_elsewhere),
+            reason = uiText(SyncPresentation.holdReason(held.reason)),
+            snippetId = entry?.id?.toString(),
         )
     }
 

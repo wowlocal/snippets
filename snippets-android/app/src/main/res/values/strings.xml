@@ -125,6 +125,8 @@
     <string name="secure_panel_open_settings">Open Settings</string>
     <string name="secure_panel_git_vault_missing">This device can’t open this secure snippet yet. Set up secure snippets for your Git library first.</string>
     <string name="secure_panel_open_git">Open Git Repository</string>
+    <string name="secure_panel_icloud_vault_missing">This device can’t open this secure snippet yet. Link it again with a new code from your Apple device.</string>
+    <string name="secure_panel_open_icloud">Open iCloud Settings</string>
     <string name="secure_panel_vault_key_missing">This device can’t open this secure snippet yet. Restore the vault key with your recovery key.</string>
     <string name="secure_panel_open_secure">Open Secure Snippets</string>
     <string name="secure_panel_standin_description">Protected secure snippet body</string>

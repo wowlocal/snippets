@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.DeletionReview
+import com.khm.snippets.android.data.SyncError
 import com.khm.snippets.android.data.SyncFailureCode
 import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncProvider
@@ -16,6 +17,7 @@ import com.khm.snippets.android.platform.TimeFormatter
 import com.khm.snippets.android.ui.model.SyncGlyph
 import com.khm.snippets.android.ui.model.SyncReviewKind
 import com.khm.snippets.core.icloud.ICloudFailureCode
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 
 /** What the button of a Review card does. */
 @Immutable
@@ -119,18 +121,20 @@ object SyncPresentation {
     /** The full status sentence, the same everywhere it is shown. */
     fun sentence(status: SyncStatus, time: TimeFormatter): UiText {
         val provider = providerName(status.provider)
-        if (!status.isEnabled && status.recoveryAction == null) return uiText(R.string.sync_sentence_off)
+        if (status.isQuietlyOff) return uiText(R.string.sync_sentence_off)
         return when (val state = status.state) {
             SyncState.Off -> uiText(R.string.sync_sentence_off)
             is SyncState.CannotStart -> uiText(R.string.sync_sentence_cannot_start, uiText(startIssue(state.issue, status.offersChoice)))
             SyncState.Starting -> uiText(R.string.sync_sentence_starting)
             is SyncState.Idle -> {
                 val last = state.lastSyncedAt
-                when {
+                val synced = when {
                     last == null -> uiText(R.string.sync_sentence_never)
                     time.isToday(last) -> uiText(R.string.sync_sentence_synced_today, time.shortTime(last))
                     else -> uiText(R.string.sync_sentence_synced_earlier, dateAndTime(last, time))
                 }
+                val held = status.heldSnippets.size
+                if (held == 0) synced else UiText.Sentences(listOf(synced, UiText.Plural(R.plurals.sync_sentence_held, held)))
             }
             SyncState.Syncing -> uiText(R.string.sync_sentence_syncing)
             is SyncState.Offline -> state.retryAt?.let { uiText(R.string.sync_sentence_offline, provider, time.shortTime(it)) }
@@ -155,7 +159,7 @@ object SyncPresentation {
      *   wording.
      */
     fun libraryRow(status: SyncStatus, libraryIsEmpty: Boolean, time: TimeFormatter): LibrarySyncUi {
-        if (!status.isEnabled && status.recoveryAction == null) return LibrarySyncUi.Hidden
+        if (status.isQuietlyOff) return LibrarySyncUi.Hidden
         val firstFetch = !status.hasFetchedLibrary && libraryIsEmpty
         val provider = providerName(status.provider)
         return when (val state = status.state) {
@@ -170,7 +174,9 @@ object SyncPresentation {
             )
             is SyncState.Idle -> {
                 val last = state.lastSyncedAt
+                val held = status.heldSnippets.size
                 when {
+                    held > 0 -> LibrarySyncUi.Quiet(SyncGlyph.NeedsAttention, UiText.Plural(R.plurals.sync_row_held, held))
                     last != null -> LibrarySyncUi.Quiet(
                         SyncGlyph.Synced,
                         uiText(R.string.sync_row_synced, if (time.isToday(last)) time.shortTime(last) else dateAndTime(last, time)),
@@ -231,6 +237,25 @@ object SyncPresentation {
         isHalt = isHalt,
     )
 
+    /** Off because the user wants it so, and not because of something that has to be told or decided. */
+    private val SyncStatus.isQuietlyOff: Boolean
+        get() = !isEnabled && recoveryAction == null && state !is SyncState.CannotStart && state !is SyncState.Halted
+
+    /** Why a switch to [provider] did not end in sync. [status] is how things stand now. */
+    fun switchFailure(error: SyncError, provider: SyncProvider, status: SyncStatus, time: TimeFormatter): UiText = when (error) {
+        SyncError.Busy -> uiText(R.string.switch_attention_busy)
+        SyncError.NotSaved -> uiText(R.string.switch_attention_not_saved)
+        is SyncError.DestinationRefused ->
+            sentence(status.copy(isEnabled = true, provider = provider, state = error.state, recoveryAction = null), time)
+        SyncError.RoundFailed, SyncError.NotEnabled, SyncError.ActionUnavailable -> sentence(status, time)
+    }
+
+    @StringRes
+    fun holdReason(reason: SyncHoldReason): Int = when (reason) {
+        SyncHoldReason.RECORD_TOO_LARGE -> R.string.sync_held_record_too_large
+        SyncHoldReason.CONFLICT_TOO_LARGE -> R.string.sync_held_conflict_too_large
+    }
+
     private val SyncHaltReason.risksData: Boolean
         get() = this == SyncHaltReason.MassDeletion || this == SyncHaltReason.RemoteDataReset || this == SyncHaltReason.ManifestIntegrityFailed
 
@@ -277,6 +302,11 @@ object SyncPresentation {
         SyncStartIssue.GitNotConnected ->
             if (offersChoice) R.string.sync_start_git_not_connected_choice else R.string.sync_start_git_not_connected
         SyncStartIssue.GitKeyUnverified -> R.string.sync_start_git_key_unverified
+        SyncStartIssue.ICloudNotLinked -> R.string.sync_start_icloud_not_linked
+        SyncStartIssue.ICloudKeyRequired -> R.string.sync_start_icloud_key_required
+        SyncStartIssue.ICloudKeyUnverified -> R.string.sync_start_icloud_key_unverified
+        SyncStartIssue.SelectionUnreadable -> R.string.sync_start_selection_unreadable
+        SyncStartIssue.Temporary -> R.string.sync_start_temporary
     }
 
     private fun authenticationDetail(code: SyncFailureCode, offersChoice: Boolean): UiText =

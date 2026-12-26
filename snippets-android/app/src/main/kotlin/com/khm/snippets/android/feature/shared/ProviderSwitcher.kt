@@ -4,6 +4,7 @@ import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SyncController
+import com.khm.snippets.android.data.SyncError
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.SyncSwitchPhase
@@ -28,7 +29,7 @@ sealed interface SwitchState {
     data class Running(override val provider: SyncProvider, val phase: SyncSwitchPhase? = null) : SwitchState
 
     /** `dialog/switch-attention`: the switch did not end in sync. Nothing was deleted. */
-    data class NeedsAttention(override val provider: SyncProvider) : SwitchState
+    data class NeedsAttention(override val provider: SyncProvider, val error: SyncError) : SwitchState
 }
 
 /**
@@ -75,11 +76,12 @@ class ProviderSwitcher(
                     current.update { if (it is SwitchState.Running) it.copy(phase = phase) else it }
                 }
             }
-            if (result is Outcome.Success) {
-                current.value = null
-                completed.tryEmit(provider)
-            } else {
-                current.value = SwitchState.NeedsAttention(provider)
+            when (result) {
+                is Outcome.Success -> {
+                    current.value = null
+                    completed.tryEmit(provider)
+                }
+                is Outcome.Failure -> current.value = SwitchState.NeedsAttention(provider, result.error)
             }
         }
     }

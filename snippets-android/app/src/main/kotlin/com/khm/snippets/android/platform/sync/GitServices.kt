@@ -9,6 +9,10 @@ import com.khm.snippets.core.git.GitSshDevice
 import com.khm.snippets.core.git.GitSshHostKeyStore
 import com.khm.snippets.core.git.GitSshSigner
 import com.khm.snippets.core.git.JschGitSshConnector
+import com.khm.snippets.core.git.OkHttpGitHttpEngine
+import com.khm.snippets.core.sync.app.GitBackend
+import com.khm.snippets.core.sync.app.SyncBackend
+import kotlinx.coroutines.CoroutineDispatcher
 import java.io.File
 import kotlin.time.AbstractLongTimeSource
 import kotlin.time.DurationUnit
@@ -42,6 +46,11 @@ class GitServices(
 
     /** Goes on while the device sleeps, unlike the default. */
     val timeSource: TimeSource = SleepingTimeSource
+
+    /** What rounds with the saved library are made of. */
+    fun backend(io: CoroutineDispatcher): SyncBackend = GitBackend(
+        connection, { ssh.connector }, if (allowsLoopback) OkHttpGitHttpEngine(allowsInsecureLoopback = true) else null, timeSource, io,
+    )
 
     private object SleepingTimeSource : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
         override fun read(): Long = SystemClock.elapsedRealtimeNanos()

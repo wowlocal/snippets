@@ -31,6 +31,10 @@ data class ProviderOptionUi(
     val tag: String,
 )
 
+/** A snippet that could not be synced. @param snippetId Null when it is not in this library: there is nothing to open. */
+@Immutable
+data class HeldSnippetUi(val key: String, val name: UiText, val reason: UiText, val snippetId: String?)
+
 /** The Sync pane (screens-settings-data.md §3). */
 @Immutable
 data class SyncSettingsUiState(
@@ -43,12 +47,14 @@ data class SyncSettingsUiState(
     val action: SyncActionRow,
     /** The action, or a round the user asked for, is running. */
     val isWorking: Boolean = false,
+    val held: List<HeldSnippetUi> = emptyList(),
     /** The provider chooser is open. */
     val options: List<ProviderOptionUi>? = null,
 )
 
 sealed interface SyncSettingsEffect {
     data class Open(val route: Route) : SyncSettingsEffect
+    data class OpenSnippet(val id: String) : SyncSettingsEffect
     data class ShowSnackbar(val request: SnackbarRequest) : SyncSettingsEffect
     data class Haptic(val haptic: SnippetsHaptic) : SyncSettingsEffect
 }

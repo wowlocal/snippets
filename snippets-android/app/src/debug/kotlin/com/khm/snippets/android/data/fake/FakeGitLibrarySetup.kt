@@ -2,6 +2,7 @@ package com.khm.snippets.android.data.fake
 
 import com.khm.snippets.android.data.GitLibrarySetup
 import com.khm.snippets.android.data.SyncController
+import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.core.git.GitConnectionStatus
 import com.khm.snippets.core.git.GitCoordinates
 import com.khm.snippets.core.git.GitHostGuide
@@ -143,7 +144,7 @@ class FakeGitLibrarySetup(private val controls: FakeControls = FakeControls()) :
         mode == GitLibraryMode.PLAIN_TEXT && saved?.datasetId != datasetId
 
     override suspend fun replacesActiveLibrary(form: GitSetupForm, datasetId: UUID?): Boolean =
-        sync?.gitCoordination?.isGitActive == true && saved?.let { it.branch == form.branch && it.datasetId != datasetId } == true
+        sync?.status?.value?.isActive(SyncProviderKind.Git) == true && saved?.let { it.branch == form.branch && it.datasetId != datasetId } == true
 
     override suspend fun replaceRecoveryCode(): GitRecoveryCode = call(GitCall.NewCode, step = GitSetupStep.WRITING_REPOSITORY) { GitRecoveryCode(nextCode) }
 
@@ -166,7 +167,7 @@ class FakeGitLibrarySetup(private val controls: FakeControls = FakeControls()) :
     override suspend fun status(): GitConnectionStatus? {
         failures[GitCall.Status]?.removeFirstOrNull()?.let { throw it }
         return saved?.let {
-            GitConnectionStatus(it, sync?.gitCoordination?.isGitActive == true, hasKey, hasCredential, secureSnippets, needsReconnect || !hasKey)
+            GitConnectionStatus(it, sync?.status?.value?.isActive(SyncProviderKind.Git) == true, hasKey, hasCredential, secureSnippets, needsReconnect || !hasKey)
         }
     }
 

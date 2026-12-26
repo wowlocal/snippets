@@ -47,6 +47,7 @@
     <!-- Secure Snippets -->
     <string name="vault_status_title">Secure Snippets Status</string>
     <string name="vault_status_none">Not set up. Make any snippet secure to create your encrypted vault.</string>
+    <string name="vault_status_none_icloud">Not set up. Secure snippets have to be set up on your Apple device first.</string>
     <string name="vault_status_unlocked">Unlocked for this session. Copying a secure snippet still asks every time.</string>
     <string name="vault_status_locked">Locked. Secure snippets stay encrypted until you authenticate.</string>
     <string name="vault_status_no_screen_lock">A screen lock is required. Set one in system settings.</string>
@@ -54,9 +55,11 @@
     <string name="vault_key_storage_title">Key Storage</string>
     <string name="vault_key_storage_local">Stored on this device, protected by Android Keystore. It is not backed up and is removed when Snippets is uninstalled. A recovery key lets you restore it.</string>
     <string name="vault_key_storage_git">Stored on this device, protected by Android Keystore. Other devices open this vault with your Git library’s recovery code.</string>
+    <string name="vault_key_storage_icloud">Stored on this device, protected by Android Keystore. Your Apple devices open the same vault.</string>
     <string name="vault_key_storage_none">No vault key on this device yet.</string>
     <string name="vault_git_setup">Set Up Secure Snippets…</string>
     <string name="vault_git_setup_detail">This library has its own vault. Set it up in the Git repository screen.</string>
+    <string name="vault_icloud_setup_detail">The vault comes from your Apple device. Link this device again with a new code.</string>
     <string name="vault_git_recovery">Recovery</string>
     <string name="vault_git_recovery_detail">This vault belongs to your Git library. Its recovery code is managed in Sync.</string>
     <string name="vault_lock_now">Lock Now</string>

@@ -38,7 +38,6 @@ import com.khm.snippets.android.feature.shared.AppDialog
 import com.khm.snippets.android.feature.shared.ConversionResult
 import com.khm.snippets.android.feature.shared.CopyResult
 import com.khm.snippets.android.feature.shared.EffectChannel
-import com.khm.snippets.android.feature.shared.ErrorRecovery
 import com.khm.snippets.android.feature.shared.Feedback
 import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
@@ -52,6 +51,7 @@ import com.khm.snippets.android.feature.shared.vaultErrorText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
 import com.khm.snippets.android.nav.SettingsSecureRoute
 import com.khm.snippets.android.nav.SettingsSyncGitRoute
+import com.khm.snippets.android.nav.SettingsSyncICloudRoute
 import com.khm.snippets.android.platform.CaptureRisk
 import com.khm.snippets.android.platform.ClipboardService
 import com.khm.snippets.android.platform.TimeFormatter
@@ -473,7 +473,11 @@ class EditorViewModel(
                 VaultUnavailableCause.Unreadable -> lockedFrom(panel, null)
             }
             is VaultState.KeyMissing -> SecurePanelState.Unavailable(
-                if (vaultState.owner == VaultOwner.GitLibrary) UnavailableCause.GitVaultNotSetUp else UnavailableCause.VaultKeyMissing,
+                when (vaultState.owner) {
+                    VaultOwner.Device -> UnavailableCause.VaultKeyMissing
+                    VaultOwner.GitLibrary -> UnavailableCause.GitVaultNotSetUp
+                    VaultOwner.ICloudLibrary -> UnavailableCause.ICloudVaultNotLinked
+                },
             )
             VaultState.NoVault -> SecurePanelState.Unavailable(UnavailableCause.VaultKeyMissing)
             is VaultState.Locked -> if (isLockAnnounced) {
@@ -563,6 +567,7 @@ class EditorViewModel(
             when (cause) {
                 UnavailableCause.NoScreenLock -> EditorEffect.OpenSecuritySettings
                 UnavailableCause.GitVaultNotSetUp -> EditorEffect.OpenSettings(SettingsSyncGitRoute)
+                UnavailableCause.ICloudVaultNotLinked -> EditorEffect.OpenSettings(SettingsSyncICloudRoute)
                 UnavailableCause.VaultKeyMissing -> EditorEffect.OpenSettings(SettingsSecureRoute)
             },
         )
@@ -715,9 +720,7 @@ class EditorViewModel(
             is AppDialog.DeleteSecure -> viewModelScope.launch { delete() }
             is AppDialog.MakeOrdinary -> viewModelScope.launch { convert(madeSecure = false) { operations.makeOrdinary(id) } }
             AppDialog.ScreenLockRequired -> effectChannel.send(EditorEffect.OpenSecuritySettings)
-            is AppDialog.Error -> if (dialog.recovery == ErrorRecovery.OpenGitRepository) {
-                effectChannel.send(EditorEffect.OpenSettings(SettingsSyncGitRoute))
-            }
+            is AppDialog.Error -> dialog.recovery?.let { effectChannel.send(EditorEffect.OpenSettings(it.pane)) }
             AppDialog.ClipboardEmpty, is AppDialog.StartSync, is AppDialog.SyncOptInPrompt -> Unit
         }
     }

@@ -45,6 +45,10 @@
     <string name="sync_sentence_waiting_other">Waiting: the secure vault is needed before sync can continue.</string>
     <string name="sync_sentence_halted">Stopped because %1$s.</string>
     <string name="sync_sentence_halted_detail">Stopped because %1$s: %2$s.</string>
+    <plurals name="sync_sentence_held">
+        <item quantity="one">%d snippet can’t sync. Sync settings show which.</item>
+        <item quantity="other">%d snippets can’t sync. Sync settings show which.</item>
+    </plurals>
 
     <!-- Start-up problems -->
     <string name="sync_start_newer_state">A newer Snippets version wrote the local sync state. Update Snippets.</string>
@@ -54,6 +58,11 @@
     <string name="sync_start_git_not_connected">Git is selected, but no repository is connected on this device. Open Git in Sync settings to connect it, or turn off sync.</string>
     <string name="sync_start_git_not_connected_choice">Git is selected, but no repository is connected on this device. Open Git in Sync settings to connect it, or choose another provider.</string>
     <string name="sync_start_git_key_unverified">The Git library key saved on this device could not be verified. Reconnect the repository in Sync settings with its recovery code. Check Again only rechecks the key; it does not repair it.</string>
+    <string name="sync_start_icloud_not_linked">iCloud is selected, but this device is not linked to a library. Open iCloud in Sync settings to link it, or choose another provider.</string>
+    <string name="sync_start_icloud_key_required">This device does not have the key of your iCloud library. Open iCloud in Sync settings and link it again with a new code from your Apple device.</string>
+    <string name="sync_start_icloud_key_unverified">The key of your iCloud library could not be read on this device. Check Again only rechecks it. If it keeps failing, link this device again with a new code from your Apple device.</string>
+    <string name="sync_start_selection_unreadable">The saved sync settings could not be read, so nothing is synced. Choose the provider again in Sync settings.</string>
+    <string name="sync_start_temporary">A file on this device could not be read or written. Snippets tries again by itself.</string>
 
     <!-- Authentication details -->
     <string name="sync_auth_sign_in">Sign in to continue</string>
@@ -115,7 +124,7 @@
     <string name="sync_halt_reason_remote_reset">the remote cloud library was reset</string>
     <string name="sync_halt_reason_remote_reset_git">the remote library was reset</string>
     <string name="sync_halt_reason_backend_refused">the cloud service refused a snippet</string>
-    <string name="sync_halt_reason_quarantined">the snippet library could not be read</string>
+    <string name="sync_halt_reason_quarantined">the snippet library is missing or could not be read</string>
     <string name="sync_halt_reason_vault_unreadable">the secure vault could not be read</string>
     <string name="sync_halt_reason_integrity">the backend failed an integrity check</string>
     <string name="sync_halt_reason_schema_too_new">a newer version of Snippets wrote this library</string>
@@ -124,7 +133,7 @@
     <string name="sync_halt_guidance_checkpoint">Repair keeps this device’s current library, replaces only the unreadable local scheduler checkpoint, and performs a full merge.</string>
     <string name="sync_halt_guidance_remote_reset">No local data was deleted or re-uploaded. Choose Restore only on the device whose current library should repopulate the cloud.</string>
     <string name="sync_halt_guidance_backend_refused">Usually the cloud service is not configured for this app, the account is out of space, or one snippet is too large. None of them is fixed by waiting.</string>
-    <string name="sync_halt_guidance_quarantined">Restore a valid exported library or quarantined backup, reopen Snippets, then choose Check Again. Snippets will not treat the missing library as an empty one.</string>
+    <string name="sync_halt_guidance_quarantined">Import an exported library or a backup, then choose Check Again. Snippets will not treat the missing library as an empty one.</string>
     <string name="sync_halt_guidance_vault_unreadable">Restore or repair the secure vault, then choose Check Again.</string>
     <string name="sync_halt_guidance_schema_too_new">Update Snippets on this device.</string>
     <string name="sync_halt_detail_deletion">cloud sync reported a batch deleting %1$d of %2$d snippets. Sync paused before completing this batch. Applied in full to the reviewed library state, it keeps at least %3$d snippets; up to %4$d deletions may be applied without confirmation</string>
@@ -165,6 +174,16 @@
     <string name="sync_chooser_cloud_detail">Library ID %1$s</string>
     <string name="sync_chooser_not_connected">Not connected</string>
 
+    <!-- Snippets that stay on this device while everything else syncs -->
+    <plurals name="sync_row_held">
+        <item quantity="one">%d snippet can’t sync</item>
+        <item quantity="other">%d snippets can’t sync</item>
+    </plurals>
+    <string name="sync_held_title">Not Synced</string>
+    <string name="sync_held_elsewhere">A snippet from another device</string>
+    <string name="sync_held_record_too_large">Too large to sync. It stays on this device until you shorten or delete it.</string>
+    <string name="sync_held_conflict_too_large">Changed on two devices, and the two versions are too large to sync together. Shorten or delete one of them.</string>
+
     <!-- Switch (§5) -->
     <string name="switch_title">Switch Sync to %1$s?</string>
     <string name="switch_message">Snippets merges the %1$s on this device with %2$s, then syncs only with %3$s. Your %4$s copy is kept.</string>
@@ -178,6 +197,8 @@
     <string name="switch_done">%1$s is active and up to date.</string>
     <string name="switch_attention_title">Switch Needs Attention</string>
     <string name="switch_attention_message">Your libraries were not deleted. %1$s</string>
+    <string name="switch_attention_busy">Another change to sync is still running. Try again in a moment.</string>
+    <string name="switch_attention_not_saved">The change could not be saved on this device, so nothing has changed. Try again, and free some space if the storage is full.</string>
 
     <!-- Review (§6) -->
     <string name="review_heading_deletions">Apply These Deletions?</string>

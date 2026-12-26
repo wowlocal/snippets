@@ -251,6 +251,10 @@ class CoordinatorGuardTest {
         assertTrue(app.sync.isGitActive)
         assertFalse(app.sync.mayRemoveGit())
         assertFailsWith<SecureSnippetStore.Failure.ForgetWaitForSync> { app.vault.forgetEverything() }
+        // Who wants to take its key or session away waits for the end.
+        val stopped = app.scope.launch { app.sync.awaitStopped() }
+        wait(3_600.0)
+        assertFalse(stopped.isCompleted)
         app.sync.setEnabled(true)
         assertNull((app.state as? SyncRunState.Engine)?.state, "no second engine: ${app.state}")
         assertEquals(1, phone.connections.live)
@@ -258,6 +262,7 @@ class CoordinatorGuardTest {
         gate.complete(Unit)
         phone.git.beforeCall = {}
         settle()
+        assertTrue(stopped.isCompleted)
         assertEquals(SyncActionResult.Done, app.sync.switchTo(SyncProviderId.ICLOUD), "${app.state}")
         assertEquals(location, phone.git.key)
         assertEquals(1, phone.connections.live)

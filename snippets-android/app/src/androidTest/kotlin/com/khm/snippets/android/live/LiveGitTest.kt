@@ -45,11 +45,7 @@ class LiveGitTest {
 
     // region Hands
 
-    private fun installation(): LiveApp {
-        lateinit var app: LiveApp
-        app = LiveApp(rule) { LiveSync(java.io.File(app.root, "SyncCache")) }
-        return app
-    }
+    private fun installation() = LiveApp(rule)
 
     private fun LiveApp.openGit() {
         waitUntil("the shortcut is heard") { container.shortcuts.dispatchOnMain(this) }

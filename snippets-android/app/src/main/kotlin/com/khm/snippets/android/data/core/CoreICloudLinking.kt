@@ -9,6 +9,7 @@ import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.platform.DeviceVaultAuthenticator
 import com.khm.snippets.android.platform.DurableMapFile
 import com.khm.snippets.android.platform.sync.asIo
+import com.khm.snippets.android.platform.security.SecretRead
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.core.crypto.Base64Std
 import com.khm.snippets.core.crypto.SnippetCrypto
@@ -20,6 +21,11 @@ import com.khm.snippets.core.icloud.ICloudKeyCheck
 import com.khm.snippets.core.icloud.ICloudLinkFile
 import com.khm.snippets.core.icloud.ICloudLinkMailbox
 import com.khm.snippets.core.icloud.ICloudTransport
+import com.khm.snippets.core.sync.app.ICloudBackend
+import com.khm.snippets.core.sync.app.SyncBackend
+import com.khm.snippets.core.sync.app.SyncConnection
+import com.khm.snippets.core.sync.app.SyncStartFailure
+import com.khm.snippets.core.sync.app.SyncStartIssue
 import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
@@ -67,6 +73,31 @@ class CoreICloudLinking(
     val keyName: String = "icloud-v1-${client.environment.rawValue}"
 
     override val state: StateFlow<ICloudState> = current.asStateFlow()
+
+    /** What rounds with this library are made of: this device's session, key and state folder. */
+    val backend: SyncBackend = ICloudBackend(
+        CloudKitSchema.CONTAINER, client.environment.rawValue,
+        // Throws when it cannot be read: a link that is only unreadable is no reason to give it up.
+        isLinked = { withContext(io) { IDENTITY in record.load() } },
+        connect = { withContext(io) { connect() } },
+    )
+
+    private fun connect(): SyncConnection {
+        val material = when (val read = secrets.read(keyName)) {
+            is SecretRead.Found -> read.value
+            SecretRead.Absent, SecretRead.Damaged -> throw SyncStartFailure(SyncStartIssue.KEY_REQUIRED)
+            SecretRead.Unavailable -> throw SyncStartFailure(SyncStartIssue.KEY_UNREADABLE)
+        }
+        try {
+            val sealer = SyncKeyMaterial.sealer(material)
+            stateFolder.mkdirs()
+            return SyncConnection(
+                ICloudTransport(client, ICloudKeyCheck.of(sealer), stateFolder, stateFolder, io), sealer, SyncConnection.fingerprintOf(material),
+            )
+        } finally {
+            material.fill(0)
+        }
+    }
 
     fun open(vault: SecureSnippetStore) {
         opened.complete(vault)

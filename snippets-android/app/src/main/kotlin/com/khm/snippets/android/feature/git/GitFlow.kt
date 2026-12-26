@@ -460,7 +460,7 @@ class GitFlow(
 
     private suspend fun forgetForm() = withContext(io) { store.draft = null }
 
-    private fun isActive(): Boolean = sync.gitCoordination.isGitActive
+    private fun isActive(): Boolean = sync.status.value.isActive(SyncProviderKind.Git)
 
     // endregion
 

@@ -58,7 +58,10 @@ fun SwitchHost(container: AppContainer) {
                 tag = SyncTags.DIALOG_SWITCH_ATTENTION,
                 title = stringResource(R.string.switch_attention_title),
                 paragraphs = listOf(
-                    stringResource(R.string.switch_attention_message, SyncPresentation.sentence(status, container.timeFormatter).resolve()),
+                    stringResource(
+                        R.string.switch_attention_message,
+                        SyncPresentation.switchFailure(shown.error, shown.provider, status, container.timeFormatter).resolve(),
+                    ),
                 ),
                 dismissLabel = stringResource(R.string.action_ok),
                 onDismiss = switcher::dismiss,

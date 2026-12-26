@@ -132,7 +132,9 @@ class SyncCoordinator(
     /** What a switch that has not been committed yet is going to. */
     @Volatile private var switchingTo: SyncProviderId? = null
 
-    private val mutableStatus = MutableStateFlow(SyncCoordinatorStatus(selection.current))
+    private val mutableStatus = MutableStateFlow(
+        SyncCoordinatorStatus(selection.current, if (selection.current.isEnabled) SyncRunState.Starting else SyncRunState.Off),
+    )
     val status: StateFlow<SyncCoordinatorStatus> = mutableStatus.asStateFlow()
 
     // Status
@@ -595,6 +597,12 @@ class SyncCoordinator(
             }
         }
     } ?: SyncActionResult.Busy
+
+    /**
+     * Returns when nothing of a sync that was stopped runs any more. [setEnabled] waits for that only
+     * so long; whoever takes the key or the session away afterwards has to wait to the end.
+     */
+    suspend fun awaitStopped(): Unit = withContext(dispatchers.confined) { closing?.join() }
 
     /**
      * Syncs with [target] from now on, and with nothing else. Also starts sync that was off.

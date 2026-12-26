@@ -43,6 +43,7 @@ import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
+import com.khm.snippets.android.ui.components.SectionHeader
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.SettingsSwitchRow
@@ -61,11 +62,12 @@ fun SyncSettingsDestination(container: AppContainer, navigator: AppNavigator, la
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is SyncSettingsEffect.Open -> navigator.navigate(effect.route)
+            is SyncSettingsEffect.OpenSnippet -> navigator.openFromOutside(effect.id)
             is SyncSettingsEffect.ShowSnackbar -> snackbars.show(effect.request)
             is SyncSettingsEffect.Haptic -> haptics.perform(effect.haptic)
         }
     }
-    SyncSettingsScreen(state, layout, highlight, viewModel::onProvider, viewModel::onEnabledChange, viewModel::onAction, onBack)
+    SyncSettingsScreen(state, layout, highlight, viewModel::onProvider, viewModel::onEnabledChange, viewModel::onAction, viewModel::onHeldSnippet, onBack)
     state.options?.let { ProviderSheet(it, viewModel::onChoose, viewModel::onDismissChooser) }
 }
 
@@ -78,6 +80,7 @@ fun SyncSettingsScreen(
     onProvider: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onAction: () -> Unit,
+    onHeldSnippet: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val rows = buildSet {
@@ -127,6 +130,14 @@ fun SyncSettingsScreen(
                 )
             }
             SyncActionRow.None -> Unit
+        }
+        if (state.held.isNotEmpty()) SectionHeader(stringResource(R.string.sync_held_title))
+        for (held in state.held) {
+            SettingsRow(
+                "${SettingsRows.HELD_SNIPPET}.${held.key}", held.name.resolve(),
+                kind = if (held.snippetId == null) SettingsRowKind.Value else SettingsRowKind.Navigation,
+                detail = held.reason.resolve(), onClick = { held.snippetId?.let(onHeldSnippet) },
+            )
         }
         SettingsRow(
             SettingsRows.BACKGROUND_SYNC, stringResource(R.string.sync_background_title), kind = SettingsRowKind.Value,
