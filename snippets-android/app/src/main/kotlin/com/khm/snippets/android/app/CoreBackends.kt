@@ -135,7 +135,9 @@ class CoreBackends(
     )
     override val iCloud: ICloudLinking? get() = linking
     private val gitLibrarySetup =
-        CoreGitLibrarySetup(git.allowsLoopback, git.hostKeys, services.vaultAuthenticator, services.scope, dispatchers.io) { secureVault.withOwnerOnce(it) }
+        CoreGitLibrarySetup(git.allowsLoopback, git.hostKeys, services.vaultAuthenticator, services.scope, dispatchers.io, git) {
+            secureVault.withOwnerOnce(it)
+        }
     override val gitSetup: GitLibrarySetup get() = gitLibrarySetup
     override val gitFlowStore: GitFlowStore get() = git.flowStore
 
@@ -166,6 +168,8 @@ class CoreBackends(
             val coordination = coreSync.open(secure, secureVault.session)
             secureVault.open(secure)
             linking?.open(secure)
+            // `coreSync.open` has asked already, but not the vault: only now can that say whether its key is here.
+            linking?.refresh()
             gitLibrarySetup.open(
                 GitSyncSetup(
                     git.connection, coordination, secure, services.vaultAuthenticator, git.ssh, git.scratchDirectory,

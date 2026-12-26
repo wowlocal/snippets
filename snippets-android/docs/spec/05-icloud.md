@@ -135,7 +135,10 @@ switches iCloud off in every installed APK; the app then says `Update Snippets` 
 2. Open it in an **Auth Tab** (`androidx.browser` 1.9 `AuthTabIntent`, redirect scheme as above). Chrome 137
    and later return the address to the caller through an activity result and not through an intent; other
    browsers fall back to a Custom Tab **[D]** ([Auth Tab][authtab]). For the fallback, `MainActivity`
-   also has an intent filter for the scheme.
+   also has an intent filter for the scheme. The app finds out first which of the two it will be
+   (`CustomTabsClient.isAuthTabSupported` for the default browser, which it then names in the intent):
+   with an Auth Tab an address that comes as an intent does not count. For `Use Another Apple Account` the
+   tab is ephemeral where the browser can do that, or a remembered sign-in would come back at once.
 3. The user signs in with Apple, including the two-factor code. Apple's landing page exchanges the
    result and navigates to
    `cloudkit-icloud.com.khm.snippets://signed-in?ckWebAuthToken=<encoded>&ckSession=<same>` **[O]**.
@@ -156,14 +159,31 @@ and E3 both fail. A device with no browser at all gets `No browser is available 
   `+`, `/`, `=` as `%2B`, `%2F`, `%3D` **[D]**;
 - read the query and the fragment; Apple has been seen to use the fragment **[R]** ([Gainsbook][gains]);
 - 1 to 4,096 printable ASCII characters, exactly one distinct value. Tokens can exceed 2 KB **[R]**;
-- accept a callback only while a sign-in started by this process in the last ten minutes is pending, once.
+- accept a callback only while a sign-in started by this process in the last ten minutes is pending, once;
+- an address without exactly one usable token does not end that wait: anybody can send one, and the real
+  callback may still come.
 
-Apple offers no `state` parameter, so the callback cannot be tied to the attempt **[R]** ([justspeaktoit
-notes][jstdoc]). Another app that claims the scheme could steal the token (the Auth Tab closes that where
-it is supported), or could fire a callback with **its own** token to put the phone into a stranger's
-account. Two checks defeat the second attack: a repeated sign-in must match the bound identity, and a
-first sign-in is followed by the link code, which opens only a file in the user's own database and
-carries the expected identity (§7.4). Nothing is uploaded before both pass.
+#### What ties a callback to the sign-in, and what does not
+
+**Nothing in the address does.** The CloudKit Web Services Reference names one value that comes back,
+`ckWebAuthToken`, and no parameter that is passed through **[D]** ([Getting the Web Authentication
+Token][ws-setup]). A developer who added a `state` to the sign-in address got an error from
+`idmsa.apple.com` **[R]** ([thread 74283][state], 2017, unanswered; also [justspeaktoit notes][jstdoc]). The address of the
+sign-in page has an `oauth_token` of its own; nothing says that it comes back **[A]**, E10. So the app
+cannot tell whose sign-in an address holds. What follows from that:
+
+| Attack | Auth Tab | Browser without Auth Tab (intent) |
+|---|---|---|
+| Another app claims the scheme and takes the token | prevented: the browser hands the address to the tab's caller only | **not prevented.** The token alone opens the sealed records of this container (and can delete them); reading them needs the link code |
+| Another app or a page sends its own token while a sign-in is waiting | prevented: intents do not count | **not prevented**: the phone is then signed in to a stranger's account |
+| It sends a link code of that stranger's account as well (`snippets://icloud-link`) | dropped while the browser is open. One sent before or after is only text in a field: it opens nothing in the user's own account | dropped, before, during and after such a sign-in, and for a sign-in whose origin is not known any more (an earlier process) |
+| It *persuades* the user to type or paste that code | the account is the user's own, so the code opens nothing | **not prevented.** The library would go to the stranger. The code dialog says where the code has to come from: only the user's own Apple device |
+
+The two checks after the sign-in are worth less than an earlier version of this section claimed. "The link
+code opens only a file in the signed-in account's database, which carries that account's identity" (§7.3)
+finds a *mistake*, not an attack: a stranger who supplies both the token and the code passes it, because the
+two match each other. The bound identity protects only a phone that is linked already. What protects the first
+link is that the token came through the Auth Tab, or else that the user typed the code their own device shows.
 
 Debug and release builds are different apps with the same scheme. The Development token therefore uses
 the callback `…://signed-in-dev`, and each build's intent filter names its own host.
@@ -609,7 +629,7 @@ present with its key. "Vault here, key not here yet" is refused with an explanat
 | `needs-code` | the user enters the code; read `SnippetLink`/`link` | no file: "create a code on your Apple device"; too old: expired; wrong code: field error, file untouched |
 | `verifying` | open the file (§7.3); `proveKeyAfterLinking` on a transport with the new key: reads `SnippetLibrary` once and requires that at least one record opens if there are any | `icloud_key_mismatch`: nothing stored |
 | `vault-check` | §7.7 | `different-vault`, or go on |
-| `saving` | in this order: `K_sync`, `K_lib`, `vault.json`, provider record | crash at any point: repeat from `needs-code` with a new code, every step replaces its own result |
+| `saving` | in this order: `K_sync`, `K_lib`, `vault.json`, provider record | crash at any point: repeat from `needs-code` with a new code, every step replaces its own result. An error or a cancelled prompt after `K_sync` puts back what was there before |
 | `consuming` | `delete` of `link` in `SnippetLink`, with its tag. Failure is ignored: the Apple device's timer cleans up | `linked` |
 | `linked` | the provider-switch dialog, then the first round | |
 
@@ -699,7 +719,11 @@ Gaps:
 - **The web session is limited** to this container: it is issued for the container's API token, so it should not
   reach mail or photos **[A]**. It does let its holder read the sealed records and delete them.
 
-Unlinking the phone deletes the web token, `K_sync` for iCloud and the provider state, and turns sync off.
+Unlinking the phone turns sync off, or stops there if that is refused. Then the link record is replaced by the
+mark `unlinking`: from here on the phone counts as not linked. `K_sync` for iCloud and the web token go next, the
+mark last. After a failure or the end of the process the next start, the next sign-in or `Try Again` does the
+rest, always before anything new is stored. If the record is damaged, or a key is there without a record, the
+screen offers `Reset iCloud…`, which is the same operation.
 Snippets stay. Secure snippets and `K_lib` stay too, since they are the user's local vault; `Remove from
 This Device` in Secure Snippets removes them.
 
@@ -760,6 +784,7 @@ invalid token and, for every command except `signin` and `soak`, against a loopb
 | E7 | How long does a sign-in last? | after signing in with "Keep me signed in": `P tokens`, then leave `P soak --minutes 60` running for 16 days | `renewed` still works after day 14 | the app announces the two-week limit in its texts (they already allow for it) |
 | E8 | Limits and error words | `P writes`, `P --zone SnippetProbe feed` (Development) | 900,000 bytes `saved`; second create and stale update `CONFLICT`; update of a missing record not `saved` | lower ceiling; adjust §4.4 |
 | E9 | ADP | on the ADP test account: `P signin` | stays on Apple's error page | if it signs in, ADP works after all and §6.1 is rewritten |
+| E10 | Does anything of the sign-in address come back? | after E2: write down the parameter **names** of `redirectURL` and of the callback, and whether the value of `oauth_token` (or of any other) is in both. Twice, in two sign-ins | a value that differs per sign-in is in both: use it as the state (§3.4), refuse every callback without it | the intent path stays as §3.4 describes it |
 
 E1 to E5 are the go/no-go set together with E6; each is about a minute of hands-on time once O1 to O3 are done.
 
@@ -923,6 +948,7 @@ excerpts and from the MistKit research note, which quotes the threads.
 [playq]: https://support.google.com/googleplay/android-developer/answer/17492799
 [mk486]: https://github.com/brightdigit/MistKit/issues/486
 [jst1815]: https://github.com/crmitchelmore/justspeaktoit/issues/1815
+[state]: https://developer.apple.com/forums/thread/74283
 [jstdoc]: https://github.com/crmitchelmore/justspeaktoit/blob/main/Docs/windows-cloudkit-sync.md
 [sw359]: https://github.com/hivepaas/shellwing/pull/359
 [sw365]: https://github.com/hivepaas/shellwing/pull/365

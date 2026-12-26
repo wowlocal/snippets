@@ -24,9 +24,12 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncSwitchPhase
+import com.khm.snippets.android.feature.shared.LocalAppSnackbars
+import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.SwitchState
 import com.khm.snippets.android.feature.shared.SyncPresentation
 import com.khm.snippets.android.feature.shared.resolve
+import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.ui.components.ConfirmDialog
 import com.khm.snippets.android.ui.components.ProgressDialog
 import com.khm.snippets.android.ui.components.ProgressSteps
@@ -47,6 +50,10 @@ fun SwitchHost(container: AppContainer) {
             @Suppress("DEPRECATION")
             view.announceForAccessibility(resources.getString(R.string.switch_done, SyncPresentation.providerName(provider).resolve(resources)))
         }
+    }
+    val snackbars = LocalAppSnackbars.current
+    LaunchedEffect(switcher, snackbars) {
+        switcher.turnOffRefused.collect { snackbars.show(SnackbarRequest(uiText(R.string.sync_turn_off_failed))) }
     }
     when (val shown = state) {
         null -> Unit

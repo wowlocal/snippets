@@ -56,9 +56,11 @@ object IncomingIntents {
     /** Generous for 27 symbols with separators. */
     private const val MAXIMUM_CODE_LENGTH = 64
 
+    /** Opened again from Recents after it was finished: the request was handled then. */
+    internal fun isReplay(flags: Int): Boolean = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+
     fun read(intent: Intent?): IncomingRequest? {
-        // Opened again from Recents after it was finished: the request was handled then.
-        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        if (intent == null || isReplay(intent.flags)) return null
         return when (intent.action) {
             ACTION_NEW_SNIPPET -> IncomingRequest.NewSnippet
             ACTION_NEW_FROM_CLIPBOARD -> IncomingRequest.NewFromClipboard

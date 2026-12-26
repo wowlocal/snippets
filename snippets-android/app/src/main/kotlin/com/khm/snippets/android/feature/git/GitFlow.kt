@@ -78,7 +78,7 @@ class GitFlow(
             }
         }
         scope.launch {
-            val unseen = withContext(io) { store.isCodeUnseen }
+            val unseen = isCodeOfConnectedLibraryUnseen()
             // Not if a code has been made since.
             current.update { if (it.isRunning) it else it.copy(isCodeUnseen = unseen) }
         }
@@ -110,7 +110,7 @@ class GitFlow(
     fun newRecoveryCode() = run(GitOperation.NewCode) {
         if (ask(GitDecision.NewCode(isActive())) != GitAnswer.Confirm) return@run
         begin(GitStep.NewCode)
-        issue { setup.replaceRecoveryCode() }
+        issue(connectedLibrary()) { setup.replaceRecoveryCode() }
         finishSteps()
     }
 
@@ -118,7 +118,7 @@ class GitFlow(
         if (ask(GitDecision.ReplaceKeys) != GitAnswer.Confirm) return@run
         begin(GitStep.ReplaceKeys)
         try {
-            issue { setup.rotateKeys() }
+            issue(connectedLibrary()) { setup.rotateKeys() }
         } catch (failure: GitSetupFailure) {
             // A round shows whether the repository took the new keys, and with that whether this
             // screen has to offer Reconnect.
@@ -137,7 +137,9 @@ class GitFlow(
         var problem: UiText? = null
         while (true) {
             try {
-                issue { setup.setUpSecureSnippets(code) }
+                // With a code the vault is opened and none is made, so there is none to be missed.
+                issue(if (code == null) connectedLibrary() else null) { setup.setUpSecureSnippets(code) }
+                if (code != null) codeWasTyped(connectedLibrary())
                 break
             } catch (failure: GitSetupFailure) {
                 if (!failure.asksForVaultCode) throw failure
@@ -159,12 +161,18 @@ class GitFlow(
         if (isActive()) scope.launch { sync.syncNow() }
     }
 
+    /** Whether a code was seen is remembered of the library: its key stays here, and reconnecting asks for no code. */
     fun remove() = run(GitOperation.Remove) {
-        if (ask(GitDecision.Remove) != GitAnswer.Confirm) return@run
+        val hasLibraryKey = try {
+            setup.status()?.hasLibraryKey == true
+        } catch (_: GitSetupFailure) {
+            // Not known. Whoever keeps the code for nothing has lost nothing.
+            false
+        }
+        if (ask(GitDecision.Remove(hasLibraryKey)) != GitAnswer.Confirm) return@run
         working { setup.disconnect() }
         forgetForm()
         sync.connectionsChanged()
-        withContext(io) { store.isCodeUnseen = false }
         current.update { it.copy(connections = it.connections + 1, isCodeUnseen = false) }
         finish(R.string.git_outcome_removed)
     }
@@ -178,7 +186,8 @@ class GitFlow(
         finishSteps()
         forgetForm()
         sync.connectionsChanged()
-        current.update { it.copy(connections = it.connections + 1) }
+        val isUnseen = isCodeOfConnectedLibraryUnseen()
+        current.update { it.copy(connections = it.connections + 1, isCodeUnseen = isUnseen) }
         val needsCode = try {
             setup.status()?.secureSnippets == GitSecureSnippetsStatus.NEEDS_RECOVERY_CODE
         } catch (_: GitSetupFailure) {
@@ -243,6 +252,7 @@ class GitFlow(
             fingerprint = presented.fingerprint,
             publisher = presented.publishedBy,
             previousFingerprint = if (presented.replacesTrustedKey) setup.trustedHostKeyFingerprint(form) else null,
+            isListLost = setup.areHostKeysLost,
         )
         if (ask(decision) != GitAnswer.Confirm) return false
         // It trusts nothing when the host has shown another key meanwhile: the next attempt shows that one.
@@ -305,7 +315,7 @@ class GitFlow(
 
     private suspend fun createLibrary(form: GitSetupForm, mode: GitLibraryMode, confirmedPrivate: Boolean) {
         begin(GitStep.Create, then = GitStep.Open)
-        issue { setup.createLibrary(form, mode, confirmedPrivate) }
+        issue(libraryId(form)) { setup.createLibrary(form, mode, confirmedPrivate) }
     }
 
     private suspend fun join(form: GitSetupForm, library: GitInspection.Library): Boolean {
@@ -341,9 +351,7 @@ class GitFlow(
             try {
                 working { setup.connect(form, library.datasetId, library.mode, answer.text) }
                 closeCodeEntry()
-                // Whoever typed the newest code has it.
-                withContext(io) { store.isCodeUnseen = false }
-                current.update { it.copy(isCodeUnseen = false) }
+                codeWasTyped(libraryId(form))
                 return true
             } catch (failure: GitSetupFailure) {
                 if (!failure.asksForLibraryCode) throw failure
@@ -433,13 +441,35 @@ class GitFlow(
 
     private suspend fun <T> working(block: suspend () -> T): T = overlays.whileWorking(block)
 
+    /** See [GitFlowStore.libraryId]. */
+    private fun libraryId(form: GitSetupForm): String? = GitFlowStore.libraryId(form, setup.allowsLoopback)
+
+    private suspend fun connectedLibrary(): String? = try {
+        setup.savedForm()?.let(::libraryId)
+    } catch (_: GitSetupFailure) {
+        null
+    }
+
+    private suspend fun isCodeOfConnectedLibraryUnseen(): Boolean {
+        val library = connectedLibrary() ?: return false
+        return withContext(io) { store.isCodeUnseen(library) }
+    }
+
+    /** Only the newest code opens anything, so whoever typed it has it. */
+    private suspend fun codeWasTyped(library: String?) {
+        if (library != null) withContext(io) { store.setCodeUnseen(library, false) }
+        current.update { it.copy(isCodeUnseen = false) }
+    }
+
     /**
      * Runs an operation that may make a recovery code and shows the code before anything else,
      * also when the operation failed after the code had become the only way in.
+     *
+     * @param library Whose code it is, for the case that the process ends before it was seen. Null
+     *   when no code is to be expected; one that comes nevertheless is shown.
      */
-    private suspend fun issue(operation: suspend () -> GitRecoveryCode?) = overlays.whileWorking {
-        val wasUnseen = current.value.isCodeUnseen
-        withContext(io) { store.isCodeUnseen = true }
+    private suspend fun issue(library: String?, operation: suspend () -> GitRecoveryCode?) = overlays.whileWorking {
+        val wasUnseen = library != null && withContext(io) { store.isCodeUnseen(library).also { store.setCodeUnseen(library, true) } }
         var failure: GitSetupFailure? = null
         val code = try {
             operation()
@@ -453,8 +483,10 @@ class GitFlow(
         }
         // An earlier code nobody saw is still a lost one, unless a new one has just replaced it.
         val isUnseen = wasUnseen && code == null
-        withContext(io) { store.isCodeUnseen = isUnseen }
-        current.update { it.copy(isCodeUnseen = isUnseen) }
+        if (library != null) {
+            withContext(io) { store.setCodeUnseen(library, isUnseen) }
+            current.update { it.copy(isCodeUnseen = isUnseen) }
+        }
         failure?.let { throw it }
     }
 

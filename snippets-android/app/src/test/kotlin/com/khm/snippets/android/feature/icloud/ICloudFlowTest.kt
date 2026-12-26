@@ -3,16 +3,20 @@ package com.khm.snippets.android.feature.icloud
 import androidx.lifecycle.SavedStateHandle
 import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.ICloudError
+import com.khm.snippets.android.data.ICloudLinking
 import com.khm.snippets.android.data.ICloudState
+import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SyncFailureCode
 import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.fake.FakeBackends
+import com.khm.snippets.android.data.fake.FakeGitLibrarySetup
 import com.khm.snippets.android.data.fake.FakeICloudLinking
 import com.khm.snippets.android.feature.shared.ProviderSwitcher
 import com.khm.snippets.android.feature.shared.SwitchState
+import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.nav.SettingsBackupRoute
 import com.khm.snippets.android.nav.SettingsSyncGitRoute
 import com.khm.snippets.android.platform.ClipboardService
@@ -24,6 +28,9 @@ import com.khm.snippets.android.testing.SourceStrings
 import com.khm.snippets.android.testing.appScope
 import com.khm.snippets.android.testing.monotonicClock
 import com.khm.snippets.android.ui.model.StepState
+import com.khm.snippets.core.git.GitCoordinates
+import com.khm.snippets.core.git.GitLibraryMode
+import com.khm.snippets.core.git.GitRepositoryLocation
 import com.khm.snippets.core.icloud.ICloudFailureCode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -131,9 +138,10 @@ class ICloudFlowTest {
         val h = Harness(this)
         h.viewModel().onPrimary()
         h.settle()
+        h.flow.onPageOpened(answersByIntent = true)
         h.flow.onBrowserClosed()
         advanceTimeBy(300)
-        assertTrue(h.flow.onCallback(FakeICloudLinking.CALLBACK))
+        assertTrue(h.flow.onIntentCallback(FakeICloudLinking.CALLBACK))
         h.settle()
         assertEquals(ICloudDecision.LinkCode(), h.decision)
     }
@@ -183,6 +191,131 @@ class ICloudFlowTest {
         assertEquals("", viewModel.readyCode())
     }
 
+    /** Any app or page can send that intent; the browser has given the address to the tab. */
+    @Test
+    fun anIntentDoesNotCountWhenTheBrowserHasAnAuthTab() = runTest {
+        val h = Harness(this)
+        h.viewModel().onPrimary()
+        h.settle()
+        h.flow.onPageOpened()
+        assertFalse(h.flow.onIntentCallback(FakeICloudLinking.CALLBACK))
+        h.settle()
+        assertTrue("the wait goes on", h.flow.state.value.isBrowserOpen)
+        assertTrue(h.linking.state.value == ICloudState.NotLinked())
+        assertTrue(h.flow.onCallback(FakeICloudLinking.CALLBACK))
+    }
+
+    /** Whoever sent the sign-in could send the matching code: before it, while it is awaited, or after it. */
+    @Test
+    fun aSignInByIntentTakesNoCodeFromOutside() = runTest {
+        val h = Harness(this)
+        h.flow.offerCode(FakeICloudLinking.CODE)
+        val viewModel = h.viewModel()
+        viewModel.onPrimary()
+        h.settle()
+        h.flow.onPageOpened(answersByIntent = true)
+        h.flow.offerCode(FakeICloudLinking.CODE)
+        assertTrue(h.flow.onIntentCallback(FakeICloudLinking.CALLBACK))
+        h.settle()
+        assertEquals(ICloudDecision.LinkCode(), h.decision)
+        assertFalse("the dialog does not promise what will not work", h.flow.state.value.takesScannedCode)
+        assertEquals("", viewModel.readyCode())
+        h.flow.offerCode(FakeICloudLinking.CODE)
+        assertEquals("", viewModel.readyCode())
+        h.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
+        assertTrue("typing it works", h.linking.state.value is ICloudState.Linked)
+    }
+
+    /** How that sign-in was made is not known any more. */
+    @Test
+    fun aSignInOfAnEarlierProcessTakesNoCodeFromOutside() = runTest {
+        val h = Harness(this)
+        h.linking.setState(ICloudState.NotLinked(isSignedIn = true))
+        h.flow.offerCode(FakeICloudLinking.CODE)
+        h.settle()
+        assertEquals(ICloudDecision.LinkCode(), h.decision)
+        assertNull(h.flow.readyCode())
+        assertFalse(h.flow.state.value.takesScannedCode)
+    }
+
+    /** A link can start the process; what is stored is read only after it has come. */
+    @Test
+    fun aCodeThatComesBeforeTheStoredSignInWasReadIsNotTakenEither() = runTest {
+        val h = Harness(this)
+        h.flow.offerCode(FakeICloudLinking.CODE)
+        h.linking.setState(ICloudState.NotLinked(isSignedIn = true))
+        h.settle()
+        assertEquals(ICloudDecision.LinkCode(), h.decision)
+        assertNull(h.flow.readyCode())
+    }
+
+    @Test
+    fun aCodeScannedAfterTheOwnSignInFillsTheField() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        h.signIn(viewModel)
+        assertTrue(h.flow.state.value.takesScannedCode)
+        h.flow.offerCode(FakeICloudLinking.CODE)
+        assertEquals(FakeICloudLinking.CODE.replace("-", ""), viewModel.readyCode())
+    }
+
+    @Test
+    fun theWrongAccountIsNoDeadEnd() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        assertFalse(viewModel.uiState.value.canChangeAccount)
+        h.signIn(viewModel)
+        assertTrue("signed in, not linked", viewModel.uiState.value.canChangeAccount)
+        h.linking.nextLinkError = ICloudError.CodeMissing
+        h.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
+        assertEquals(ICloudDecision.LinkCode(ICloudError.CodeMissing), h.decision)
+        h.answer(ICloudAnswer.SignInAgain)
+        assertEquals(FakeICloudLinking.PAGE, h.flow.state.value.page)
+        assertTrue("not the account the browser remembers", h.flow.state.value.asksForAccount)
+        h.flow.onPageOpened()
+        h.flow.onCallback(FakeICloudLinking.CALLBACK)
+        h.settle()
+        h.answer(ICloudAnswer.Dismiss)
+        // And from the screen itself, whenever the user comes back to it.
+        viewModel.onUseAnotherAccount()
+        h.settle()
+        assertTrue(h.flow.state.value.page != null && h.flow.state.value.asksForAccount)
+        h.flow.onPageOpened()
+        h.flow.onCallback(FakeICloudLinking.CALLBACK)
+        h.settle()
+        h.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
+        assertFalse(viewModel.uiState.value.canChangeAccount)
+    }
+
+    /** Content from another app closes dialogs, but not the one that is at work. */
+    @Test
+    fun aDismissalDoesNotInterruptTheCheckOfACode() = runTest {
+        val h = Harness(this)
+        h.signIn(h.viewModel())
+        h.fakes.controls.latencyMillis = 500
+        h.flow.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
+        advanceTimeBy(100)
+        assertTrue((h.decision as ICloudDecision.LinkCode).isChecking)
+        h.overlays.dismissAll()
+        advanceTimeBy(100)
+        assertTrue((h.decision as ICloudDecision.LinkCode).isChecking)
+        h.settle()
+        assertTrue(h.linking.state.value is ICloudState.Linked)
+        h.fakes.controls.latencyMillis = 0
+    }
+
+    @Test
+    fun theFinishedStepsAreShownOnlyRightAfterLinking() = runTest {
+        val h = Harness(this)
+        h.signIn(h.viewModel())
+        h.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
+        advanceTimeBy(60_000)
+        assertEquals("the question about sync lies over them", ICloudStep.entries.size, h.flow.state.value.steps.size)
+        h.switcher.dismiss()
+        advanceTimeBy(60_000)
+        assertEquals(emptyList<ICloudStepState>(), h.flow.state.value.steps)
+    }
+
     @Test
     fun secureSnippetsOfThisDeviceMoveOnlyWithAWord() = runTest {
         val h = Harness(this)
@@ -208,7 +341,7 @@ class ICloudFlowTest {
         val all = listOf(
             ICloudError.SignInRequired, ICloudError.SignInIncomplete, ICloudError.NoBrowser, ICloudError.OtherAccount, ICloudError.Blocked,
             ICloudError.AppToken, ICloudError.Offline, ICloudError.LibraryMissing, ICloudError.KeyMismatch, ICloudError.DifferentVault(2),
-            ICloudError.VaultSetupRequired(1), ICloudError.SaveFailed,
+            ICloudError.VaultSetupRequired(1), ICloudError.SaveFailed, ICloudError.StillSyncing, ICloudError.UnlinkFailed,
         )
         assertEquals(all.size, all.map { SourceStrings.resolve(ICloudText.card(it, git).title) + it.code }.distinct().size)
         assertEquals("icloud_error_vault(2, Git)", SourceStrings.resolve(ICloudText.card(ICloudError.DifferentVault(2), git).message))
@@ -254,5 +387,79 @@ class ICloudFlowTest {
         assertEquals("Unlinked. Your snippets are still on this device.", SourceStrings.resolve(h.flow.state.value.outcome!!))
         h.app.launch { }
         advanceUntilIdle()
+    }
+
+    /** The fake forgets a connection that has gone, so the state at the end does not show the order. */
+    @Test
+    fun syncIsOffBeforeTheKeyGoes() = runTest {
+        val h = Harness(this)
+        val wasEnabled = mutableListOf<Boolean>()
+        val linking = object : ICloudLinking by h.linking {
+            override suspend fun unlink(): Outcome<Unit, ICloudError> {
+                wasEnabled += h.fakes.sync.status.value.isEnabled
+                return h.linking.unlink()
+            }
+        }
+        h.linking.setState(ICloudState.Linked())
+        h.fakes.sync.connect(SyncProvider.ICloud)
+        val flow = ICloudFlow(linking, h.fakes.sync, h.switcher, h.overlays, testScheduler.monotonicClock(), h.app)
+        flow.unlink()
+        h.settle()
+        flow.answer(ICloudAnswer.Confirm)
+        h.settle()
+        assertEquals(listOf(false), wasEnabled)
+        assertEquals(ICloudState.NotLinked(), h.linking.state.value)
+    }
+
+    /** Sync with another provider is none of its business. */
+    @Test
+    fun unlinkingLeavesSyncWithGitOn() = runTest {
+        val h = Harness(this)
+        h.linking.setState(ICloudState.Linked())
+        h.fakes.git.saved = GitCoordinates(
+            GitRepositoryLocation.parse("https://github.com/me/library"), "main", "x-access-token", FakeGitLibrarySetup.DATASET, GitLibraryMode.ENCRYPTED,
+        )
+        h.fakes.sync.connect(SyncProvider.Git("github.com/me/library", "main"))
+        h.viewModel().onUnlink()
+        h.settle()
+        h.answer(ICloudAnswer.Confirm)
+        assertEquals(ICloudState.NotLinked(), h.linking.state.value)
+        assertTrue(h.fakes.sync.status.value.isActive(SyncProviderKind.Git))
+    }
+
+    @Test
+    fun aFailedUnlinkIsTriedAgainWithoutAskingAgain() = runTest {
+        val h = Harness(this)
+        h.linking.setState(ICloudState.Linked())
+        h.linking.nextUnlinkError = ICloudError.SaveFailed
+        val viewModel = h.viewModel()
+        viewModel.onUnlink()
+        h.settle()
+        h.answer(ICloudAnswer.Confirm)
+        val card = viewModel.uiState.value.card!!
+        assertEquals("unlink_failed", card.code)
+        assertEquals("Try Again", SourceStrings.resolve(uiText(card.actions.single().label)))
+        assertNull("not linked any more, whatever is left", viewModel.uiState.value.linked)
+        viewModel.onCardAction(card.actions.single())
+        h.settle()
+        assertNull(h.decision)
+        assertEquals(ICloudState.NotLinked(), h.linking.state.value)
+        assertNull(viewModel.uiState.value.card)
+        assertEquals("Unlinked. Your snippets are still on this device.", SourceStrings.resolve(h.flow.state.value.outcome!!))
+    }
+
+    @Test
+    fun whatAnEarlierLinkLeftCanBeReset() = runTest {
+        val h = Harness(this)
+        h.linking.setState(ICloudState.NotLinked(needsReset = true))
+        val viewModel = h.viewModel()
+        val card = viewModel.uiState.value.card!!
+        assertEquals("reset_required", card.code)
+        viewModel.onCardAction(card.actions.single())
+        h.settle()
+        assertEquals(ICloudDecision.Unlink, h.decision)
+        h.answer(ICloudAnswer.Confirm)
+        assertEquals(ICloudState.NotLinked(), h.linking.state.value)
+        assertNull(viewModel.uiState.value.card)
     }
 }

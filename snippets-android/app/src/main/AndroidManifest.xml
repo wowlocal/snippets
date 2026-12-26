@@ -7,6 +7,18 @@
     <!-- API 35+: report recordings of the window, so a revealed secure body can hide itself. -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
+    <!-- Which browser opens Apple's sign-in, and whether it has Auth Tabs (AppleSignInTab). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
     <!-- The app stores secrets: no cloud backup and no device-to-device transfer. -->
     <application
         android:name=".SnippetsApplication"

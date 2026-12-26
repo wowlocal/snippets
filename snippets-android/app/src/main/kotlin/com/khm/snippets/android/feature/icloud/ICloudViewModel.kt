@@ -53,7 +53,10 @@ data class ICloudUiState(
     val isSignedIn: Boolean,
     val flow: ICloudFlowState,
     val card: ICloudCardUi?,
-)
+) {
+    /** Signed in but not linked: the account can still be another one. */
+    val canChangeAccount: Boolean get() = isSignedIn
+}
 
 /** ICLOUD (screens-icloud.md §3 to §8), a view of [ICloudFlow]. */
 class ICloudViewModel(
@@ -83,6 +86,8 @@ class ICloudViewModel(
 
     fun onSignInAgain() = flow.signIn()
 
+    fun onUseAnotherAccount() = flow.signIn(anotherAccount = true)
+
     fun onRelink() = flow.relink()
 
     fun onUnlink() = flow.unlink()
@@ -103,7 +108,8 @@ class ICloudViewModel(
 
     fun onCardAction(action: ICloudCardAction) {
         when (action) {
-            ICloudCardAction.SignIn, ICloudCardAction.SignInOther, ICloudCardAction.SignInAgain -> flow.signIn()
+            ICloudCardAction.SignIn, ICloudCardAction.SignInAgain -> flow.signIn()
+            ICloudCardAction.SignInOther -> onUseAnotherAccount()
             // Whatever step had no connection: with a sign-in the library is the next question, without one the page.
             ICloudCardAction.TryAgain, ICloudCardAction.CheckAgain -> when {
                 uiState.value.linked != null -> flow.signIn()
@@ -113,6 +119,8 @@ class ICloudViewModel(
             ICloudCardAction.EnterCode, ICloudCardAction.Relink -> flow.relink()
             ICloudCardAction.OpenBackup -> navigation.send(SettingsBackupRoute)
             ICloudCardAction.SyncNow -> onSyncNow()
+            ICloudCardAction.UnlinkAgain -> flow.unlinkAgain()
+            ICloudCardAction.Reset -> flow.unlink()
         }
     }
 
@@ -140,6 +148,7 @@ class ICloudViewModel(
             card = when {
                 flow.isRunning -> null
                 flow.problem != null -> ICloudText.card(flow.problem, status.connections.git ?: status.connections.snippetsCloud)
+                (link as? ICloudState.NotLinked)?.needsReset == true -> ICloudText.resetCard()
                 needsSignIn -> ICloudText.card(ICloudError.SignInRequired, null)
                 code != null -> ICloudText.runtimeCard(code, status.offersChoice)
                 else -> null

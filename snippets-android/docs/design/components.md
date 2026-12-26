@@ -567,10 +567,10 @@ Full-screen dialog (compact) / 560 dp dialog (larger). One layout for every sync
 │                                              │
 │ What happened                                │  titleSmall, heading()
 │ Stopped because an unusually large deletion  │  bodyLarge: the status sentence, complete
-│ arrived: cloud sync reported a batch …       │
+│ arrived: cloud sync wants to delete …        │
 │                                              │
 │ What this does                               │  titleSmall
-│ These deletions did not include proof of …   │  bodyLarge: the action's explanation
+│ No up-to-date Snippets app has confirmed …   │  bodyLarge: the action's explanation
 │                                              │
 │ On this device                               │  titleSmall
 │ [smartphone] 128 snippets. Nothing has been  │  bodyLarge

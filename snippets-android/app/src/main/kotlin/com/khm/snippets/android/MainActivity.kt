@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity() {
     private fun receive(intent: Intent?) {
         val request = IncomingIntents.read(intent) ?: return
         // It answers a step that is running, so it does not wait for one to end.
-        if (request is IncomingRequest.ICloudCallback) container.iCloudFlow?.onCallback(request.address) else container.incoming.offer(request)
+        if (request is IncomingRequest.ICloudCallback) container.iCloudFlow?.onIntentCallback(request.address) else container.incoming.offer(request)
     }
 
     override fun onStart() {

@@ -1,6 +1,7 @@
 package com.khm.snippets.android.feature.git
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +42,7 @@ import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.CodeFormat
 import com.khm.snippets.android.ui.model.SecretVariant
+import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.core.crypto.RecoveryKey
@@ -109,8 +112,9 @@ internal fun GitDecisions(decision: GitDecision?, onAnswer: (GitAnswer) -> Unit)
             GitTags.DIALOG_REPLACE_KEYS, R.string.git_replace_keys_title, R.string.git_replace_keys_message, R.string.git_replace_keys_history,
             confirm = stringResource(R.string.git_replace_keys_confirm), destructive = true,
         )
-        GitDecision.Remove -> Confirm(
-            GitTags.DIALOG_REMOVE, R.string.git_remove_title, R.string.git_remove_message,
+        is GitDecision.Remove -> Confirm(
+            GitTags.DIALOG_REMOVE, R.string.git_remove_title,
+            if (decision.hasLibraryKey) R.string.git_remove_message else R.string.git_remove_message_no_key,
             confirm = stringResource(R.string.git_remove_confirm), destructive = true,
         )
     }
@@ -132,21 +136,7 @@ private fun HostKeyDialog(decision: GitDecision.HostKey, onAnswer: (GitAnswer) -
                 .semantics { stateDescription = decision.kind.tag },
             closeDescription = stringResource(R.string.action_cancel),
             bottomBar = {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    SnippetsButton(
-                        label = stringResource(R.string.action_cancel), onClick = dismiss, modifier = Modifier.testTag(GitTags.HOST_KEY_CANCEL),
-                        // Refusing a changed key is the safe choice, so it is the prominent one.
-                        level = if (isChanged) ButtonLevel.Primary else ButtonLevel.Peer,
-                    )
-                    Spacer(Modifier.width(Spacing.s))
-                    SnippetsButton(
-                        label = stringResource(if (isChanged) R.string.git_host_key_trust_new else R.string.git_host_key_trust),
-                        onClick = { onAnswer(GitAnswer.Confirm) },
-                        modifier = Modifier.testTag(GitTags.HOST_KEY_TRUST),
-                        level = if (isChanged) ButtonLevel.Tertiary else ButtonLevel.Primary,
-                        destructive = isChanged,
-                    )
-                }
+                HostKeyButtons(isChanged, onCancel = dismiss, onTrust = { onAnswer(GitAnswer.Confirm) })
             },
         ) {
             Spacer(Modifier.height(Spacing.s))
@@ -157,8 +147,12 @@ private fun HostKeyDialog(decision: GitDecision.HostKey, onAnswer: (GitAnswer) -
                 }
                 Text(
                     text = when (decision.kind) {
-                        HostKeyKind.Published -> stringResource(R.string.git_host_key_published, decision.host, decision.publisher.orEmpty())
-                        HostKeyKind.New -> stringResource(R.string.git_host_key_new, decision.host)
+                        HostKeyKind.Published -> stringResource(
+                            if (decision.isListLost) R.string.git_host_key_lost_published else R.string.git_host_key_published,
+                            decision.host, decision.publisher.orEmpty(),
+                        )
+                        HostKeyKind.New ->
+                            stringResource(if (decision.isListLost) R.string.git_host_key_lost_new else R.string.git_host_key_new, decision.host)
                         HostKeyKind.Changed -> stringResource(R.string.git_host_key_changed, decision.host)
                     },
                     modifier = Modifier.testTag(GitTags.HOST_KEY_MESSAGE),
@@ -186,6 +180,44 @@ private fun HostKeyDialog(decision: GitDecision.HostKey, onAnswer: (GitAnswer) -
                 HostKeyKind.New -> Note(stringResource(R.string.git_host_key_new_note))
                 HostKeyKind.Changed -> Note(stringResource(R.string.git_host_key_changed_note))
             }
+        }
+    }
+}
+
+/** Side by side, or at a large font one above the other with the prominent one on top. */
+@Composable
+private fun HostKeyButtons(isChanged: Boolean, onCancel: () -> Unit, onTrust: () -> Unit) {
+    @Composable
+    fun Cancel(modifier: Modifier = Modifier) = SnippetsButton(
+        label = stringResource(R.string.action_cancel), onClick = onCancel, modifier = modifier.testTag(GitTags.HOST_KEY_CANCEL),
+        // Refusing a changed key is the safe choice, so it is the prominent one.
+        level = if (isChanged) ButtonLevel.Primary else ButtonLevel.Peer,
+    )
+
+    @Composable
+    fun Trust(modifier: Modifier = Modifier) = SnippetsButton(
+        label = stringResource(if (isChanged) R.string.git_host_key_trust_new else R.string.git_host_key_trust),
+        onClick = onTrust,
+        modifier = modifier.testTag(GitTags.HOST_KEY_TRUST),
+        level = if (isChanged) ButtonLevel.Tertiary else ButtonLevel.Primary,
+        destructive = isChanged,
+    )
+    if (LocalDensity.current.fontScale >= Dimens.largeFontScale) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            val whole = Modifier.fillMaxWidth()
+            if (isChanged) {
+                Cancel(whole)
+                Trust(whole)
+            } else {
+                Trust(whole)
+                Cancel(whole)
+            }
+        }
+    } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Cancel()
+            Spacer(Modifier.width(Spacing.s))
+            Trust()
         }
     }
 }

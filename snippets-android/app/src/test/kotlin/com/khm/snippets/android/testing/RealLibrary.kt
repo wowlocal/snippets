@@ -68,12 +68,12 @@ class RealLibrary(
     val keys: InMemoryVaultKeyStore = InMemoryVaultKeyStore(),
     val backends: List<SyncBackend> = emptyList(),
     var connections: SyncConnections = SyncConnections(),
+    val owner: FakeDeviceAuthenticator = FakeDeviceAuthenticator(),
 ) : AutoCloseable {
     private val mainThread = Executors.newSingleThreadExecutor { Thread(it, "test-main") }.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + mainThread)
     val now = AtomicLong(1_000)
     val clock = MonotonicClock { now.get() }
-    val owner = FakeDeviceAuthenticator()
     val disk = FailingDisk()
     val diagnostics = FakeDiagnosticsArchive()
     val locations = StorageLocations(root)
