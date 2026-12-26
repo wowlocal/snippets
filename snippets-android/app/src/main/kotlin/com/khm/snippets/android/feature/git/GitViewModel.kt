@@ -111,7 +111,6 @@ class GitViewModel(
     private val effectChannel = EffectChannel<GitEffect>()
     private var draftJob: Job? = null
     private var helpJob: Job? = null
-    private var lastForm: GitSetupForm? = null
 
     val effects: Flow<GitEffect> = effectChannel.flow
 
@@ -138,10 +137,10 @@ class GitViewModel(
             flow.state.map { it.isRunning }.distinctUntilChanged().drop(1).collect { running -> if (!running) refresh() }
         }
         viewModelScope.launch {
-            flow.state.map { it.changedForm }.distinctUntilChanged().collect { form ->
-                if (form == null) return@collect
-                branch = form.branch
-                flow.onFormTaken()
+            flow.state.map { it.changedBranch }.distinctUntilChanged().collect { changed ->
+                if (changed == null) return@collect
+                branch = changed
+                flow.onBranchTaken()
             }
         }
         viewModelScope.launch {
@@ -226,9 +225,7 @@ class GitViewModel(
             for ((field, failure) in failures) errors[field] = GitFailureText.message(failure)
             return reject(failures.first().first)
         }
-        val form = GitSetupForm(repository, branch.trim(), username.trim(), token.trim())
-        lastForm = form
-        flow.connect(form)
+        flow.connect(GitSetupForm(repository, branch.trim(), username.trim(), token.trim()))
     }
 
     private fun reject(field: GitField) {
@@ -331,10 +328,7 @@ class GitViewModel(
 
     // region Rows and cards
 
-    override fun onReconnect() {
-        lastForm = null
-        flow.reconnect()
-    }
+    override fun onReconnect() = flow.reconnect()
 
     override fun onSetUpSecureSnippets() = flow.setUpSecureSnippets()
 

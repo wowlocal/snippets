@@ -19,7 +19,6 @@ import com.khm.snippets.core.git.GitSecureSnippetsStatus
 import com.khm.snippets.core.git.GitSetupFailure
 import com.khm.snippets.core.git.GitSetupForm
 import com.khm.snippets.core.git.GitSetupStep
-import com.khm.snippets.core.git.GitSshHost
 import com.khm.snippets.core.vault.VaultAuthenticationResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -96,7 +95,7 @@ class GitFlow(
     /** The status area starts empty: before an attempt, and when the form was changed. */
     fun clearResult() = current.update { it.copy(steps = emptyList(), outcome = null, problem = null) }
 
-    fun onFormTaken() = current.update { it.copy(changedForm = null) }
+    fun onBranchTaken() = current.update { it.copy(changedBranch = null) }
 
     // region Operations
 
@@ -105,9 +104,6 @@ class GitFlow(
 
     /** `Reconnect…`: the saved address, never a half-edited one. */
     fun reconnect() = run(GitOperation.Connect) { connectAndSync(setup.savedForm() ?: throw GitSetupFailure.NotConfigured()) }
-
-    /** `Review Host Key` of the card that a refused key leaves. */
-    fun reviewHostKey(form: GitSetupForm?) = if (form == null) reconnect() else connect(form)
 
     fun newRecoveryCode() = run(GitOperation.NewCode) {
         if (ask(GitDecision.NewCode(isActive())) != GitAnswer.Confirm) return@run
@@ -219,7 +215,7 @@ class GitFlow(
                 failure is GitSetupFailure.ForeignBranch && form.branch.trim() != GitHostGuide.SUGGESTED_BRANCH -> {
                     if (ask(GitDecision.ForeignBranch) != GitAnswer.Confirm) return finish(R.string.git_outcome_not_connected)
                     val elsewhere = form.copy(branch = GitHostGuide.SUGGESTED_BRANCH)
-                    current.update { it.copy(changedForm = elsewhere) }
+                    current.update { it.copy(changedBranch = elsewhere.branch) }
                     return connect(elsewhere, attempt + 1)
                 }
                 else -> throw failure

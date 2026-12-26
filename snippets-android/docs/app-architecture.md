@@ -124,7 +124,7 @@ It replaces `SyncSeams.None`. Its `SyncController` is the whole contract with th
 | `syncNow` | One round now, not paced, returns when it has ended |
 | `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)` |
 | `connectionsChanged` | Read `SyncProviders.connections()` again and build a new transport if the active one changed |
-| `gitCoordination` | `GitSyncCoordination`, see its KDoc. Git is active only while it is selected **and** sync is on |
+| `gitCoordination` | `GitSyncCoordination`, see its KDoc. Git is active only while it is selected **and** sync is on. The setup calls it while it holds the vault's turn (`CoreSecureVault.withOwnerOnce`): a round must not wait for a `SecureVault` function |
 
 Transports are built from `SyncProviders.git` (`connection`, `ssh.connector`, `timeSource`) and, for
 iCloud, from the key `CoreICloudLinking.keyName` in the `SecretStore`. The `VaultProviderPolicy` has

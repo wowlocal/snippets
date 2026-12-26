@@ -6,7 +6,6 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.ui.model.StepState
 import com.khm.snippets.core.git.GitSetupFailure
-import com.khm.snippets.core.git.GitSetupForm
 
 /** What the user asked of the Git screen. [failureTitle] is for a failure without a title of its own (screens-git.md §9). */
 enum class GitOperation(@param:StringRes val failureTitle: Int) {
@@ -98,11 +97,8 @@ data class GitFlowState(
     val isCodeUnseen: Boolean = false,
     /** Counts successful changes of the connection: the form folds and forgets what was typed. */
     val connections: Int = 0,
-    /** The form an operation has changed (the suggested branch), to be shown in the fields. */
-    val changedForm: GitSetupForm? = null,
+    /** The branch the user has gone over to (the suggested one), to be shown in its field. */
+    val changedBranch: String? = null,
 ) {
     val isRunning: Boolean get() = operation != null
-
-    /** Steps are being worked on, not waiting for the user. */
-    val isWorking: Boolean get() = isRunning && decision == null
 }
