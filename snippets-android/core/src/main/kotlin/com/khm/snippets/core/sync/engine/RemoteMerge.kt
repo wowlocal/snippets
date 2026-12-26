@@ -98,8 +98,11 @@ internal class RemoteMerge private constructor(
                 // A copy made just now is the ancestor of whatever this record has become
                 // elsewhere, not a rival of it.
                 val here = local[remote.id]
-                val ancestor = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
+                val known = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
                     ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id], here) ?: pristineCopies[remote.id]
+                // Another device has sealed the same copy for itself. Nobody has changed anything, so
+                // the deletion the user made here stands. (Swift takes the other seal for an edit.)
+                val ancestor = if (sameExceptSeal(known, remote)) remote else known
                 ancestor?.let { ancestors[remote.id] = it }
                 val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) {
                     if (isUntouched(here, ancestor, remote) || sameExceptSeal(here, remote)) {

@@ -531,4 +531,35 @@ class SyncRegressionTest {
             assertTrue(device.journal.isEmpty)
         }
     }
+
+    /**
+     * Every device that meets a conflict seals the same copy for itself. The user of this one
+     * deletes it before it was sent, and another device has published its own meanwhile. That is
+     * the version that was deleted, under another seal.
+     */
+    @Test fun theDeletionOfACopyIsNotUndoneByTheSameCopyOfAnotherDevice() = engineTest {
+        for (isRelaunched in listOf(false, true)) {
+            val backend = InMemoryTransport()
+            val conflict = SecureConflict()
+            val copy = conflict.variant.copyId
+            val offline = HookedTransport(backend)
+            val device = fileDevice(a, offline, TestVault.SHARED)
+            backend.seed(listOf(seal(conflict.survivor)))
+            // It takes in the source and makes the copy, and gets no further.
+            var engine = device.engine(followUpRounds = 0)
+            engine.sync()
+            assertTrue(copy in device.library.liveIds)
+            assertFalse(copy in backend.held())
+            val other = fileDevice(b, backend, TestVault.SHARED).engine(followUpRounds = 2)
+            repeat(3) { assertIdle(other.sync()) }
+            assertTrue(copy in backend.held())
+
+            device.library.delete(copy)
+            if (isRelaunched) engine = device.relaunched() else engine.noteUserDeletions(setOf(copy))
+            repeat(4) { engine.sync() }
+            assertEquals(setOf(conflict.survivor.id), device.library.liveIds.toSet(), "relaunched: $isRelaunched")
+            assertTrue(backend.held().getValue(copy).deleted)
+            assertTrue(device.journal.isEmpty)
+        }
+    }
 }
