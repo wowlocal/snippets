@@ -392,6 +392,7 @@ object SyncPresentation {
         SyncHaltReason.RemoteDataReset -> if (isGit) R.string.sync_halt_reason_remote_reset_git else R.string.sync_halt_reason_remote_reset
         SyncHaltReason.BackendRefused -> R.string.sync_halt_reason_backend_refused
         SyncHaltReason.LocalLibraryQuarantined -> R.string.sync_halt_reason_quarantined
+        SyncHaltReason.LocalLibraryMissing -> R.string.sync_halt_reason_library_missing
         SyncHaltReason.VaultUnreadable -> R.string.sync_halt_reason_vault_unreadable
         SyncHaltReason.ManifestIntegrityFailed -> R.string.sync_halt_reason_integrity
         SyncHaltReason.SchemaTooNew -> R.string.sync_halt_reason_schema_too_new
@@ -405,6 +406,7 @@ object SyncPresentation {
         SyncHaltReason.RemoteDataReset -> R.string.sync_halt_guidance_remote_reset
         SyncHaltReason.BackendRefused -> R.string.sync_halt_guidance_backend_refused
         SyncHaltReason.LocalLibraryQuarantined -> R.string.sync_halt_guidance_quarantined
+        SyncHaltReason.LocalLibraryMissing -> R.string.sync_halt_guidance_library_missing
         SyncHaltReason.VaultUnreadable -> R.string.sync_halt_guidance_vault_unreadable
         SyncHaltReason.ManifestIntegrityFailed -> null
         SyncHaltReason.SchemaTooNew -> R.string.sync_halt_guidance_schema_too_new

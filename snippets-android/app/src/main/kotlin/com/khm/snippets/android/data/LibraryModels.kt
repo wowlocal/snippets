@@ -13,7 +13,7 @@ enum class LibraryAvailability {
 
     Ready,
 
-    /** `snippets.json` could not be read and is preserved; only import and recovery work. */
+    /** `snippets.json` could not be read and is preserved, or is gone; only import and recovery work. */
     Quarantined,
 }
 
@@ -61,6 +61,8 @@ class LibrarySnapshot private constructor(
     val revision: Long,
     val tags: List<TagCount>,
     val counts: LibraryCounts,
+    /** With [LibraryAvailability.Quarantined]: the file was gone, so nothing of it is preserved. */
+    val isMissing: Boolean,
 ) {
     private val byId: Map<UUID, LibraryEntry> = entries.associateBy { it.id }
 
@@ -69,7 +71,7 @@ class LibrarySnapshot private constructor(
     operator fun contains(id: UUID): Boolean = id in byId
 
     override fun equals(other: Any?): Boolean =
-        other is LibrarySnapshot && other.revision == revision && other.availability == availability &&
+        other is LibrarySnapshot && other.revision == revision && other.availability == availability && other.isMissing == isMissing &&
             other.entries == entries
 
     override fun hashCode(): Int = revision.hashCode()
@@ -93,6 +95,7 @@ class LibrarySnapshot private constructor(
             revision: Long,
             availability: LibraryAvailability = LibraryAvailability.Ready,
             tagOrder: Comparator<String> = SnippetLibraryProjection.collatingTagOrder(Locale.getDefault()),
+            isMissing: Boolean = false,
         ): LibrarySnapshot {
             val shells = secureShells.map { if (it.content.isEmpty()) it else it.copy(content = "") }
             val projection = SnippetLibraryProjection.build(ordinary, shells, tagOrder)
@@ -104,6 +107,7 @@ class LibrarySnapshot private constructor(
                 revision = revision,
                 tags = projection.tagUsage.map { TagCount(it.tag, SnippetTagging.filterKey(it.tag), it.count) },
                 counts = LibraryCounts(total = entries.size, secure = secureIds.size),
+                isMissing = isMissing,
             )
         }
     }

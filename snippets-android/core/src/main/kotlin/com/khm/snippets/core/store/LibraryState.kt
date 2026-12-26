@@ -12,8 +12,8 @@ enum class LibraryPhase {
     READY,
 
     /**
-     * `snippets.json` could not be read and was preserved, or a restored one still waits
-     * for its review. Every change is refused except an explicit recovery.
+     * `snippets.json` could not be read and was preserved, or is gone although it was synced
+     * ([LibraryState.isMissing]), or a restored one still waits for its review. Every change is refused except an explicit recovery.
      */
     QUARANTINED,
 }
@@ -34,6 +34,8 @@ class LibraryState internal constructor(
     val revision: Long,
     /** Set while changes cannot be saved; the store keeps trying. */
     val writeFailure: WriteFailure?,
+    /** With [LibraryPhase.QUARANTINED]: there was no file, so there is nothing preserved either. */
+    val isMissing: Boolean = false,
 ) {
     override fun toString(): String =
         "LibraryState($phase, ordinary=${ordinary.size}, secure=${secureShells.size}, revision=$revision, writeFailure=$writeFailure)"

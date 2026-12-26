@@ -15,6 +15,7 @@ import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.SyncSwitchPhase
 import com.khm.snippets.android.data.VaultWait
+import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.state.HaltDetail
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.sync.app.SyncActionResult
@@ -84,7 +85,7 @@ internal object SyncStates {
                 SyncEngineState.NeedsAttention.Cause.TransportRestartRequired -> SyncState.Starting
             }
             is SyncEngineState.WaitingForVault -> SyncState.WaitingForVault(waitOf(wait, provider))
-            is SyncEngineState.Halted -> SyncState.Halted(reasonOf(engine.reason), reviewOf(engine.reason, engine.detail))
+            is SyncEngineState.Halted -> SyncState.Halted(reasonOf(engine.reason, engine.detail), reviewOf(engine.reason, engine.detail))
         }
     }
 
@@ -113,14 +114,15 @@ internal object SyncStates {
         null -> VaultWait.Other
     }
 
-    private fun reasonOf(reason: HaltReason): SyncHaltReason = when (reason) {
+    private fun reasonOf(reason: HaltReason, detail: HaltDetail): SyncHaltReason = when (reason) {
         HaltReason.MASS_DELETION -> SyncHaltReason.MassDeletion
         HaltReason.BACKEND_REFUSED -> SyncHaltReason.BackendRefused
         HaltReason.ACCOUNT_CHANGED -> SyncHaltReason.AccountChanged
         HaltReason.CHECKPOINT_UNREADABLE -> SyncHaltReason.CheckpointUnreadable
         HaltReason.REMOTE_DATA_RESET -> SyncHaltReason.RemoteDataReset
         HaltReason.MANIFEST_INTEGRITY_FAILED -> SyncHaltReason.ManifestIntegrityFailed
-        HaltReason.LOCAL_LIBRARY_QUARANTINED -> SyncHaltReason.LocalLibraryQuarantined
+        HaltReason.LOCAL_LIBRARY_QUARANTINED ->
+            if (detail.code == LibraryQuarantine.MISSING_CODE) SyncHaltReason.LocalLibraryMissing else SyncHaltReason.LocalLibraryQuarantined
         HaltReason.VAULT_UNREADABLE -> SyncHaltReason.VaultUnreadable
         HaltReason.SCHEMA_TOO_NEW -> SyncHaltReason.SchemaTooNew
     }

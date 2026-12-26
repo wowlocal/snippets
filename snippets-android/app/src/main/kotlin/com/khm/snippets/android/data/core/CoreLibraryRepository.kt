@@ -191,6 +191,7 @@ class CoreLibraryRepository(
                         LibraryPhase.QUARANTINED -> LibraryAvailability.Quarantined
                     },
                     tagOrder = tagOrder(),
+                    isMissing = state.isMissing,
                 )
             }
         }

@@ -266,6 +266,7 @@ class SyncScreensTest {
             ),
             Triple(SyncHaltReason.BackendRefused, SyncRecoveryAction.RetrySync, "Try Again" to "Try Again"),
             Triple(SyncHaltReason.LocalLibraryQuarantined, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
+            Triple(SyncHaltReason.LocalLibraryMissing, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
             Triple(SyncHaltReason.VaultUnreadable, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
             Triple(SyncHaltReason.ManifestIntegrityFailed, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
             Triple(SyncHaltReason.SchemaTooNew, null, "Update Snippets" to null),

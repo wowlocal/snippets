@@ -97,6 +97,9 @@ enum class SyncHaltReason(val code: String) {
     RemoteDataReset("remote_data_reset"),
     BackendRefused("backend_refused"),
     LocalLibraryQuarantined("local_library_quarantined"),
+
+    /** There is no library file although this device has synced one. */
+    LocalLibraryMissing("local_library_missing"),
     VaultUnreadable("vault_unreadable"),
     ManifestIntegrityFailed("manifest_integrity_failed"),
     SchemaTooNew("schema_too_new"),

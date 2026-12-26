@@ -116,6 +116,7 @@ class LibraryStore(
 
     // Everything below is guarded by `memory`.
     private var phase = LibraryPhase.LOADING
+    private var wasMissing = false
     private var snippets: List<Snippet> = emptyList()
     private var shells: List<Snippet> = emptyList()
     private var secure: SecureRows? = null
@@ -237,10 +238,12 @@ class LibraryStore(
                 }
             }
         }
+        val isMissing = quarantined && quarantine.wasMissing()
         memory.withLock {
             secure = rows
             refreshShells()
             phase = if (quarantined) LibraryPhase.QUARANTINED else LibraryPhase.READY
+            wasMissing = isMissing
             install(found)
             if (snippets != found) didChangeMemory(urgent = true)
             publish()
@@ -1050,7 +1053,9 @@ class LibraryStore(
 
     private fun publish(contentChanged: Boolean = true) {
         if (contentChanged) revision += 1
-        published.value = LibraryState(phase, snippets, shells, revision, writeFailure)
+        published.value = LibraryState(
+            phase, snippets, shells, revision, writeFailure, isMissing = wasMissing && phase == LibraryPhase.QUARANTINED,
+        )
     }
 
     private fun notReady(): StoreResult.Failure? = when (phase) {

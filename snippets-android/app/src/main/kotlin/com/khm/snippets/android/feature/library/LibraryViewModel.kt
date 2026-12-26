@@ -618,7 +618,7 @@ class LibraryViewModel(
 
     private fun emptyReason(listing: Listing, status: SyncStatus): LibraryEmptyUi? {
         if (listing.snapshot.availability == LibraryAvailability.Quarantined) {
-            return LibraryEmptyUi.Quarantined(SyncPresentation.sentence(status, time))
+            return LibraryEmptyUi.Quarantined(SyncPresentation.sentence(status, time), listing.snapshot.isMissing)
         }
         if (listing.rows.isNotEmpty()) return null
         val query = listing.result.query

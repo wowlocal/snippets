@@ -101,7 +101,10 @@ private fun emptyContent(reason: LibraryEmptyUi): EmptyContent = when (reason) {
     )
     is LibraryEmptyUi.Quarantined -> EmptyContent(
         title = stringResource(R.string.library_quarantined_title),
-        message = stringResource(R.string.library_quarantined_message, reason.sentence.resolve()),
+        message = stringResource(
+            if (reason.isMissing) R.string.library_missing_message else R.string.library_quarantined_message,
+            reason.sentence.resolve(),
+        ),
         icon = SnippetsIcon.Error,
         primary = stringResource(R.string.library_empty_import),
     )

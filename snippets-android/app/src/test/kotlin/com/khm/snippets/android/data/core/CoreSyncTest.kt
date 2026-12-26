@@ -6,8 +6,10 @@ import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.SyncConnections
 import com.khm.snippets.android.data.SyncError
+import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncProviderKind
+import com.khm.snippets.android.data.SyncRecoveryAction
 import com.khm.snippets.android.data.SyncStartIssue
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncSwitchPhase
@@ -28,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -213,6 +216,21 @@ class CoreSyncTest {
         assertEquals("no vault is made and none removed", VaultResult.Failure(VaultError.SyncIsOn), h.vault.removeVault())
         assertEquals(Outcome.Success(Unit), h.sync.switchTo(SyncProviderKind.Git))
         assertTrue(h.sync.status.value.state is SyncState.Idle)
+    }
+
+    @Test
+    fun aLibraryFileThatIsGoneIsCalledGone() = test(installation()) { first ->
+        assertEquals(Outcome.Success(Unit), first.sync.switchTo(SyncProviderKind.Git))
+        first.write("One")
+        assertEquals(Outcome.Success(Unit), first.sync.syncNow())
+        first.scope.cancel()
+        assertTrue(first.locations.snippetsFile.delete())
+        val next = first.relaunch()
+        until { next.library.snapshot.value.availability == LibraryAvailability.Quarantined }
+        assertTrue(next.library.snapshot.value.isMissing)
+        until { next.sync.status.value.state == SyncState.Halted(SyncHaltReason.LocalLibraryMissing) }
+        assertEquals(SyncRecoveryAction.CheckAgain, next.sync.status.value.recoveryAction)
+        next.close()
     }
 
     @Test

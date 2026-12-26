@@ -5,6 +5,7 @@ import com.khm.snippets.core.sync.engine.SyncEngine
 import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.sync.engine.SyncRoundReport
 import com.khm.snippets.core.sync.transport.SyncTransport
+import com.khm.snippets.core.sync.transport.SyncTransportEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -145,6 +146,17 @@ internal class SyncSession(
     fun poll() {
         if (isPacingAChange) return
         request()
+    }
+
+    /**
+     * What the transport noticed. Swift starts a round for a refused sign-in, too, since there the
+     * system says so. Here only a round finds out, and says so itself: another one would be refused
+     * as well, and so on without a pause.
+     */
+    fun hear(event: SyncTransportEvent) {
+        val isKnown = running != null || engine.state.value is SyncEngineState.NeedsAuthentication
+        if (event is SyncTransportEvent.AuthenticationRequired && isKnown) return
+        poll()
     }
 
     /** The app came to the front. */

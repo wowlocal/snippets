@@ -45,7 +45,7 @@ sealed interface LibraryEmptyUi {
     data class FirstFetchStalled(val sentence: UiText, val action: StalledAction) : LibraryEmptyUi
 
     @Immutable
-    data class Quarantined(val sentence: UiText) : LibraryEmptyUi
+    data class Quarantined(val sentence: UiText, val isMissing: Boolean = false) : LibraryEmptyUi
 
     @Immutable
     data class NoResults(val hasFilters: Boolean) : LibraryEmptyUi
