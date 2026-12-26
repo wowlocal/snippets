@@ -62,7 +62,7 @@ Orchestrator's running plan. Updated as waves finish.
 | `sync.app` (bridge, coordinator, provider selection) | core done, review findings fixed and being verified; being wired to the app (`android/coordinator`) |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in will require an Auth Tab (`android/sync-ui-fixes`); missing: the coordinator behind them |
+| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; missing: the coordinator behind them |
 
 ## To tell the user at the end
 

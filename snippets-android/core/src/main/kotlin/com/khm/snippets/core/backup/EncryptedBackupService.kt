@@ -263,9 +263,14 @@ class EncryptedBackupService(
             contents.change(plan, snippets = plan.snippets, vault = plan.vault)
         }.value
 
-        // The transaction wrote underneath both in-memory stores: adopt the disk result now.
-        host.reloadAfterExternalWrite()
-        secureStore.reload()
+        // The transaction wrote underneath both in-memory stores: adopt the disk result now. The
+        // vault first and silently, because the host reads both and shows them in one step.
+        secureStore.reload(notifyChange = false)
+        try {
+            host.reloadAfterExternalWrite()
+        } finally {
+            secureStore.notifyChanged()
+        }
         return ImportResult(plan.ordinaryCount, plan.secureCount)
     }
 }
