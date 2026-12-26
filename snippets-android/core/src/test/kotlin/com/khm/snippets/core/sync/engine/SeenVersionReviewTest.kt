@@ -9,6 +9,7 @@ import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.RecoveryContext
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.SyncJournal
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncCursor
@@ -25,6 +26,7 @@ import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -362,6 +364,18 @@ class SeenVersionReviewTest {
                 assertTrue(text in first.held().values.map(::contentOf), "$place, $text")
             }
         }
+    }
+
+    /** The user takes an arrived secret out of the vault, and then forgets the vault. */
+    @Test fun aForgottenVaultLeavesNoSealInTheSeenVersion() {
+        val secret = TestVault.SHARED.envelope(id, "secret", 1_000, b)
+        val taken = theirs("secret", 2_000)
+        val journal = SyncJournal.EMPTY.expectingArrivals(listOf(secret))
+            .notingChangedArrivals(mapOf(id to taken), mapOf(id to secret), SyncBase.EMPTY, a, 10.0)
+        assertEquals(secret, journal.entry(id)!!.seen!!.version)
+        val entry = journal.forgetSecureIntent().entry(id)!!
+        assertEquals(taken, entry.desired)
+        assertNull(entry.seen)
     }
 
     // Another seal of the same copy
