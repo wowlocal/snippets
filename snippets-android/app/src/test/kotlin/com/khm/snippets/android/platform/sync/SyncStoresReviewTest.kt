@@ -4,7 +4,6 @@ import com.khm.snippets.core.git.GitRepositoryLocation
 import com.khm.snippets.core.git.GitSshHostKeyStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -16,7 +15,6 @@ class SyncStoresReviewTest {
 
     /** Trusting nothing after damage is right. Never being able to trust anything again is not. */
     @Test
-    @Ignore("Review: a damaged ssh-hosts.json refuses every SSH host for ever; not even confirming the key again helps")
     fun aHostCanBeConfirmedAgainAfterTheListWasDamaged() {
         val file = File(folder.root, "ssh-hosts.json").apply { writeText("{") }
         val hosts = GitSshHostKeyStore(FileGitTrustedKeys(file))

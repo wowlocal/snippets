@@ -186,6 +186,8 @@ Full-screen dialog (560 dp dialog on larger windows). It cannot be dismissed by 
 
 - A line above the fingerprint names the key type: `%s key` (`ECDSA`, `RSA`, `ED25519`) *(Android)*.
 - The fingerprint is shown whole and is selectable. A published match is a hint; the user still confirms. A changed key is never accepted silently.
+- The list of confirmed hosts was damaged (`ssh-hosts.json`): every host is unknown again and the user is told why. `published`: `This device’s list of trusted hosts was damaged, so Snippets can’t tell whether you have trusted %1$s before. Its host key matches the one %2$s publishes:` `new`: `This device’s list of trusted hosts was damaged, so Snippets can’t tell whether you have trusted %s before, or whether its key has changed since. Its host key fingerprint is:` The damaged file stays until the next `Trust` replaces it *(Android)*.
+- From font scale 1.3 on the two buttons stand one above the other, the prominent one on top.
 - `Trust` / `Trust New Key` stores the key for the host and retries the connection. `Cancel` ends the sequence with `Not connected.` and the problem card `ssh_host_key_unknown` or `ssh_host_key_changed` (§9), whose action reopens this screen.
 
 Tags: `git.host-key` (root; `stateDescription` = kind), `.title`, `.message`, `.key-type`, `.fingerprint`, `.previous`, `.match`, `.note`, `.cancel`, `.trust`.
@@ -242,7 +244,7 @@ Secret screen template (C§14), no close button. Shown exactly once per code: af
 | Primary | `Done, I’ve Saved It` closes |
 | Back | Leave dialog (C§16.3): `Have You Saved It?` / `Snippets can’t show this recovery code again. Without it, a new device can’t open this library.` / `Go Back` · `Done, I’ve Saved It` |
 | Not resumed | Content hidden (C§14 rule 2) |
-| Cannot be shown (process death, presentation failure) | Problem card on the Git screen: title `Recovery Code Not Shown` *(Android)*, message `The recovery code could not be shown. Create a new one from this screen.`, action `New Recovery Code…` |
+| Cannot be shown (process death, presentation failure) | Problem card on the Git screen: title `Recovery Code Not Shown` *(Android)*, message `The recovery code could not be shown. Create a new one from this screen.`, action `New Recovery Code…`. Only after an operation that can make a code, and kept per library: removing the repository here and connecting again does not make the code seen |
 
 Tags: `git.code-show` (root) + `secret.*`, `git.code-show.warning`.
 
@@ -321,7 +323,7 @@ Then `BiometricPrompt` (`Replace the keys of your Git library`), step `Replacing
 | Part | Copy |
 |---|---|
 | Title | `Remove the Repository from This Device?` |
-| Message | `Nothing in the repository is deleted. You can reconnect later without the recovery code.` |
+| Message | `Nothing in the repository is deleted. You can reconnect later without the recovery code.` Without the library’s key on this device *(Android)*: `Nothing in the repository is deleted. To connect again you need the library’s recovery code: this device doesn’t have its key.` |
 | Buttons | `Cancel` · `Remove` (`error`) |
 
 After: the screen returns to the form with the status line `Removed from this device.` Fallback title `Couldn’t Remove the Repository`.

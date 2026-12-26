@@ -26,7 +26,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -78,7 +77,6 @@ class GitReviewTest {
 
     /** Many hosts offer the address with the token in it for `git clone`; it is refused, but not before it is on the disk. */
     @Test
-    @Ignore("Review: a token inside a pasted address is written to setup.json in plain text and stays there")
     fun aTokenInsideThePastedAddressReachesNoFile() = runTest {
         val process = Process(this)
         val viewModel = process.viewModel()
@@ -93,7 +91,6 @@ class GitReviewTest {
 
     /** Joining the vault with the code the user has typed makes no new code, so none can have been lost. */
     @Test
-    @Ignore("Review: a process that ends while a typed code is checked leaves 'Recovery Code Not Shown', whose button retires the good code")
     fun noCodeIsMissedWhenNoneWasMade() = runTest {
         val first = Process(this)
         first.git.branches["main"] = Branch.Library(keyHere = true)
@@ -112,7 +109,6 @@ class GitReviewTest {
 
     /** The library key stays on the device, so the library is still one whose only code nobody has seen. */
     @Test
-    @Ignore("Review: removing the repository forgets that its recovery code was never seen; reconnecting says nothing")
     fun aCodeNobodySawIsStillMissingAfterRemovingAndReconnecting() = runTest {
         val first = Process(this)
         first.connect()

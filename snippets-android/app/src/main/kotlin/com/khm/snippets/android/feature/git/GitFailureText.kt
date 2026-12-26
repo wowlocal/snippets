@@ -205,6 +205,12 @@ object GitFailureText {
         actions = listOf(GitCardAction.NewRecoveryCode),
     )
 
+    /** The card on the empty form of a device whose connection can no longer be read. */
+    fun connectionLost() = GitCardUi(
+        "connection_lost", uiText(R.string.git_connection_lost_title), uiText(R.string.git_connection_lost_message),
+        severity = ProblemSeverity.Warning,
+    )
+
     /**
      * The card for what stopped sync with this library (screens-git.md §10): the same detail as in
      * the status sentence, as a sentence of its own.

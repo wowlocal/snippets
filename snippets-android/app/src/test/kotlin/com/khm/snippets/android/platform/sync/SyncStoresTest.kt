@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import com.khm.snippets.core.git.GitSetupForm
 
 /** What sync keeps on this device, on the app's own stores. */
 class SyncStoresTest {
@@ -115,6 +116,71 @@ class SyncStoresTest {
             ),
         )
         assertEquals("github.com/me/library", services(memory).connection.coordinates()!!.displayLocation)
+    }
+
+    @Test
+    fun aLostConnectionIsToldUntilThereIsANewOne() {
+        val memory = MemorySecretStore()
+        assertFalse(services(memory).isConnectionLost)
+        file.parentFile!!.mkdirs()
+        file.writeText("{")
+        val services = services(memory)
+        assertNull(services.connection.coordinates())
+        assertTrue(services.isConnectionLost)
+        assertEquals("the file is replaced only by something new", "{", file.readText())
+        val settings = FileGitSettingsStore(file)
+        settings.load()
+        assertTrue(settings.isLost)
+        settings.save(mapOf("branch" to "main"))
+        assertFalse(settings.isLost)
+        assertEquals("main", FileGitSettingsStore(file).load()["branch"])
+    }
+
+    @Test
+    fun aLostListOfHostsIsReplacedByTheNextConfirmation() {
+        val hosts = File(folder.root, "ssh-hosts.json").apply { writeText("[]") }
+        val keys = FileGitTrustedKeys(hosts)
+        assertEquals(emptyMap<String, String>(), keys.load())
+        assertTrue(keys.isLost)
+        keys.save(mapOf("git.example" to "key"))
+        assertTrue("the other hosts are still unknown for that reason", keys.isLost)
+        val next = FileGitTrustedKeys(hosts)
+        assertEquals(mapOf("git.example" to "key"), next.load())
+        assertFalse(next.isLost)
+    }
+
+    @Test
+    fun anAddressIsKeptWithoutWhatMayBeAPassword() {
+        for ((typed, kept) in listOf(
+            "https://github.com/me/library.git" to "https://github.com/me/library.git",
+            "https://me:token@github.com/me/library" to "https://github.com/me/library",
+            "https://token@github.com/me/library" to "https://github.com/me/library",
+            "https://me:to@ken@github.com/me/library" to "https://github.com/me/library",
+            "https://me:to/ken@github.com/me/library" to "",
+            "https://me:token" to "",
+            "https://git.example:8443/me/library?private_token=token#token" to "https://git.example:8443/me/library",
+            "me:token@github.com/me/library" to "github.com/me/library",
+            "git@github.com:me/library.git" to "git@github.com:me/library.git",
+            "ssh://git:token@git.example:2222/me/library" to "ssh://git@git.example:2222/me/library",
+            "https://[::1]:8443/me/library" to "https://[::1]:8443/me/library",
+        )) assertEquals(typed, kept, GitFlowStore.withoutSecrets(typed))
+    }
+
+    @Test
+    fun theUnseenCodeBelongsToOneLibrary() {
+        fun id(address: String, branch: String = "main") = GitFlowStore.libraryId(GitSetupForm(address, branch, "", ""), false)!!
+        val https = id("https://github.com/me/library.git")
+        assertEquals(https, id("git@github.com:me/library"))
+        assertTrue(https != id("https://github.com/me/library", "other") && https != id("https://github.com/me/second"))
+        assertNull(GitFlowStore.libraryId(GitSetupForm("not an address", "main", "", ""), false))
+        val file = File(folder.root, "setup.json")
+        GitFlowStore(file).setCodeUnseen(https, true)
+        val store = GitFlowStore(file)
+        assertTrue(store.isCodeUnseen(https) && store.isCodeUnseen)
+        assertFalse(store.isCodeUnseen(id("https://github.com/me/second")))
+        assertFalse("the file names no repository", "library" in file.readText())
+        store.setCodeUnseen(https, false)
+        assertFalse(store.isCodeUnseen)
     }
 
     private fun services(secrets: SecretStore) = GitServices(secrets, file.parentFile!!, File(folder.root, "scratch"))

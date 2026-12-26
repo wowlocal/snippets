@@ -1,6 +1,7 @@
 package com.khm.snippets.android.data.core
 
 import com.khm.snippets.android.data.GitLibrarySetup
+import com.khm.snippets.android.data.GitRecords
 import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.platform.DeviceVaultAuthenticator
 import com.khm.snippets.core.git.GitConnectionStatus
@@ -50,8 +51,9 @@ class CoreGitLibrarySetup(
     private val prompt: DeviceVaultAuthenticator,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    records: GitRecords = GitRecords.Intact,
     private val ownerTurn: OwnerTurn = OwnerTurn { it() },
-) : GitLibrarySetup {
+) : GitLibrarySetup, GitRecords by records {
     private val opened = CompletableDeferred<GitSyncSetup>()
     private val currentStep = MutableStateFlow<GitSetupStep?>(null)
 

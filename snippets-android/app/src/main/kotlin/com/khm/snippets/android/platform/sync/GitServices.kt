@@ -1,6 +1,7 @@
 package com.khm.snippets.android.platform.sync
 
 import android.os.SystemClock
+import com.khm.snippets.android.data.GitRecords
 import com.khm.snippets.android.platform.security.KeystoreSshSigner
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.core.git.GitLibraryConnection
@@ -31,10 +32,14 @@ class GitServices(
     val scratchDirectory: File,
     val allowsLoopback: Boolean = false,
     signer: GitSshSigner = KeystoreSshSigner(),
-) {
+) : GitRecords {
     private val gitSecrets: GitSecretStore = AppGitSecretStore(secrets)
-    val connection = GitLibraryConnection(FileGitSettingsStore(File(folder, SETTINGS)), gitSecrets, allowsLoopback)
-    val hostKeys = GitSshHostKeyStore(FileGitTrustedKeys(File(folder, TRUSTED_HOSTS)))
+    private val settings = FileGitSettingsStore(File(folder, SETTINGS))
+    private val trustedKeys = FileGitTrustedKeys(File(folder, TRUSTED_HOSTS))
+    val connection = GitLibraryConnection(settings, gitSecrets, allowsLoopback)
+    val hostKeys = GitSshHostKeyStore(trustedKeys)
+    override val isConnectionLost: Boolean get() = settings.isLost
+    override val areHostKeysLost: Boolean get() = trustedKeys.isLost
     val ssh = GitSshDevice(JschGitSshConnector(signer, hostKeys), signer, hostKeys, KEY_COMMENT)
 
     /** The form as it was left, and whether a recovery code was never seen. */

@@ -120,7 +120,9 @@ class CoreBackends(
     override val offer = SyncOffer(hasICloud = linking != null, hasSnippetsCloud = build.hasSnippetsCloud)
     override val sync: SyncController = seams.controller(store, locations, SyncProviders(offer, git, linking, dispatchers.io))
     private val gitLibrarySetup =
-        CoreGitLibrarySetup(git.allowsLoopback, git.hostKeys, services.vaultAuthenticator, services.scope, dispatchers.io) { secureVault.withOwnerOnce(it) }
+        CoreGitLibrarySetup(git.allowsLoopback, git.hostKeys, services.vaultAuthenticator, services.scope, dispatchers.io, git) {
+            secureVault.withOwnerOnce(it)
+        }
     override val gitSetup: GitLibrarySetup get() = gitLibrarySetup
     override val gitFlowStore: GitFlowStore get() = git.flowStore
 

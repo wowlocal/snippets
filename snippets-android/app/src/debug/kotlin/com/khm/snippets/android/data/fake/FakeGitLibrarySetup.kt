@@ -65,6 +65,9 @@ class FakeGitLibrarySetup(private val controls: FakeControls = FakeControls()) :
     var trustedFingerprint: String? = null
     var publicKey: String? = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBExampleExampleExampleExample9f3Q= snippets-android"
 
+    override var isConnectionLost = false
+    override var areHostKeysLost = false
+
     private val failures = HashMap<GitCall, ArrayDeque<GitSetupFailure>>()
 
     /** Runs at the start of a call, for example to hold it. */
