@@ -8,13 +8,11 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 /** Defects found when the copied recovery code was reviewed. Each case fails until its defect is fixed. */
 class ClipboardReviewTest {
     @Test
-    @Ignore("Review: the timer of a copied recovery code goes on after another copy and clears that one in the background")
     fun aLaterCopyIsNotClearedByTheTimerOfTheCode() = runTest {
         val clipboard = FakeClipboard()
         val service = ClipboardService(clipboard, testScheduler.monotonicClock(), appScope(), RecordingScheduler())
@@ -27,7 +25,6 @@ class ClipboardReviewTest {
     }
 
     @Test
-    @Ignore("Review: the timer of a copied recovery code cancels the alarm that guards a secure copy made after it")
     fun theAlarmOfALaterSecureCopyStays() = runTest {
         val clipboard = FakeClipboard()
         val backstop = RecordingScheduler()
