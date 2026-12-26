@@ -58,11 +58,11 @@ Orchestrator's running plan. Updated as waves finish.
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
 | `sync.engine` | in progress (`android/engine`) |
 | `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
-| `store` | done; the app runs on it |
+| `store` | done, wired to the app |
 | `sync.app` (bridge, coordinator, provider selection) | after engine and store |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | all screens except Sync, Git and iCloud done; real store, vault and backup being connected (`android/wire`) |
+| `:app` | runs on the real store, vault, backup and Keystore; missing: coordinator, and the Sync, Git and iCloud screens |
 
 ## To tell the user at the end
 
