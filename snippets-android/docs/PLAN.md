@@ -136,6 +136,11 @@ Orchestrator's running plan. Updated as waves finish.
   Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
   Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
   device holds its keys. Kotlin keeps them.
+- **The iPhone editor can write an old secure body over a newer one** (read in
+  `PhoneSnippetEditorViewController.swift`, not reproduced): a remote change of a revealed secure
+  snippet runs `bindFromStore`, whose `cancelReveal` ends in `redactSecurePlaintextAndPersist`. That
+  saves the text on screen even when nothing was typed, with a newer clock, and keeps no copy.
+  Kotlin saves only typed text, and keeps the other version.
 - **Swift undo can bring back plaintext** (Mac and iPad; checked with the real
   `SyncMerge.rebaseSnapshot`): a snippet edited in this session and then made secure keeps its
   earlier plaintext in the undo history, and undo writes it back beside the secure record. Fix:
