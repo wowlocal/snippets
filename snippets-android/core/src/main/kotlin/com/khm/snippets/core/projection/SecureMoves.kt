@@ -47,7 +47,7 @@ object SecureMoves {
             snippets.filter { it.id == id }, records.filter { it.id == id }, deviceId, metadata, agreed, vaultKid,
         )[id] ?: throw SecureMoveRefused("snippet changed while preparing its secure move")
         try {
-            ConflictCopies.validateContentConflictExtensions(envelope)
+            ConflictCopies.validateContentConflictExtensions(envelope, ofAnySize = true)
         } catch (_: MergeFailure) {
             throw malformed()
         } catch (_: CanonicalJson.Failure) {

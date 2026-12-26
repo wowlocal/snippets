@@ -19,21 +19,26 @@ import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.wire.SyncEnvelope
 import com.khm.snippets.core.wire.WireRecord
-import org.junit.Ignore
 import org.junit.Test
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** Reproductions of defects found in a review of the sync core, ignored until they are fixed, and their controls. */
-class EngineReviewTest {
+/** Over the library of the engine's own tests. */
+class EngineReviewTest : ReviewedHistories(MakeUserDevice.OVER_FILES)
+
+/** Reproductions of the defects a review of the sync core found, and their controls, over whatever library a device is given. */
+abstract class ReviewedHistories internal constructor(private val makeDevice: MakeUserDevice) {
 
     private val a = "aaaaaaa1"
     private val b = "bbbbbbb2"
 
+    private fun EngineTestScope.userDevice(name: String, transport: SyncTransport, vault: TestVault? = null): UserDevice =
+        phone(name, transport, vault) { 1_790_000_000_000 }
+
     /** What the app has: a library that can file sealed losing versions, whether or not this device has a vault yet. */
-    private class AppLibrary(private val files: FileLibrary) : SyncLibraryAccess by files {
+    private class AppLibrary(private val files: UserLibrary) : SyncLibraryAccess by files {
         override val supportsSecureConflictMaterialization: Boolean get() = true
         override suspend fun prepareConflictCopyEvidence(envelopes: List<SyncEnvelope>) = files.prepareConflictCopyEvidence(envelopes)
         override suspend fun materializeConflictPrerequisites(recovery: SyncJournal.ConflictPrerequisiteRecovery) =
@@ -48,16 +53,15 @@ class EngineReviewTest {
     @Test fun aDeviceWithoutAVaultWaitsForASecureRecord() = engineTest {
         val backend = InMemoryTransport()
         backend.seed(listOf(seal(SecureConflict().ancestor)))
-        val device = fileDevice(a, backend)
+        val device = userDevice(a, backend)
         val engine = device.engine(library = AppLibrary(device.library))
         repeat(3) { assertIs<SyncEngineState.WaitingForVault>(engine.sync()) }
     }
 
-    @Ignore("Defect: the staged secure record counts as this library, which cannot be read without a vault.")
     @Test fun aDeviceWithoutAVaultWaitsForASecureRecordWithALosingVersion() = engineTest {
         val backend = InMemoryTransport()
         backend.seed(listOf(seal(SecureConflict().survivor)))
-        val device = fileDevice(a, backend)
+        val device = userDevice(a, backend)
         val engine = device.engine(library = AppLibrary(device.library))
         repeat(3) { round -> assertIs<SyncEngineState.WaitingForVault>(engine.sync(), "round $round: ${engine.state.value}") }
     }
@@ -66,7 +70,7 @@ class EngineReviewTest {
         val backend = InMemoryTransport()
         val rival = SecureConflict(vault = TestVault.RIVAL)
         backend.seed(listOf(seal(rival.foreign())))
-        val device = fileDevice(a, backend, TestVault.SHARED)
+        val device = userDevice(a, backend, TestVault.SHARED)
         val engine = device.engine(followUpRounds = 2)
         assertHalted(engine.sync(), HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT)
         // The other device has moved to the vault of this one and sealed the record again.
@@ -79,7 +83,6 @@ class EngineReviewTest {
     /** The control. */
     @Test fun aRecordOfAnotherVaultHealsWhenItIsSealedAgain() = engineTest { healsFromAnotherVault { ancestor } }
 
-    @Ignore("Defect: the staged losing version of another vault stops every later round before its fetch.")
     @Test fun aRecordOfAnotherVaultWithALosingVersionHealsWhenItIsSealedAgain() = engineTest { healsFromAnotherVault { survivor } }
 
     private class AccountTransport(var account: Byte) : SyncTransport by InMemoryTransport() {
@@ -102,7 +105,6 @@ class EngineReviewTest {
      * The user agrees to use account 2. Before the round that this allows, the owner of the
      * engine stops it for another reason, and the account changes again.
      */
-    @Ignore("Defect: SyncEngine.halt keeps an approved reset, which then runs for an account nobody reviewed.")
     @Test fun anotherStopEndsTheAgreementToUseAnAccount() = engineTest {
         val transport = AccountTransport(1)
         val device = valueDevice(a, transport)
@@ -123,15 +125,8 @@ class EngineReviewTest {
     // The same through real devices
 
     /** A device with a clock of its own. */
-    private fun EngineTestScope.phone(name: String, transport: SyncTransport, vault: TestVault?, time: () -> Long): SimpleFileDevice {
-        lateinit var device: SimpleFileDevice
-        device = TestDevice(name, transport, sealer, dispatcher) { disk, _ ->
-            FileLibrary(disk, name, vault, { AppleTime.fromUnixMillis(time()) }) {
-                if (device.hasBase) device.journal.projectionKnowledge(device.base).envelopes else emptyMap()
-            }
-        }
-        return device
-    }
+    private fun EngineTestScope.phone(name: String, transport: SyncTransport, vault: TestVault?, time: () -> Long): UserDevice =
+        makeDevice.run { make(name, transport, vault) { AppleTime.fromUnixMillis(time()) } }
 
     /**
      * Two devices have the same plain snippet. B moves it into its vault and A edits it, not
@@ -188,7 +183,6 @@ class EngineReviewTest {
         world.assertPublished(world.goOn())
     }
 
-    @Ignore("Defect: the staged losing version of another vault stops every later round before its fetch.")
     @Test fun aStopForAnotherVaultEndsWhenTheRecordHasLeftItAfterAnEditHere() = engineTest {
         val world = MovedMeanwhile(this, TestVault.SHARED, TestVault.RIVAL, aIsLater = true)
         world.play { assertHalted(it, HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT) }
@@ -202,14 +196,12 @@ class EngineReviewTest {
         world.assertPublished(world.goOn())
     }
 
-    @Ignore("Defect: a sealed losing version staged without a vault holds the edit back for good.")
     @Test fun aLaterEditWithoutAVaultIsPublishedWhenTheRecordHasLeftTheVault() = engineTest {
         val world = MovedMeanwhile(this, null, TestVault.SHARED, aIsLater = true)
         world.play { assertIs<SyncEngineState.WaitingForVault>(it) }
         world.assertPublished(world.goOn())
     }
 
-    @Ignore("Defect: a sealed losing version staged without a vault makes every reset impossible.")
     @Test fun aDeviceWithoutAVaultCanChangeItsAccountAfterThat() = engineTest {
         val world = MovedMeanwhile(this, null, TestVault.SHARED, aIsLater = true)
         world.play { assertIs<SyncEngineState.WaitingForVault>(it) }
@@ -222,10 +214,9 @@ class EngineReviewTest {
     // Large snippets
 
     /** A body can be pasted that no backend takes. It is one snippet; the others have nothing to do with it. */
-    @Ignore("Defect, as in Swift: one snippet above the wire limit stops sync for the whole library.")
     @Test fun aSnippetTooLargeToSendDoesNotStopTheOthers() = engineTest {
         val backend = InMemoryTransport()
-        val device = fileDevice(a, backend)
+        val device = userDevice(a, backend)
         val engine = device.engine(followUpRounds = 2)
         device.library.add(SecureConflict.SOURCE_ID, "x".repeat(700_000), name = "Large")
         device.library.add(OTHER_ID, "small", name = "Small")
@@ -234,7 +225,6 @@ class EngineReviewTest {
     }
 
     /** Both versions can be sent. Only the conflict copy of the older one, with its longer name and its provenance, cannot. */
-    @Ignore("Defect, as in Swift: a conflict copy above the wire limit stops sync for the whole library.")
     @Test fun aConflictOfTwoLargeBodiesDoesNotStopTheOthers() = engineTest {
         val backend = InMemoryTransport()
         val id = SecureConflict.SOURCE_ID

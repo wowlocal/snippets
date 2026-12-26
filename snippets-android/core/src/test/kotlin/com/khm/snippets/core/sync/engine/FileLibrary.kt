@@ -29,19 +29,28 @@ import java.util.UUID
 internal class FileLibrary(
     private val disk: TestDisk,
     val deviceId: String,
-    private val vault: TestVault?,
+    vault: TestVault?,
     private val now: () -> Double = AppleTime::now,
     /** What base and journal say, for a move into or out of the vault. */
     private val agreed: () -> Map<UUID, SyncEnvelope> = { emptyMap() },
 ) : UserLibrary {
 
-    var files: LibrarySnapshot = LibrarySnapshot(emptyList(), vault?.document()).reread()
+    override var vault: TestVault? = vault
+        private set
+
+    override suspend fun join(vault: TestVault) {
+        check(files.vault == null)
+        this.vault = vault
+        files = files.copy(vault = vault.document()).reread()
+    }
+
+    override var files: LibrarySnapshot = LibrarySnapshot(emptyList(), vault?.document()).reread()
         private set
     override var sidecar: ProjectionSidecar? = null
         private set
 
     override var isUnlocked = true
-    private val key: VaultKey get() = if (vault == null || !isUnlocked) VaultKey.Locked else vault.open
+    private val key: VaultKey get() = vault?.open?.takeIf { isUnlocked } ?: VaultKey.Locked
     private val clock = HlcGenerator(deviceId) { AppleTime.hlcMillis(now()) }
 
     override var beforeApply: suspend () -> Unit = {}
@@ -56,7 +65,8 @@ internal class FileLibrary(
         if (projected.sidecar != sidecar) disk.step("library:sidecar") { sidecar = projected.sidecar }
         return SyncLibrarySnapshot(
             projected.envelopes, projected.installedConflictPrerequisiteHashes,
-            projected.sidecar.envelopes.filterValues { it.deleted }.keys, primaryStates = projected::primaryState,
+            projected.sidecar.envelopes.filterValues { it.deleted }.keys, vaultKeyId = files.vault?.kid,
+            primaryStates = projected::primaryState,
         )
     }
 
@@ -137,7 +147,7 @@ internal class FileLibrary(
         if (secure) {
             val record = VaultRecord(
                 id, name, keyword, tags, isEnabled = true, isPinned = false, createdAt = time, updatedAt = time, hlc = clock.send(),
-                contentHash = vault!!.hash(body), sealed = vault.seal(id, body),
+                contentHash = vault!!.hash(body), sealed = vault!!.seal(id, body),
             )
             change(records = files.vault!!.records + record)
         } else {
@@ -159,7 +169,7 @@ internal class FileLibrary(
                 },
             )
         } else {
-            val sealed = if (body == null) record else record.copy(sealed = vault!!.seal(id, body), contentHash = vault.hash(body))
+            val sealed = if (body == null) record else record.copy(sealed = vault!!.seal(id, body), contentHash = vault!!.hash(body))
             val edited = sealed.copy(
                 name = name ?: record.name, tags = tags ?: record.tags, isPinned = isPinned ?: record.isPinned, updatedAt = time,
                 hlc = clock.stamp(time, record.hlc),
@@ -195,9 +205,9 @@ internal class FileLibrary(
             source,
             VaultRecord(
                 id, snippet.name, snippet.normalizedKeyword, snippet.tags, snippet.isEnabled, snippet.isPinned, snippet.createdAt, time,
-                clock.stamp(time, source.hlc), vault!!.hash(snippet.content), vault.seal(id, snippet.content),
+                clock.stamp(time, source.hlc), vault!!.hash(snippet.content), vault!!.seal(id, snippet.content),
             ),
-            vault.kid, deviceId,
+            vault!!.kid, deviceId,
         )
         sidecar = (sidecar ?: ProjectionSidecar.EMPTY).recording(listOf(promotion.envelope))
         change(files.snippets.filter { it.id != id }, files.vault!!.records + promotion.record)

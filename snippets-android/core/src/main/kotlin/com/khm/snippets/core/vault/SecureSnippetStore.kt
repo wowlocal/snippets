@@ -438,6 +438,17 @@ class SecureSnippetStore(
      */
     fun enabledShellsForDisplay(): List<Snippet> = shells.filter { it.isEnabled }
 
+    /**
+     * Whether the secure snippets here no longer need the library that gave them their vault, once
+     * its connection is gone. The key has to be on this device; without a vault, nothing sync knows
+     * may name a secure record, because a vault made now would be a second one beside theirs.
+     */
+    fun canLeaveLibrary(): Boolean {
+        if (isUnreadable) return false
+        val document = document ?: return !sync.hasSecureSyncHistory() && !sync.hasPendingSecureConflicts()
+        return keyStore.presence(document.kid) == KeyPresence.PRESENT
+    }
+
     // Creating the vault
 
     /** Refuses an operation that needs to write a secret when the key is not here. A store that cannot answer passes. */
@@ -1512,15 +1523,22 @@ class SecureSnippetStore(
      * earlier steps changed, so the operation stays retryable. This cannot prove another
      * copy of the ciphertext exists; the confirmation must say so.
      *
-     * @param syncIsQuiescent whether no sync round is running.
+     * Sync has to be off **and** to have wound down, which only its owner can tell
+     * ([VaultProviderPolicy.holdSyncOff]): a round that still runs would write its base over the
+     * pruned one, and every record of the vault would later go out as a deletion.
      */
     @Throws(Failure::class)
-    fun forgetEverything(syncIsQuiescent: Boolean) {
-        if (isUnreadable) throw Failure.VaultUnreadable("the vault could not be read; refusing to remove it")
+    fun forgetEverything() {
         // With sync running, the next fetch would bring the records back.
-        if (policy.syncIsEnabled) throw Failure.ForgetRequiresSyncOff()
-        if (!syncIsQuiescent) throw Failure.ForgetWaitForSync()
+        val quiet = policy.holdSyncOff() ?: throw if (policy.syncIsEnabled) Failure.ForgetRequiresSyncOff() else Failure.ForgetWaitForSync()
+        quiet.use {
+            if (policy.syncIsEnabled) throw Failure.ForgetRequiresSyncOff()
+            forgetWithSyncHeldOff()
+        }
+    }
 
+    private fun forgetWithSyncHeldOff() {
+        if (isUnreadable) throw Failure.VaultUnreadable("the vault could not be read; refusing to remove it")
         val held = guard.acquire(lockTimeoutMillis)
             ?: throw Failure.Transaction("another writer holds the vault; try again")
         try {

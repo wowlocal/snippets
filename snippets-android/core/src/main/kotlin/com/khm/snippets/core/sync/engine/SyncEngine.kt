@@ -89,6 +89,13 @@ class SyncEngine private constructor(
      */
     val requiresTransportRestart: Boolean get() = halts.requiresTransportRestart
 
+    /**
+     * The records the last round could not send as they are, for a screen to name. Sync goes on
+     * without them and says [SyncEngineState.Idle]. Usually a snippet of this library; not when
+     * the backend has a record that is too large. Empty until a round got as far as merging.
+     */
+    val heldRecords: StateFlow<Map<UUID, SyncHoldReason>> = context.held.asStateFlow()
+
     /** What the backend is known to hold, for diagnostics and tests. */
     val confirmedBase: SyncBase get() = context.base
 
@@ -189,13 +196,15 @@ class SyncEngine private constructor(
         }
     }
 
-    private suspend fun hasPendingChanges(): Boolean = context.compute { context.journal.pending(context.base).isNotEmpty() }
+    private suspend fun hasPendingChanges(): Boolean = context.sendable().isNotEmpty()
 
     /**
-     * Whether the journal holds something the backend has not accepted. What the user did after
-     * the last reading of the library is not in it yet. Waits for a running round.
+     * Whether the journal holds something the backend has not accepted, also what cannot be sent
+     * yet: the winner of a conflict waits until the copy of the other version has arrived. The
+     * [heldRecords] do not count, since no round sends them, and neither does what the user did
+     * after the last reading of the library. Waits for a running round.
      */
-    suspend fun hasUnsentChanges(): Boolean = withContext(dispatchers.confined) { turn.withLock { hasPendingChanges() } }
+    suspend fun hasUnsentChanges(): Boolean = withContext(dispatchers.confined) { turn.withLock { context.hasUnsentChanges() } }
 
     private operator fun SyncRoundReport.plus(round: RoundOutcome) = SyncRoundReport(
         rounds = rounds + 1,
@@ -205,6 +214,7 @@ class SyncEngine private constructor(
         deferred = round.waiting.size,
         quarantined = quarantined + round.quarantined,
         fullResync = fullResync || round.fullResync,
+        held = context.held.value.size,
     )
 
     private fun halted(halt: Halt) = SyncEngineState.Halted(halt.reason, halt.detail)
@@ -269,6 +279,8 @@ class SyncEngine private constructor(
     /** Stops sync until the user looks at it. For the owner of the engine, which may know a reason the engine cannot see. */
     suspend fun halt(reason: HaltReason, detail: HaltDetail): SyncEngineState = withContext(dispatchers.confined) {
         turn.withLock {
+            // The user agreed to something else, in another situation.
+            approvals.clear()
             withContext(NonCancellable) { halts.enter(reason, detail) }
             state.value
         }

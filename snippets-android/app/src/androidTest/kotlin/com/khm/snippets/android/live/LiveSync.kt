@@ -21,6 +21,7 @@ import com.khm.snippets.core.git.OkHttpGitHttpEngine
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.store.LibraryStore
 import com.khm.snippets.core.store.StoreSyncDelegate
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.UUID
 
 /**
  * Stands in for the coordinator: rounds over the real transport and the saved connection that
@@ -51,6 +53,7 @@ internal class LiveSync(private val scratch: File) : SyncSeams, SyncController {
     override val policy: VaultProviderPolicy = object : VaultProviderPolicy {
         override val libraryOwnsVault: Boolean get() = current.value.isActive(SyncProviderKind.Git)
         override val syncIsEnabled: Boolean get() = current.value.isEnabled
+        override fun holdSyncOff(): AutoCloseable? = if (round.isLocked) null else AutoCloseable {}
     }
 
     override fun bookkeeping(locations: StorageLocations): SecureSyncBookkeeping = SecureSyncBookkeeping.None
@@ -79,10 +82,12 @@ internal class LiveSync(private val scratch: File) : SyncSeams, SyncController {
 
     override val gitCoordination: GitSyncCoordination = object : GitSyncCoordination {
         override val isGitActive: Boolean get() = current.value.isActive(SyncProviderKind.Git)
+        override val isGitSelected: Boolean get() = current.value.provider?.kind == SyncProviderKind.Git
         override val hasUnfinishedProviderSwitch: Boolean get() = false
         override fun mayMoveGitTo(syncStateFolderKey: String): Boolean = true
         override fun mayRemoveGit(): Boolean = !isGitActive
         override val isWaitingForVault: Boolean get() = false
+        override val heldRecords: Map<UUID, SyncHoldReason> get() = emptyMap()
         override val attentionDetail: String? get() = (current.value.state as? SyncState.NeedsAttention)?.code?.value
         override suspend fun syncNow(): GitSyncRoundResult =
             if (this@LiveSync.syncNow() is Outcome.Success) GitSyncRoundResult.SYNCED else GitSyncRoundResult.NOT_SYNCED

@@ -213,6 +213,7 @@
     <string name="git_error_title_vault_held_elsewhere">Another Device Holds the Key</string>
     <string name="git_error_title_sync_before_secure_setup">Sync with This Library First</string>
     <string name="git_error_title_sync_before_rotation">Sync Before Replacing Keys</string>
+    <string name="git_error_title_held_records">Not Everything Can Sync</string>
     <string name="git_error_title_pending_secure_conflicts">A Secure Snippet Has an Unresolved Conflict</string>
     <string name="git_error_title_rotated_but_not_saved">Keys Replaced, This Device Not Updated</string>
     <string name="git_error_title_rotation_uncertain">Couldn’t Confirm the Keys Were Replaced</string>
@@ -266,6 +267,10 @@
     <string name="git_error_vault_held_elsewhere">Another device holds the key to this library’s secure snippets. Update Snippets on that device, create a new recovery code there, then enter that code here.</string>
     <string name="git_error_sync_before_secure_setup">Switch sync to this Git library and let it finish syncing, then set up secure snippets.</string>
     <string name="git_error_sync_before_rotation">Keys can be replaced only while Git sync is on and up to date. Use Sync Now, fix anything it reports, then try again.</string>
+    <plurals name="git_error_held_records">
+        <item quantity="one">%d snippet is too large to sync and stays on this device. Shorten or delete it, then try again.</item>
+        <item quantity="other">%d snippets are too large to sync and stay on this device. Shorten or delete them, then try again.</item>
+    </plurals>
     <string name="git_error_pending_secure_conflicts">A secure snippet on this device still has an unresolved sync conflict, so its key can’t be replaced yet. Unlock your secure snippets and use Sync Now, then try again. If sync can’t run, choose Remove Secure Snippets from This Device in Settings, then connect again.</string>
     <string name="git_error_rotated_but_not_saved">The repository now uses the new keys, but this device could not finish switching to them. Keep the new recovery code, then tap Reconnect.</string>
     <string name="git_error_rotation_uncertain">Snippets couldn’t confirm whether the keys were replaced. Keep the new recovery code: if the library asks for one, this is it. Use Sync Now; if it asks you to reconnect, tap Reconnect.</string>

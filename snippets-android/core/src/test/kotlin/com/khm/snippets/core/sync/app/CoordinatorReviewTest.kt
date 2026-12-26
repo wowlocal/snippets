@@ -9,6 +9,7 @@ import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.store.ChangeOrigin
+import com.khm.snippets.core.store.LibraryPhase
 import com.khm.snippets.core.store.LibraryStore
 import com.khm.snippets.core.store.VaultRows
 import com.khm.snippets.core.store.value
@@ -37,7 +38,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
-import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -51,7 +51,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** Reproductions of defects found in a review of the sync coordinator, ignored until they are fixed, and their controls. */
+/** Reproductions of defects found in a review of the sync coordinator and their controls. */
 class CoordinatorReviewTest {
 
     private val gitPace = SyncRoundPacing(localChangeDelay = 30.0, localChangeMaximumWait = 120.0, activationRefreshInterval = 120.0)
@@ -82,9 +82,7 @@ class CoordinatorReviewTest {
      * vault from this phone at once. The round then writes back the base it had in memory, with
      * the secure records the removal had just taken out of it.
      */
-    @Ignore("the vault can be removed while a round still writes: the secrets are then deleted for every device")
     @Test fun aVaultRemovedDuringARoundComesBackFromTheLibrary() = joinsAgain(duringARound = true)
-    @Ignore("the vault can be removed while a round still writes: sync then stops for good")
     @Test fun syncGoesOnWithoutAVaultRemovedDuringARound() = goesOnWithout(duringARound = true)
 
     /** The phone joins the library's vault again, which has no records here yet. */
@@ -180,7 +178,7 @@ class CoordinatorReviewTest {
             sync.start()
             assertEquals(SyncActionResult.Done, sync.syncByHand())
             assertEquals(SyncActionResult.Done, sync.setEnabled(false))
-            vault.forgetEverything(syncIsQuiescent = true)
+            vault.forgetEverything()
         }
 
         /**
@@ -201,12 +199,14 @@ class CoordinatorReviewTest {
             val switchedOff = scope.async { sync.setEnabled(false) }
             try {
                 withTimeout(10_000) { while (selection.current.isEnabled) delay(5) }
-                vault.forgetEverything(syncIsQuiescent = true)
+                // Whoever comes back in a moment succeeds; see below.
+                assertFailsWith<SecureSnippetStore.Failure.ForgetWaitForSync> { vault.forgetEverything() }
                 assertTrue(!switchedOff.isCompleted, "the round had ended")
             } finally {
                 rest.release()
             }
             assertEquals(SyncActionResult.Done, switchedOff.await())
+            vault.forgetEverything()
         }
 
         override fun close() {
@@ -223,7 +223,6 @@ class CoordinatorReviewTest {
      * setup does not see that this is the library it was syncing, and takes the vault for a foreign
      * one. What the app offers for that is to remove the secure snippets, also those nobody else has.
      */
-    @Ignore("with sync off, replaced keys look like the vault of a foreign library")
     @Test fun aLibraryWithNewKeysIsFollowedWithSyncOff() = followsNewKeys(isSyncOn = false)
 
     private fun followsNewKeys(isSyncOn: Boolean) = withGitFixture { fixture ->
@@ -248,7 +247,6 @@ class CoordinatorReviewTest {
     }
 
     /** Nobody has a library that makes vaults any more, and still no vault can be made here. */
-    @Ignore("a provider that was switched off and removed owns the vault for ever")
     @Test fun aPhoneThatHasLeftGitCanHaveSecureSnippetsOfItsOwn() = phoneTest {
         val phone = git(Cloud())
         val app = phone.launchSynced()
@@ -262,7 +260,6 @@ class CoordinatorReviewTest {
     // Lifecycle
 
     /** The app is left while a round is sending. The system is told that nothing is left to do. */
-    @Ignore("pushWaitingChange answers true in the middle of a round")
     @Test fun leavingTheAppDuringARoundWaitsForIt() = phoneTest {
         val cloud = Cloud()
         val phone = git(cloud, pacing = gitPace)
@@ -312,7 +309,6 @@ class CoordinatorReviewTest {
     }
 
     /** The provider signs in again under the same location, as an account does. */
-    @Ignore("connectionsChanged keeps the old transport when the location is the same")
     @Test fun aRenewedConnectionIsUsed() = phoneTest {
         val cloud = Cloud()
         val phone = git(cloud)
@@ -328,7 +324,6 @@ class CoordinatorReviewTest {
     }
 
     /** "It stays in sight although sync was switched off for it." */
-    @Ignore("the next return to the app clears the stop that switched sync off")
     @Test fun aStopThatSwitchedSyncOffStaysInSight() = phoneTest {
         val cloud = Cloud().apply { account = 1 }
         val phone = git(cloud)
@@ -390,7 +385,6 @@ class CoordinatorReviewTest {
     // Selection
 
     /** The file is replaced and only its directory cannot be forced: the write lands and reports a failure. */
-    @Ignore("a selection that landed but reported a failure is not taken back")
     @Test fun aSwitchThatWasNotSavedIsNotFinishedByTheNextLaunch() = phoneTest {
         val from = Cloud(1)
         val to = Cloud(2)
@@ -417,7 +411,6 @@ class CoordinatorReviewTest {
 
     // A library that is not there
 
-    @Ignore("a library file missing at launch counts as up to five deletions, as in Swift")
     @Test fun aLibraryFileThatIsMissingAtLaunchIsNoDeletion() = phoneTest {
         val cloud = Cloud()
         val phone = git(cloud)
@@ -431,11 +424,50 @@ class CoordinatorReviewTest {
         assertEquals(4, cloud.bodies().size, "${phone.app.state}")
     }
 
+    /** What the user decides about it: the file comes back, or the library is fetched again. */
+    @Test fun aMissingLibraryFileWaitsForTheUser() {
+        for (isPutBack in listOf(true, false)) phoneTest {
+            val cloud = Cloud()
+            val phone = git(cloud)
+            val app = phone.launchSynced()
+            repeat(4) { app.add("text $it") }
+            app.synced()
+            app.add("never sent")
+            phone.kill()
+            val library = phone.disk.bytes(phone.storage.snippetsFile)!!
+            phone.disk.remove(phone.storage.snippetsFile)
+            val next = phone.launch().let { phone.launch() }
+            settle()
+            assertEquals(LibraryPhase.QUARANTINED, next.store.state.value.phase)
+            assertEquals(SyncRecoveryAction.CHECK_AGAIN, next.sync.status.value.recoveryAction)
+            assertEquals(SyncActionResult.NotSynced, next.sync.performRecovery(SyncRecoveryAction.CHECK_AGAIN), "there is no library yet")
+            if (isPutBack) phone.disk.put(phone.storage.snippetsFile, library) else next.store.replaceQuarantinedLibrary(emptyList()).value()
+            assertEquals(SyncActionResult.Done, next.sync.performRecovery(SyncRecoveryAction.CHECK_AGAIN), "${next.state}")
+            val all = (0..3).mapTo(HashSet()) { "text $it" }
+            assertTrue(next.bodies.containsAll(all) && cloud.bodies().containsAll(all), "${next.bodies}")
+            if (isPutBack) assertTrue("never sent" in next.bodies)
+        }
+    }
+
+    /** Nothing here was ever written, and there is nothing to ask about. */
+    @Test fun aNewInstallWithoutALibraryFileStartsEmptyAndFetches() = phoneTest {
+        val cloud = Cloud()
+        val phone = git(cloud)
+        phone.launchSynced()
+        val away = git(cloud, "bbbbbbb2").launchSynced()
+        assertEquals(null, phone.disk.bytes(phone.storage.snippetsFile), "an empty library has no file")
+        away.add("from there")
+        away.synced()
+        val next = phone.launch()
+        settle()
+        assertEquals(LibraryPhase.READY, next.store.state.value.phase)
+        assertEquals(setOf("from there"), next.bodies)
+    }
+
     /** A restored library that lacks something; the files of the provider that is not in use are damaged as well. */
     @Test fun repairingAnUnusedProviderWithoutItsBaseDeletesNothing() = repairsAnUnusedProvider("base.json")
 
     /** The base is whole here, so what the restored library lacks counts as deleted. */
-    @Ignore("the repair after a library restore keeps the old base as proof of deletions")
     @Test fun repairingAnUnusedProviderWithoutItsJournalDeletesNothing() = repairsAnUnusedProvider("journal.json")
 
     private fun repairsAnUnusedProvider(damage: String) {

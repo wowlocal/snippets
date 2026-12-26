@@ -65,7 +65,8 @@ class ProjectedLibrary private constructor(
             )
             try {
                 for (envelope in envelopes.values) {
-                    ConflictCopies.validateContentConflictExtensions(envelope)
+                    // Of any size: a text too large to send is held back by the engine, alone.
+                    ConflictCopies.validateContentConflictExtensions(envelope, ofAnySize = true)
                     if (vault != null && LibraryProjection.carriesVariantOfAnotherVault(envelope, vault.kid)) {
                         throw LibraryProjection.Failure.IncompatibleConflictVault()
                     }

@@ -81,6 +81,9 @@ object ConflictCopies {
      * ([validateContentConflictExtensions]). An input over it, a survivor that grew over
      * it by gaining a variant, and a generated copy whose longer name pushed it over all
      * throw [MergeFailure.MalformedContentConflict]; nothing is truncated.
+     *
+     * That is the shared rule for what travels. Such a record can still exist on this
+     * device; see [EnvelopeMerge.mergeOfAnySize].
      */
     const val MAXIMUM_WIRE_CANONICAL_BYTES: Int = 674_815
 
@@ -412,35 +415,52 @@ object ConflictCopies {
      *   typo cannot become an immortal member while a future version stays acceptable;
      * - every version 1 member passes [secureContentConflictVariants].
      *
+     * @param ofAnySize leaves out the first check, for a record that stays on this device:
+     *   the user may paste a text no backend takes, and that is no damage.
      * @throws MergeFailure.MalformedContentConflict when a check fails.
      * @throws CanonicalJson.Failure when the envelope cannot be written at all.
      */
     @Throws(MergeFailure::class, CanonicalJson.Failure::class)
-    fun validateContentConflictExtensions(envelope: SyncEnvelope) {
+    fun validateContentConflictExtensions(envelope: SyncEnvelope, ofAnySize: Boolean = false) {
+        // Also for its failure: what has no canonical form is refused at any size.
+        val isTooLarge = exceedsWireBudget(envelope)
+        if (isTooLarge && !ofAnySize || exceedsVariantLimits(envelope)) throw MergeFailure.MalformedContentConflict()
+        validateContentConflictMembers(envelope)
+    }
+
+    /**
+     * [validateContentConflictExtensions] without its limits: whether the reserved members are
+     * what they claim to be, however many there are.
+     */
+    @Throws(MergeFailure::class, CanonicalJson.Failure::class)
+    internal fun validateContentConflictMembers(envelope: SyncEnvelope) {
+        if (envelope.deleted && hasUnresolvedContentConflict(envelope)) throw MergeFailure.MalformedContentConflict()
+        if (envelope.x.keys.any { isContentConflictExtension(it) && !hasVariantKeyGrammar(it) }) throw MergeFailure.MalformedContentConflict()
+        secureContentConflictVariants(envelope)
+    }
+
+    /** Whether [envelope] is larger than any backend, and any other device, takes ([MAXIMUM_WIRE_CANONICAL_BYTES]). */
+    @Throws(CanonicalJson.Failure::class)
+    fun exceedsWireBudget(envelope: SyncEnvelope): Boolean {
         val canonical = envelope.canonicalBytes()
         val size = canonical.size
         canonical.fill(0)
-        if (size > MAXIMUM_WIRE_CANONICAL_BYTES) throw MergeFailure.MalformedContentConflict()
-        if (envelope.deleted && hasUnresolvedContentConflict(envelope)) throw MergeFailure.MalformedContentConflict()
-
-        if (envelope.x.keys.count(::isContentConflictExtension) > MAXIMUM_CONTENT_CONFLICT_VARIANT_COUNT) {
-            throw MergeFailure.MalformedContentConflict()
-        }
-        var aggregateBytes = 0
-        for ((key, value) in envelope.x) {
-            if (!isContentConflictExtension(key)) continue
-            if (!hasVariantKeyGrammar(key)) throw MergeFailure.MalformedContentConflict()
-            val keyBytes = key.length   // ASCII, by the grammar
-            val valueBytes = CanonicalJson.encode(value).size
-            if (keyBytes > MAXIMUM_CONTENT_CONFLICT_VARIANT_BYTES - aggregateBytes ||
-                valueBytes > MAXIMUM_CONTENT_CONFLICT_VARIANT_BYTES - aggregateBytes - keyBytes
-            ) {
-                throw MergeFailure.MalformedContentConflict()
-            }
-            aggregateBytes += keyBytes + valueBytes
-        }
-        secureContentConflictVariants(envelope)
+        return size > MAXIMUM_WIRE_CANONICAL_BYTES
     }
+
+    /** Whether the losing versions inside [envelope] are more, or larger, than one record may carry. */
+    @Throws(CanonicalJson.Failure::class)
+    internal fun exceedsVariantLimits(envelope: SyncEnvelope): Boolean {
+        val members = envelope.x.filterKeys(::isContentConflictExtension)
+        if (members.size > MAXIMUM_CONTENT_CONFLICT_VARIANT_COUNT) return true
+        return members.entries.sumOf { (key, value) -> Utf8.encode(key).size.toLong() + CanonicalJson.encode(value).size } >
+            MAXIMUM_CONTENT_CONFLICT_VARIANT_BYTES
+    }
+
+    /** [envelope] without the version 1 losing versions it carries: what is left once their copies are published. */
+    internal fun withoutSecureVariants(envelope: SyncEnvelope): SyncEnvelope =
+        if (envelope.x.keys.none(::isContentConflictV1Extension)) envelope
+        else envelope.copy(x = envelope.x.filterKeys { !isContentConflictV1Extension(it) })
 
     // `contentConflict` `.` `v` 1…3 ASCII digits `.` 64 lowercase hex digits.
     private fun hasVariantKeyGrammar(key: String): Boolean {

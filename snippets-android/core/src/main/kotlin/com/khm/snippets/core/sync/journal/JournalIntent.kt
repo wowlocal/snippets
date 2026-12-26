@@ -171,7 +171,10 @@ internal fun samePayload(first: SyncEnvelope, second: SyncEnvelope): Boolean =
 internal fun JournalDraft.dependencyExistenceProof(id: UUID): SyncEnvelope? {
     dependencies[id]?.sourceOffered?.let { return it.envelope }
     val requirement = requirementFor(id) ?: return null
-    return requirement.offered?.envelope ?: requirement.snapshot?.takeIf { requirement.isAccepted }
+    return requirement.offered?.envelope ?: requirement.snapshot?.takeIf {
+        // One that cannot be sent waits for the user, and deleting it settles the matter too.
+        requirement.isAccepted || requirement.isTooLargeToSend && requirement.hasReachedLibrary
+    }
 }
 
 /** Whether [envelope] is a version of a frozen copy that must be published again after it. */
@@ -183,6 +186,9 @@ private fun JournalDraft.isLaterThanFrozenCopy(envelope: SyncEnvelope): Boolean 
 internal fun nextGeneration(after: Long): Long = if (after == Long.MAX_VALUE) after else after + 1
 
 // Publishing
+
+private fun SyncJournal.requirement(owner: SyncJournal.CopyOwner): SyncJournal.ConflictRequirement =
+    conflictDependencies.getValue(owner.sourceId).requirements.getValue(owner.fingerprint)
 
 internal fun SyncJournal.pendingEnvelopes(confirmed: SyncBase): List<SyncEnvelope> {
     val pending = HashMap<UUID, SyncEnvelope>()
@@ -196,15 +202,16 @@ internal fun SyncJournal.pendingEnvelopes(confirmed: SyncBase): List<SyncEnvelop
             val offered = requirement.offered
             if (offered != null && !sameVersion(offered.envelope, confirmed.envelope(requirement.copyId))) {
                 pending[requirement.copyId] = offered.envelope
-            } else if (!requirement.isAccepted && requirement.snapshot != null) {
+            } else if (!requirement.isAccepted && requirement.snapshot != null && !requirement.isTooLargeToSend) {
                 pending[requirement.copyId] = requirement.snapshot
             }
         }
     }
     for ((id, entry) in entries) {
         // The edge alone publishes its ids, also when it has nothing to publish now: a
-        // deletion of the copy must not get out before the source is settled.
-        if (id in conflictDependencies || id in copyOwners) continue
+        // deletion of the copy must not get out before the source is settled. Except for a copy
+        // whose first version cannot be sent: what the user made of it takes its place.
+        if (id in conflictDependencies || copyOwners[id]?.let(::requirement)?.isTooLargeToSend == false) continue
         val known = confirmed.envelope(id)
         if (entry.offered != null && !sameVersion(entry.offered.envelope, known)) {
             pending[id] = entry.offered.envelope
@@ -285,8 +292,7 @@ internal fun JournalDraft.offer(envelopes: Collection<SyncEnvelope>, confirmed: 
 internal fun SyncJournal.offerOf(envelope: SyncEnvelope): Offered? {
     val id = envelope.id
     fun Offered?.of(envelope: SyncEnvelope) = this?.takeIf { sameVersion(it.envelope, envelope) }
-    val requirement = copyOwners[id]?.let { conflictDependencies.getValue(it.sourceId).requirements.getValue(it.fingerprint) }
-    return requirement?.offered.of(envelope)
+    return copyOwners[id]?.let(::requirement)?.offered.of(envelope)
         ?: conflictDependencies[id]?.sourceOffered.of(envelope)
         ?: entries[id]?.offered.of(envelope)
 }
@@ -340,7 +346,10 @@ internal fun SyncJournal.knowledge(confirmed: SyncBase): SyncBase {
     overlay.addAll(arrivals.values)
     for (entry in entries.values) overlay.add(entry.offered?.envelope ?: entry.desired)
     val edges = conflictDependencies.values
-    for (edge in edges) if (edge.sourceSnapshot.id !in entries) overlay.add(edge.sourceSnapshot)
+    for (edge in edges) {
+        val isInLibrary = edge.requirements.values.none { it.snapshot == null }
+        if (isInLibrary && edge.sourceSnapshot.id !in entries) overlay.add(edge.sourceSnapshot)
+    }
     for (edge in edges) edge.requirements.values.mapNotNullTo(overlay) { it.snapshot }
     for (edge in edges) edge.sourceOffered?.let { overlay.add(it.envelope) }
     for (edge in edges) edge.requirements.values.mapNotNullTo(overlay) { it.offered?.envelope }

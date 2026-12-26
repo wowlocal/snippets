@@ -63,6 +63,26 @@ sealed class SyncEngineState {
     val isHalted: Boolean get() = this is Halted
 }
 
+/**
+ * Why a record stays on this device while everything else is synced. Nothing of it is lost, cut
+ * or taken for sent, and it goes out by itself once it can.
+ */
+enum class SyncHoldReason(
+    /** Closed, like the codes of a transport. */
+    val code: String,
+) {
+    /** The record is larger than one record may be. It has to be made smaller. */
+    RECORD_TOO_LARGE("record_too_large"),
+
+    /**
+     * The record itself may be small enough, but it is in a conflict that is not: the other
+     * version of it in this library is too large and has to go out first, or the two do not
+     * fit together and the other one waits on the backend. Making one of them smaller, or
+     * deleting it, settles it.
+     */
+    CONFLICT_TOO_LARGE("conflict_too_large"),
+}
+
 /** A failure to store or clear a safety stop (Swift appends a sentence to the detail). */
 enum class HaltProblem {
     /** The stop holds in this process only. [SyncEngineEvents.safetyHaltNotSaved] was called. */

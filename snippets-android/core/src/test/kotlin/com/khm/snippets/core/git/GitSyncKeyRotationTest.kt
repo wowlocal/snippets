@@ -14,6 +14,7 @@ import com.khm.snippets.core.git.testing.removeFile
 import com.khm.snippets.core.git.testing.show
 import com.khm.snippets.core.git.testing.snippet
 import com.khm.snippets.core.git.testing.withGitFixture
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.vault.SecureSnippetStore.LibraryVaultAvailability
 import com.khm.snippets.core.vault.VaultAuthenticationReason
 import com.khm.snippets.core.vault.VaultAuthenticationResult
@@ -343,6 +344,22 @@ class GitSyncKeyRotationTest {
         assertEquals(head, fixture.head())
         assertEquals(vault, first.vault.store.document)
         assertEquals(keys, first.storedKeys(), "the prepared keys are gone")
+    }
+
+    /** The new library would lack it, and with the old one its last version that could be sent is gone. */
+    @Test fun aRecordThatCannotBeSyncedKeepsTheKeys() = withDevices { fixture, device ->
+        val first = device("first")
+        first.start()
+        val head = fixture.head()
+        val keys = first.storedKeys()
+        val held = mapOf(UUID.randomUUID() to SyncHoldReason.RECORD_TOO_LARGE)
+        first.sync.heldRecords = held
+        assertEquals(held, assertFailsWith<GitSetupFailure.HeldRecords> { first.setup.rotateKeys() }.records)
+        assertEquals(Triple(GitKeyRotationReport.Outcome.NOT_REPLACED, GitKeyRotationReport.Reason.NOT_SYNCING, 0), first.lastReport())
+        assertEquals(head, fixture.head())
+        assertEquals(keys, first.storedKeys(), "the prepared keys are gone")
+        first.sync.heldRecords = emptyMap()
+        first.setup.rotateKeys()
     }
 
     @Test fun replacingTheKeysNeedsActiveSyncAndTheOwner() = withDevices { fixture, device ->

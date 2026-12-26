@@ -68,7 +68,7 @@ class SecureStoreThreadingTest {
         }
 
         val started = System.nanoTime()
-        c.store.forgetEverything(syncIsQuiescent = true)
+        c.store.forgetEverything()
         val elapsedMillis = (System.nanoTime() - started) / 1_000_000
 
         assertEquals(false, guardHeldDuringHook, "the hook must not run under the lock it needs")

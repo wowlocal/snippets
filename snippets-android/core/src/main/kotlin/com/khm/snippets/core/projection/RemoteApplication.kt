@@ -166,7 +166,9 @@ object RemoteApplication {
         refusing(Problem.REMOTE_CONFLICT_MALFORMED) {
             for (envelope in envelopes) {
                 if (incoming.put(envelope.id, envelope) != null) throw MergeFailure.MalformedContentConflict()
-                ConflictCopies.validateContentConflictExtensions(envelope)
+                // A merge can make a record that stays on this device for its size. What arrives
+                // too large never gets here (`RemoteMerge`).
+                ConflictCopies.validateContentConflictExtensions(envelope, ofAnySize = true)
                 if (isSecureConflictCopy(envelope)) secureCopyIds.add(envelope.id)
                 if (ConflictCopies.hasUnknownContentConflictVersion(envelope)) {
                     unknownFormatIds.add(envelope.id)

@@ -82,6 +82,11 @@ internal class SyncSession(
         return round.end
     }
 
+    /** Waits until no round runs, also none that was asked for meanwhile. */
+    suspend fun finishRunning() {
+        while (true) (running ?: return).end.await()
+    }
+
     private fun start(round: Round) {
         running = round
         changedSince = null

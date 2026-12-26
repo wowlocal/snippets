@@ -326,7 +326,8 @@ class SyncCoordinatorTest {
         assertFalse(app.selection.current.isEnabled)
         val next = phone.launch()
         settle()
-        assertEquals(SyncRunState.Off, next.state)
+        assertFalse(next.selection.current.isEnabled)
+        assertEquals(HaltReason.ACCOUNT_CHANGED, assertIs<SyncEngineState.Halted>(next.engineState).reason, "why it is off")
         assertEquals(0, phone.connections.live)
     }
 

@@ -18,6 +18,7 @@ import com.khm.snippets.core.git.testing.removeFile
 import com.khm.snippets.core.git.testing.show
 import com.khm.snippets.core.git.testing.snippet
 import com.khm.snippets.core.git.testing.withGitFixture
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.vault.SecureSnippetStore
@@ -578,6 +579,10 @@ class GitSyncSetupTest {
         assertEquals(0, second.ownerPrompts)
         second.switchToGit()
         assertFailsWith<SecureSnippetStore.Failure.LibraryVaultSetupRequired> { second.vault.store.prepareVaultCreationIfNeeded() }
+        // A record that is too large to be taken may be a secure one, so this is no proof either.
+        second.sync.heldRecords = mapOf(UUID.randomUUID() to SyncHoldReason.RECORD_TOO_LARGE)
+        assertFailsWith<GitSetupFailure.HeldRecords> { second.setup.setUpSecureSnippets() }
+        second.sync.heldRecords = emptyMap()
         // Declining leaves neither a key nor a commit.
         val head = fixture.head()
         val keys = second.storedKeys()

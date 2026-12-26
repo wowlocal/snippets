@@ -57,12 +57,12 @@ Orchestrator's running plan. Updated as waves finish.
 | `vault`, `backup` | done; on `LibraryTransaction` |
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
 | `sync.engine` | done; compared with the real Swift engine; five review findings being fixed (`android/engine-fixes`) |
-| `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
+| `git` (SSH connector, setup) | done, with screens; HTTPS and SSH setup tested on the emulator against local servers |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | core done, independent review running; not wired to the app yet |
+| `sync.app` (bridge, coordinator, provider selection) | core done; nine review findings being fixed (`android/coordinator`), then wired to the app |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | runs on the real store, vault, backup and Keystore; missing: coordinator, and the Sync, Git and iCloud screens |
+| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, independent review running; missing: the coordinator behind them |
 
 ## To tell the user at the end
 
@@ -114,6 +114,8 @@ Orchestrator's running plan. Updated as waves finish.
   (same rule in Swift; read, not reproduced there). Kotlin will hold back only that record.
 - A device without a vault that edits a snippet another device has just secured probably waits for ever
   once the snippet is ordinary again (Swift saves in the same order; read, not reproduced there).
+- A library file that is missing at launch probably counts as deletions in Swift (read; the Kotlin port of the
+  same behaviour deleted four snippets from the backend without a review). Android will stop and ask.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
   Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
   Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
@@ -152,6 +154,9 @@ Orchestrator's running plan. Updated as waves finish.
   The engine stops at that, so every real transport has to mark each page.
 - Tests with a wall-clock limit fail when the Mac is overloaded (three did at load 167 and passed on
   Mojo). Repeat them there before looking for a defect.
+- Before each release: connect over SSH with a minified build. R8 once moved a JSch class and broke SSH
+  only there; the rule is in `snippets-core-jsch.pro`, and no automated test guards it.
+- `git_key_rotation` has no diagnostics event yet (`GitSyncSetup.onKeyRotation` is not connected).
 - Gboard shows the text of a sensitive clip in its suggestion strip (seen on the API 35 emulator),
   although the clip carries `EXTRA_IS_SENSITIVE` and the system's own overlay hides it.
 

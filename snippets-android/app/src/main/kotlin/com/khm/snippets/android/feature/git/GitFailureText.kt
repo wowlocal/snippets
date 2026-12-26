@@ -120,6 +120,7 @@ object GitFailureText {
         is GitSetupFailure.VaultHeldElsewhere -> uiText(R.string.git_error_vault_held_elsewhere)
         is GitSetupFailure.SyncBeforeSecureSetup -> uiText(R.string.git_error_sync_before_secure_setup)
         is GitSetupFailure.SyncBeforeRotation -> uiText(R.string.git_error_sync_before_rotation)
+        is GitSetupFailure.HeldRecords -> UiText.Plural(R.plurals.git_error_held_records, failure.records.size)
         is GitSetupFailure.PendingSecureConflicts -> uiText(R.string.git_error_pending_secure_conflicts)
         is GitSetupFailure.RotatedButNotSaved -> uiText(R.string.git_error_rotated_but_not_saved)
         is GitSetupFailure.RotationUncertain -> uiText(R.string.git_error_rotation_uncertain)
@@ -193,6 +194,7 @@ object GitFailureText {
             is GitSetupFailure.SyncBeforeSecureSetup ->
                 warning(R.string.git_error_title_sync_before_secure_setup, GitCardAction.SwitchAndSync)
             is GitSetupFailure.SyncBeforeRotation -> warning(R.string.git_error_title_sync_before_rotation, GitCardAction.SyncNow)
+            is GitSetupFailure.HeldRecords -> warning(R.string.git_error_title_held_records, GitCardAction.OpenSyncSettings)
             is GitSetupFailure.PendingSecureConflicts -> warning(R.string.git_error_title_pending_secure_conflicts, GitCardAction.SyncNow)
             is GitSetupFailure.RotatedButNotSaved -> card(R.string.git_error_title_rotated_but_not_saved, GitCardAction.Reconnect)
             is GitSetupFailure.RotationUncertain -> card(R.string.git_error_title_rotation_uncertain, GitCardAction.SyncNow)

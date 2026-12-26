@@ -80,7 +80,11 @@ internal class RecordingSync : SecureSyncBookkeeping {
 internal class MutablePolicy(
     override var libraryOwnsVault: Boolean = false,
     override var syncIsEnabled: Boolean = false,
-) : VaultProviderPolicy
+) : VaultProviderPolicy {
+    /** A round is still finishing. */
+    var isWindingDown = false
+    override fun holdSyncOff(): AutoCloseable? = if (isWindingDown || syncIsEnabled) null else AutoCloseable {}
+}
 
 /** A whole secure-snippet stack over one scratch root, with every seam observable. */
 internal class Components(
