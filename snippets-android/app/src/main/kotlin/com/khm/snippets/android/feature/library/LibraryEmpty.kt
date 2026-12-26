@@ -107,9 +107,11 @@ private fun emptyContent(reason: LibraryEmptyUi): EmptyContent = when (reason) {
         ),
         icon = SnippetsIcon.Error,
         primary = stringResource(R.string.library_empty_import),
-        textActions = reason.missing?.takeIf { it.canStartEmpty }?.let {
-            listOf(stringResource(if (it.canFetch) R.string.library_start_empty_fetch else R.string.library_start_empty))
-        }.orEmpty(),
+        textActions = when {
+            reason.canFetchInstead || reason.missing?.let { it.canStartEmpty && it.canFetch } == true -> listOf(stringResource(R.string.library_start_empty_fetch))
+            reason.missing?.canStartEmpty == true -> listOf(stringResource(R.string.library_start_empty))
+            else -> emptyList()
+        },
     )
     is LibraryEmptyUi.NoResults -> EmptyContent(
         title = stringResource(R.string.library_no_results_title),

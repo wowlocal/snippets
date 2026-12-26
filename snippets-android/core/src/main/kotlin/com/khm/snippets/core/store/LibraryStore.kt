@@ -756,6 +756,48 @@ class LibraryStore(
         }
     }
 
+    /** What [startEmptyLibrary] did. In every case the library stays quarantined until Check Again. */
+    enum class EmptyStart {
+        /** The library is empty. A damaged file is kept beside it. */
+        STARTED,
+
+        /** A library that can be read was there. It was read, and nothing was replaced. */
+        LIBRARY_IS_BACK,
+
+        /**
+         * Where there was no file, there is one now, and it cannot be read. It stays as it is, and
+         * the library is no longer [LibraryState.isMissing]: the user has to be asked about that one.
+         */
+        DAMAGED_FILE_IS_BACK,
+    }
+
+    /**
+     * Starts the quarantined library empty. Looking for a file and writing one are one step: a
+     * library that came back since the user was asked is never replaced.
+     */
+    suspend fun startEmptyLibrary(): StoreResult<EmptyStart> = withContext(dispatcher) {
+        writes.withLock {
+            memory.withLock {
+                notQuarantined()?.let { return@withLock it }
+                val isStarted = try {
+                    primary.startEmpty(replacesDamaged = !wasMissing, timing.lockTimeoutMillis)
+                } catch (refused: PrimaryFile.Refused) {
+                    return@withLock failure(StoreFailure.WriteFailed(WriteFailure(refused.reason, 1)))
+                }
+                success(
+                    when {
+                        isStarted -> EmptyStart.STARTED.also { adoptCandidate(emptyList(), ChangeOrigin.LOCAL) }
+                        adoptPresent() -> EmptyStart.LIBRARY_IS_BACK
+                        else -> EmptyStart.DAMAGED_FILE_IS_BACK.also {
+                            wasMissing = false
+                            publish(contentChanged = false)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     /**
      * Reads a library that was put back while this one is quarantined
      * (`adoptRecoveredLibraryIfPresent`), for Check Again. It does not end the quarantine.
@@ -764,19 +806,20 @@ class LibraryStore(
      */
     suspend fun adoptRecoveredLibrary(): Boolean = withContext(dispatcher) {
         writes.withLock {
-            memory.withLock {
-                if (phase != LibraryPhase.QUARANTINED) return@withLock phase == LibraryPhase.READY
-                val found = try {
-                    primary.read()
-                } catch (_: LibraryWriter.Failure.Unreadable) {
-                    return@withLock false
-                }
-                if (!found.fileExisted) return@withLock false
-                primary.remember(found)
-                if (found.snippets != snippets) adoptCandidate(found.snippets, ChangeOrigin.EXTERNAL)
-                true
-            }
+            memory.withLock { if (phase != LibraryPhase.QUARANTINED) phase == LibraryPhase.READY else adoptPresent() }
         }
+    }
+
+    private fun adoptPresent(): Boolean {
+        val found = try {
+            primary.read()
+        } catch (_: LibraryWriter.Failure.Unreadable) {
+            return false
+        }
+        if (!found.fileExisted) return false
+        primary.remember(found)
+        if (found.snippets != snippets) adoptCandidate(found.snippets, ChangeOrigin.EXTERNAL)
+        return true
     }
 
     /**

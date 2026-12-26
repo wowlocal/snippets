@@ -43,7 +43,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -81,7 +80,7 @@ class CoreSyncReviewTest {
 
     /** What `LibraryViewModel.startEmpty` does. */
     private suspend fun RealLibrary.startEmpty(): Outcome<Unit, *> {
-        library.recoverWith(emptyList()).value()
+        library.startEmpty().value()
         return sync.performRecovery(SyncRecoveryAction.CheckAgain)
     }
 
@@ -167,6 +166,56 @@ class CoreSyncReviewTest {
         next.scope.cancel()
     }
 
+    /** The file is there and cannot be read. It is kept, and every provider still has everything afterwards. */
+    @Test
+    fun startingEmptyInPlaceOfADamagedFileDeletesNothingAnywhere() {
+        for (isOn in listOf(true, false)) test(installation(MemoryBackend(SyncProviderId.GIT), MemoryBackend(SyncProviderId.ICLOUD))) { first ->
+            val (git, iCloud) = first.backends.map { (it as MemoryBackend).cloud }
+            first.vault.prepareVaultSetup().value()?.let { first.vault.commitVaultSetup(it).value() }
+            val token = first.write("Token")
+            first.vault.makeSecure(token).value()
+            val ids = ((1..30).map { first.write("snippet $it") } + token).toSet()
+            first.sync.switchTo(SyncProviderKind.ICloud).value()
+            first.sync.switchTo(SyncProviderKind.Git).value()
+            if (!isOn) first.sync.setEnabled(false).value()
+            first.library.flush()
+            first.scope.cancel()
+            first.locations.snippetsFile.writeText("{damaged")
+            val next = first.relaunch()
+            until { next.sync.status.value.recoveryAction == SyncRecoveryAction.CheckAgain }
+            assertFalse(next.library.snapshot.value.isMissing)
+
+            assertEquals(Outcome.Success(Unit), next.startEmpty())
+            if (!isOn) next.sync.setEnabled(true).value()
+            until { next.library.snapshot.value.entries.map { it.snippet.id }.toSet() == ids }
+            assertEquals("Token", next.vault.reveal(token).value())
+            assertEquals(ids, git.live())
+            next.sync.switchTo(SyncProviderKind.ICloud).value()
+            assertEquals(ids, iCloud.live())
+            assertEquals(ids, next.library.snapshot.value.entries.map { it.snippet.id }.toSet())
+            assertTrue(next.root.listFiles()!!.any { it.name.startsWith("snippets.json.corrupt-") && it.readText() == "{damaged" })
+            next.scope.cancel()
+        }
+    }
+
+    /** Whoever turned sync off may take away its key and its session next. */
+    @Test
+    fun turningSyncOffWaitsForTheRoundAtWork() = test { h ->
+        h.sync.switchTo(SyncProviderKind.ICloud).value()
+        val inFetch = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        iCloud.beforeFetch = { withContext(NonCancellable) { inFetch.complete(Unit); release.await() } }
+        val round = async { h.sync.syncNow() }
+        inFetch.await()
+        val off = async { h.sync.setEnabled(false) }
+        until { !h.sync.status.value.isEnabled }
+        delay(300)
+        assertFalse("the round is at work", off.isCompleted)
+        release.complete(Unit)
+        off.await().value()
+        round.await()
+    }
+
     /** What was typed without a network is only in the file and in the journal. */
     @Test
     fun anUnsentEditComesBackBesideTheSyncedTextAfterStartingEmpty() = test { first ->
@@ -186,7 +235,6 @@ class CoreSyncReviewTest {
         next.scope.cancel()
     }
 
-    @Ignore("Start Empty replaces a readable library that came back; it is only kept aside where nobody can get at it")
     @Test
     fun aFileThatCameBackIsNotReplacedByAnEmptyLibrary() = test { first ->
         first.write("synced")
@@ -206,7 +254,6 @@ class CoreSyncReviewTest {
         next.scope.cancel()
     }
 
-    @Ignore("Every launch runs a second round right after the first one")
     @Test
     fun aLaunchBeginsWithOneRound() = test { first ->
         first.write("one")
@@ -248,7 +295,6 @@ class CoreSyncReviewTest {
     }
 
     /** Nothing that the provider refused, or took only a part of, is shown as synced. */
-    @Ignore("A record the provider put off is shown as synced")
     @Test
     fun whatTheProviderDidNotTakeIsNeverShownAsSynced() {
         val rejections = listOf(
@@ -279,7 +325,6 @@ class CoreSyncReviewTest {
      * Git loses the network after the first push of a large upload, or iCloud throttles in the middle
      * of one: both transports report the rest as "try again".
      */
-    @Ignore("A switch reports success with most of the library unsent")
     @Test
     fun aSwitchThatSentAPartIsNotFinished() = test { h ->
         repeat(30) { h.write("snippet $it") }
@@ -291,7 +336,6 @@ class CoreSyncReviewTest {
         assertFalse("$result and $state with $sent of 30 sent", sent < 30 && result is Outcome.Success)
     }
 
-    @Ignore("A key store that does not answer ends the push for good")
     @Test
     fun aPushIsTriedAgainWhenTheKeyStoreDidNotAnswer() = test { first ->
         first.sync.switchTo(SyncProviderKind.Git).value()
@@ -308,7 +352,6 @@ class CoreSyncReviewTest {
     }
 
     /** The switch in Settings shows "off" at once, and its round is still at work. */
-    @Ignore("Unlink does not wait for a sync that is off but still at work")
     @Test
     fun anUnlinkWaitsForTheRoundOfASyncThatWasJustTurnedOff() = test { h ->
         h.sync.switchTo(SyncProviderKind.ICloud).value()

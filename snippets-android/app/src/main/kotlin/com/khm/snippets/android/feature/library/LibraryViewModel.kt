@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.data.AppSettings
+import com.khm.snippets.android.data.EmptyStart
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryEntry
 import com.khm.snippets.android.data.LibraryError
@@ -471,25 +472,37 @@ class LibraryViewModel(
 
     private fun showStartEmpty() {
         val status = sync.status.value
-        showDialog(AppDialog.StartEmpty(status.provider?.let { SyncPresentation.providerName(it) }, turnsSyncOn = !status.isEnabled))
+        showDialog(
+            AppDialog.StartEmpty(
+                provider = status.provider?.let { SyncPresentation.providerName(it) },
+                turnsSyncOn = !status.isEnabled,
+                isDamaged = !library.snapshot.value.isMissing,
+            ),
+        )
     }
 
-    /** The other way out for a library file that is gone. With sync, what was synced is fetched again. */
+    /** The other way out for a library file that is gone or damaged. With sync, what was synced is fetched again. */
     private fun startEmpty(fetches: Boolean) {
         if (state.value.isSyncActionRunning) return
         viewModelScope.launch {
             state.update { it.copy(isSyncActionRunning = true) }
             try {
-                val started = library.recoverWith(emptyList())
-                if (started is Outcome.Failure) {
-                    showDialog(errorDialog(R.string.error_title_recovery_required, libraryErrorText(started.error)))
-                    return@launch
+                val isBack = when (val started = library.startEmpty()) {
+                    is Outcome.Failure -> return@launch showDialog(errorDialog(R.string.error_title_recovery_required, libraryErrorText(started.error)))
+                    is Outcome.Success -> when (started.value) {
+                        EmptyStart.DamagedFileIsBack -> return@launch effectChannel.send(snackbar(uiText(R.string.snackbar_damaged_file_is_back)))
+                        // The empty one of an earlier try, whose check failed, is no library that came back.
+                        EmptyStart.LibraryIsBack -> library.snapshot.value.entries.any { !it.isSecure }
+                        EmptyStart.Started -> false
+                    }
                 }
                 val checked = sync.performRecovery(SyncRecoveryAction.CheckAgain)
-                val status = sync.status.value
                 when {
-                    checked is Outcome.Failure && status.isLibraryStopped -> effectChannel.send(snackbar(uiText(R.string.snackbar_start_empty_failed)))
-                    fetches && !status.isEnabled -> sync.setEnabled(true)
+                    checked is Outcome.Failure && sync.status.value.isLibraryStopped ->
+                        effectChannel.send(snackbar(uiText(R.string.snackbar_start_empty_failed)))
+                    // Whether that one is to be synced is for its owner to say.
+                    isBack -> effectChannel.send(snackbar(uiText(R.string.snackbar_library_is_back)))
+                    fetches && !sync.status.value.isEnabled -> enableSync()
                 }
             } finally {
                 state.update { it.copy(isSyncActionRunning = false) }
@@ -557,7 +570,16 @@ class LibraryViewModel(
     private fun turnSyncOn() {
         val provider = SyncPresentation.providerName(sync.status.value.provider)
         effectChannel.send(snackbar(uiText(R.string.snackbar_connecting, provider)))
-        viewModelScope.launch { sync.setEnabled(true) }
+        viewModelScope.launch { enableSync() }
+    }
+
+    /** A round that fails has its own place on the screen. That sync is still off has none, and has to be told. */
+    private suspend fun enableSync() {
+        val result = sync.setEnabled(true)
+        val status = sync.status.value
+        val provider = status.provider
+        if (result !is Outcome.Failure || status.isEnabled || provider == null) return
+        showDialog(errorDialog(R.string.error_title_sync_off, SyncPresentation.switchFailure(result.error, provider, status, time)))
     }
 
     private fun showConversion(result: ConversionResult, madeSecure: Boolean) {
@@ -653,11 +675,13 @@ class LibraryViewModel(
 
     private fun emptyReason(listing: Listing, status: SyncStatus): LibraryEmptyUi? {
         if (listing.snapshot.availability == LibraryAvailability.Quarantined) {
+            val hasOrdinary = listing.snapshot.entries.any { !it.isSecure }
             return LibraryEmptyUi.Quarantined(
                 SyncPresentation.sentence(status, time),
                 if (!listing.snapshot.isMissing) null else MissingLibrary(
-                    canStartEmpty = listing.snapshot.entries.all { it.isSecure }, canFetch = status.provider != null,
+                    canStartEmpty = !hasOrdinary, canFetch = status.provider != null,
                 ),
+                canFetchInstead = !listing.snapshot.isMissing && !hasOrdinary && status.provider != null,
             )
         }
         if (listing.rows.isNotEmpty()) return null
