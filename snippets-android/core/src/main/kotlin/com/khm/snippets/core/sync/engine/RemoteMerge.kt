@@ -110,7 +110,7 @@ internal class RemoteMerge private constructor(
                         if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed) else mergeOfAnySize(ancestor, here, remote)
                     }
                 }
-                val survivor = outcome?.survivor
+                val survivor = outcome?.survivor?.let { if (isWaitingCopyWithOtherDate(here, it, ancestor, remote, journal)) here else it }
                 if (survivor == null || preservesForNothing(outcome, remote)) {
                     held[remote.id] = if (isTooLargeToSend(here)) SyncHoldReason.RECORD_TOO_LARGE else SyncHoldReason.CONFLICT_TOO_LARGE
                     continue
@@ -158,6 +158,31 @@ internal class RemoteMerge private constructor(
             EnvelopeMerge.mergeOfAnySize(ancestor, here, remote)
         } catch (_: MergeFailure.ConflictTooLarge) {
             null
+        }
+
+        /**
+         * Whether [survivor] is [here] with the earlier creation date of its unchanged [ancestor].
+         *
+         * What became of a conflict copy since waits for the source, and meanwhile its first
+         * version can come by in every round. The date of a snippet that has gone into the vault
+         * is rounded differently there, so the library never keeps the merged one: each time it
+         * was written again and got a new clock. (As in Swift.)
+         */
+        private fun isWaitingCopyWithOtherDate(
+            here: SyncEnvelope?,
+            survivor: SyncEnvelope,
+            ancestor: SyncEnvelope?,
+            remote: SyncEnvelope,
+            journal: SyncJournal,
+        ): Boolean {
+            val dated = here?.fields ?: return false
+            val fields = survivor.fields ?: return false
+            if (remote.id !in journal.copyOwners || !sameVersion(ancestor, remote) || fields.createdAt == dated.createdAt) return false
+            val withDateHere = SyncEnvelope(
+                survivor.id, survivor.hlc, survivor.origin, survivor.secure, survivor.deleted,
+                fields.copy(createdAt = dated.createdAt), survivor.x, survivor.schemaVersion,
+            )
+            return sameVersion(withDateHere, here)
         }
 
         /**

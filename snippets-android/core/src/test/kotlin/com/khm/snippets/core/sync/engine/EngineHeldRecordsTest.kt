@@ -72,9 +72,14 @@ class EngineHeldRecordsTest {
         }
     }
 
-    private inner class World(private val scope: EngineTestScope, vaultOfB: TestVault? = null, val backend: Backend = Backend()) {
-        private var time = 1_790_000_000_000L
-        val deviceA = device(a, null)
+    private inner class World(
+        private val scope: EngineTestScope,
+        vaultOfA: TestVault? = null,
+        vaultOfB: TestVault? = null,
+        val backend: Backend = Backend(),
+    ) {
+        private var time = 1_790_000_000_670L
+        val deviceA = device(a, vaultOfA)
         val deviceB = device(b, vaultOfB)
 
         private fun device(name: String, vault: TestVault?): SimpleFileDevice {
@@ -420,6 +425,48 @@ class EngineHeldRecordsTest {
         val sent = world.backend.submitted.size
         repeat(3) { assertIs<SyncEngineState.WaitingForVault>(engine.sync(bypassingBackoff = true)) }
         assertEquals(sent, world.backend.submitted.size, "the source is published again and again")
+    }
+
+    /**
+     * The source is in the vault of another device, and the copy in the one here. Until the
+     * source comes back, every round brings the first version of the copy again.
+     */
+    @Test fun aCopyThatWaitsInTheVaultIsNotWrittenAgainEveryRound() = engineTest {
+        val world = World(this, vaultOfA = TestVault.SHARED, vaultOfB = TestVault.RIVAL)
+        val device = world.deviceA
+        val engine = device.engine(followUpRounds = 2)
+        val engineB = world.deviceB.engine(followUpRounds = 2)
+        suspend fun checkAgain(times: Int) = repeat(times) {
+            engine.recoveryAction?.let { engine.performRecovery(it) }
+            assertHalted(engine.sync(bypassingBackoff = true), HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT)
+        }
+        device.library.add(id, "first", name = "Name")
+        assertIdle(engine.settled())
+        assertIdle(engineB.settled())
+        world.later()
+        device.library.edit(id, body = "of A")
+        world.later()
+        world.deviceB.library.promote(id)
+        assertIdle(engineB.settled())
+        checkAgain(2)
+        world.later()
+        val copyId = device.library.liveIds.single { it != id }
+        device.library.promote(copyId)
+        checkAgain(3)
+        val files = device.library.files
+        val journal = device.journal
+        checkAgain(3)
+        assertEquals(files, device.library.files)
+        assertEquals(journal, device.journal)
+
+        world.later()
+        world.deviceB.library.demote(id)
+        assertIdle(engineB.settled())
+        engine.recoveryAction?.let { engine.performRecovery(it) }
+        assertIdle(engine.settled())
+        assertEquals("of A", device.library.body(copyId))
+        assertTrue(device.library.isSecure(copyId))
+        assertTrue(device.journal.isEmpty)
     }
 
     // Edges that earlier versions left behind
