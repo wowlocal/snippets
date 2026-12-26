@@ -88,4 +88,6 @@ data class SyncRoundReport(
     val deferred: Int = 0,
     val quarantined: Int = 0,
     val fullResync: Boolean = false,
+    /** Records too large to send, after the last round; [SyncEngine.heldRecords] says which. */
+    val held: Int = 0,
 )

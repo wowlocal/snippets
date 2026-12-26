@@ -7,6 +7,7 @@ import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal
 import com.khm.snippets.core.sync.journal.hashOrNull
+import com.khm.snippets.core.sync.journal.isOfVault
 import com.khm.snippets.core.sync.journal.sameExceptSeal
 import com.khm.snippets.core.sync.journal.sameVersion
 import com.khm.snippets.core.wire.SyncEnvelope
@@ -26,9 +27,37 @@ internal class RemoteMerge private constructor(
     val ancestors: Map<UUID, SyncEnvelope>,
     /** Those of [merged] that are exactly what was fetched. */
     val arrivals: Set<UUID>,
+    /** Fetched records that were not merged, because the result could not be sent. They wait like one that cannot be read. */
+    val held: Map<UUID, SyncHoldReason>,
 ) {
     /** A survivor and the copies of the losing bodies it replaced, or carries sealed. */
-    class Stage(val source: SyncEnvelope, val copies: List<SyncEnvelope>)
+    class Stage(
+        val source: SyncEnvelope,
+        val copies: List<SyncEnvelope>,
+        /** What this device had, and goes on having when it cannot file [source]. */
+        private val replaced: SyncEnvelope?,
+    ) {
+        /**
+         * The edge to write down before the library changes, or `null` for none.
+         *
+         * An edge holds the record back until every losing version in it was sealed as a copy.
+         * So it may only have those that this device can seal. If it cannot file [source], both
+         * sides of the merge stay where they are, here and on the backend, and the next round
+         * merges them again; nothing has to be kept. The exception is a losing version that
+         * [fetched] itself carries, of the vault of this device, which is only locked: whoever
+         * takes it off next may not have published its copy.
+         */
+        fun edge(isApplicable: Boolean, vaultKeyId: String?, fetched: SyncEnvelope?): SyncJournal.Edge? {
+            if (isApplicable) return SyncJournal.Edge(source, copies)
+            val losing = source.x.filterKeys(ConflictCopies::isContentConflictV1Extension)
+            val kept = losing.filter { (key, value) -> fetched?.x?.containsKey(key) == true && isOfVault(value, vaultKeyId) }
+            return when {
+                kept.isNotEmpty() -> SyncJournal.Edge(source.copy(x = source.x - (losing.keys - kept.keys)), copies)
+                copies.isNotEmpty() && replaced != null -> SyncJournal.Edge(replaced, copies)
+                else -> null
+            }
+        }
+    }
 
     companion object {
 
@@ -59,7 +88,13 @@ internal class RemoteMerge private constructor(
             val ancestors = HashMap<UUID, SyncEnvelope>()
             val pristineCopies = HashMap<UUID, SyncEnvelope>()
             val stages = ArrayList<Stage>()
+            val held = HashMap<UUID, SyncHoldReason>()
             for (remote in sourcesFirst(incoming, fetched)) {
+                // No device of this protocol sends it, but a file in a plain-text library may have grown by hand.
+                if (graph(SyncHaltCode.CONFLICT_MALFORMED) { ConflictCopies.exceedsWireBudget(remote) }) {
+                    held[remote.id] = SyncHoldReason.RECORD_TOO_LARGE
+                    continue
+                }
                 // A copy made just now is the ancestor of whatever this record has become
                 // elsewhere, not a rival of it.
                 val here = local[remote.id]
@@ -72,10 +107,14 @@ internal class RemoteMerge private constructor(
                         EnvelopeMerge.Outcome(remote, emptyList())
                     } else {
                         val isDeletion = remote.deleted || here?.deleted == true
-                        if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed) else EnvelopeMerge.merge(ancestor, here, remote)
+                        if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed) else mergeOfAnySize(ancestor, here, remote)
                     }
                 }
-                val survivor = outcome.survivor ?: continue
+                val survivor = outcome?.survivor
+                if (survivor == null || preservesForNothing(outcome, remote)) {
+                    held[remote.id] = if (isTooLargeToSend(here)) SyncHoldReason.RECORD_TOO_LARGE else SyncHoldReason.CONFLICT_TOO_LARGE
+                    continue
+                }
                 merged[survivor.id] = survivor
                 local[survivor.id] = survivor
 
@@ -108,11 +147,35 @@ internal class RemoteMerge private constructor(
                 }
                 val carriesSealed = supportsSecureCopies &&
                     graph(SyncHaltCode.CONFLICT_MALFORMED) { ConflictCopies.secureContentConflictVariants(survivor) }.isNotEmpty()
-                if (copies.isNotEmpty() || carriesSealed) stages.add(Stage(survivor, copies))
+                if (copies.isNotEmpty() || carriesSealed) stages.add(Stage(survivor, copies, here))
             }
             val arrivals = fetched.values.filter { sameVersion(it, merged[it.id]) }.mapTo(HashSet()) { it.id }
-            return RemoteMerge(merged.values.sortedWith(byId), stages, ancestors, arrivals)
+            return RemoteMerge(merged.values.sortedWith(byId), stages, ancestors, arrivals, held)
         }
+
+        /** `null` when the losing version of the merge fits into no record. */
+        private fun mergeOfAnySize(ancestor: SyncEnvelope?, here: SyncEnvelope?, remote: SyncEnvelope): EnvelopeMerge.Outcome? = try {
+            EnvelopeMerge.mergeOfAnySize(ancestor, here, remote)
+        } catch (_: MergeFailure.ConflictTooLarge) {
+            null
+        }
+
+        /**
+         * Whether the merge splits off a version of [remote] for the sake of a survivor that is
+         * too large to go out. The backend would go on having that version in its place, and
+         * every later one as well, each with a copy beside it. So nothing is merged until this
+         * device's side is smaller. A survivor without a losing version is only filed here.
+         */
+        private fun preservesForNothing(outcome: EnvelopeMerge.Outcome, remote: SyncEnvelope): Boolean {
+            val survivor = outcome.survivor ?: return false
+            val splits = outcome.conflictCopies.isNotEmpty() ||
+                survivor.x.keys.any { ConflictCopies.isContentConflictV1Extension(it) && it !in remote.x }
+            return splits && isTooLargeToSend(survivor)
+        }
+
+        /** Whether [envelope] is over the wire budget also after its losing versions got records of their own. */
+        fun isTooLargeToSend(envelope: SyncEnvelope?): Boolean =
+            envelope != null && ConflictCopies.exceedsWireBudget(ConflictCopies.withoutSecureVariants(envelope))
 
         /**
          * An id derived from a losing version belongs to its copy for good, also after the edge
@@ -187,7 +250,7 @@ internal class RemoteMerge private constructor(
             confirmed: SyncBase,
         ): EnvelopeMerge.Outcome {
             fun SyncEnvelope.settled() = withoutPreserved(this, journal, confirmed)
-            return EnvelopeMerge.merge(ancestor?.settled(), here?.settled(), remote.settled())
+            return EnvelopeMerge.mergeOfAnySize(ancestor?.settled(), here?.settled(), remote.settled())
         }
 
         /**

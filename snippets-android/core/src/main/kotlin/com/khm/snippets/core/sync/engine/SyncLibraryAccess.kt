@@ -77,6 +77,8 @@ interface SyncLibraryAccess {
     /**
      * Partitions a merged batch by what this device can file, before the deletion guard
      * counts it. Changes nothing, so the engine may ask again for a batch it did not apply.
+     *
+     * A record may be larger than one that can be sent ([SyncHoldReason]); it is filed as any other.
      */
     suspend fun prepareRemote(envelopes: List<SyncEnvelope>): RemoteClassification
 
@@ -128,6 +130,11 @@ class SyncLibrarySnapshot(
      * has deleted since from one that never arrived.
      */
     val departedConflictCopyIds: Set<UUID> = emptySet(),
+    /**
+     * The `kid` of the vault this reading found, open or locked; `null` when this device has
+     * none. The engine keeps a sealed losing version for later only if it is of this vault.
+     */
+    val vaultKeyId: String? = null,
     private val primaryStates: (UUID) -> PrimaryState,
 ) {
     /** What primary storage holds for [id]: the token an apply compares again. */

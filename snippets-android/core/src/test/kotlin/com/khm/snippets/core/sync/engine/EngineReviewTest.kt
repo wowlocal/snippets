@@ -19,14 +19,13 @@ import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.wire.SyncEnvelope
 import com.khm.snippets.core.wire.WireRecord
-import org.junit.Ignore
 import org.junit.Test
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** Reproductions of defects found in a review of the sync core, ignored until they are fixed, and their controls. */
+/** Reproductions of the defects a review of the sync core found, and their controls. */
 class EngineReviewTest {
 
     private val a = "aaaaaaa1"
@@ -53,7 +52,6 @@ class EngineReviewTest {
         repeat(3) { assertIs<SyncEngineState.WaitingForVault>(engine.sync()) }
     }
 
-    @Ignore("Defect: the staged secure record counts as this library, which cannot be read without a vault.")
     @Test fun aDeviceWithoutAVaultWaitsForASecureRecordWithALosingVersion() = engineTest {
         val backend = InMemoryTransport()
         backend.seed(listOf(seal(SecureConflict().survivor)))
@@ -79,7 +77,6 @@ class EngineReviewTest {
     /** The control. */
     @Test fun aRecordOfAnotherVaultHealsWhenItIsSealedAgain() = engineTest { healsFromAnotherVault { ancestor } }
 
-    @Ignore("Defect: the staged losing version of another vault stops every later round before its fetch.")
     @Test fun aRecordOfAnotherVaultWithALosingVersionHealsWhenItIsSealedAgain() = engineTest { healsFromAnotherVault { survivor } }
 
     private class AccountTransport(var account: Byte) : SyncTransport by InMemoryTransport() {
@@ -102,7 +99,6 @@ class EngineReviewTest {
      * The user agrees to use account 2. Before the round that this allows, the owner of the
      * engine stops it for another reason, and the account changes again.
      */
-    @Ignore("Defect: SyncEngine.halt keeps an approved reset, which then runs for an account nobody reviewed.")
     @Test fun anotherStopEndsTheAgreementToUseAnAccount() = engineTest {
         val transport = AccountTransport(1)
         val device = valueDevice(a, transport)
@@ -188,7 +184,6 @@ class EngineReviewTest {
         world.assertPublished(world.goOn())
     }
 
-    @Ignore("Defect: the staged losing version of another vault stops every later round before its fetch.")
     @Test fun aStopForAnotherVaultEndsWhenTheRecordHasLeftItAfterAnEditHere() = engineTest {
         val world = MovedMeanwhile(this, TestVault.SHARED, TestVault.RIVAL, aIsLater = true)
         world.play { assertHalted(it, HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT) }
@@ -202,14 +197,12 @@ class EngineReviewTest {
         world.assertPublished(world.goOn())
     }
 
-    @Ignore("Defect: a sealed losing version staged without a vault holds the edit back for good.")
     @Test fun aLaterEditWithoutAVaultIsPublishedWhenTheRecordHasLeftTheVault() = engineTest {
         val world = MovedMeanwhile(this, null, TestVault.SHARED, aIsLater = true)
         world.play { assertIs<SyncEngineState.WaitingForVault>(it) }
         world.assertPublished(world.goOn())
     }
 
-    @Ignore("Defect: a sealed losing version staged without a vault makes every reset impossible.")
     @Test fun aDeviceWithoutAVaultCanChangeItsAccountAfterThat() = engineTest {
         val world = MovedMeanwhile(this, null, TestVault.SHARED, aIsLater = true)
         world.play { assertIs<SyncEngineState.WaitingForVault>(it) }
@@ -222,7 +215,6 @@ class EngineReviewTest {
     // Large snippets
 
     /** A body can be pasted that no backend takes. It is one snippet; the others have nothing to do with it. */
-    @Ignore("Defect, as in Swift: one snippet above the wire limit stops sync for the whole library.")
     @Test fun aSnippetTooLargeToSendDoesNotStopTheOthers() = engineTest {
         val backend = InMemoryTransport()
         val device = fileDevice(a, backend)
@@ -234,7 +226,6 @@ class EngineReviewTest {
     }
 
     /** Both versions can be sent. Only the conflict copy of the older one, with its longer name and its provenance, cannot. */
-    @Ignore("Defect, as in Swift: a conflict copy above the wire limit stops sync for the whole library.")
     @Test fun aConflictOfTwoLargeBodiesDoesNotStopTheOthers() = engineTest {
         val backend = InMemoryTransport()
         val id = SecureConflict.SOURCE_ID

@@ -11,6 +11,7 @@ import com.khm.snippets.core.sync.journal.SyncJournal.ConflictPrerequisiteRecove
 import com.khm.snippets.core.sync.journal.SyncJournal.ConflictRequirement
 import com.khm.snippets.core.sync.journal.SyncJournal.Entry
 import com.khm.snippets.core.sync.journal.SyncJournal.Offered
+import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
@@ -102,7 +103,7 @@ private fun recoverySource(
         requirement.carrierValue?.let { unite(members, requirement.carrierKey, it) }
     }
     val union = newer.copy(x = members)
-    ConflictCopies.validateContentConflictExtensions(union)
+    ConflictCopies.validateContentConflictMembers(union)
     return union
 }
 
@@ -247,9 +248,35 @@ private fun refreshed(
             }
         }
         snapshot = if (members.size == localSource.x.size) localSource else localSource.copy(x = members)
-        ConflictCopies.validateContentConflictExtensions(snapshot)
+        ConflictCopies.validateContentConflictMembers(snapshot)
     }
     return dependency.with(snapshot, requirements, sourceOffered)
+}
+
+internal fun JournalDraft.releaseUnsealable(current: Map<UUID, SyncEnvelope>, vaultKeyId: String?) {
+    for ((sourceId, dependency) in dependencies.toList()) {
+        val unsealable = dependency.requirements.values.filter { requirement ->
+            val carrier = requirement.carrierValue
+            carrier != null && requirement.snapshot == null && !isOfVault(carrier, vaultKeyId) &&
+                current[sourceId]?.x?.containsKey(requirement.carrierKey) != true
+        }
+        if (unsealable.isEmpty()) continue
+        val requirements = dependency.requirements - unsealable.mapTo(HashSet()) { it.fingerprint }
+        if (requirements.isEmpty()) {
+            removeDependency(sourceId)
+        } else {
+            val snapshot = dependency.sourceSnapshot
+            put(sourceId, dependency.with(snapshot.copy(x = snapshot.x - unsealable.mapTo(HashSet()) { it.carrierKey }), requirements))
+        }
+    }
+}
+
+/** Whether the losing version [carrier] was sealed for the vault [vaultKeyId], so that this device can open it, or will. */
+internal fun isOfVault(carrier: JsonValue, vaultKeyId: String?): Boolean {
+    if (vaultKeyId == null) return false
+    val members = carrier.objectOrNull?.get("x")?.objectOrNull ?: return false
+    val kid = SwiftSemantics.get(members, SyncEnvelope.VAULT_KEY_ID_EXTENSION_KEY)?.textOrNull ?: return false
+    return FoundationText.canonicalEquals(kid, vaultKeyId)
 }
 
 internal fun JournalDraft.noteCopiesInLibrary(ids: Set<UUID>) {
@@ -336,7 +363,7 @@ internal fun JournalDraft.retireCarriers(resolutions: List<ConflictCarrierResolu
         if (removed != expected.keys || !removed.all { matches(dependency.sourceSnapshot, it) }) malformed()
 
         val snapshot = dependency.sourceSnapshot.copy(x = dependency.sourceSnapshot.x - removed)
-        ConflictCopies.validateContentConflictExtensions(snapshot)
+        ConflictCopies.validateContentConflictMembers(snapshot)
         put(resolution.sourceId, dependency.with(sourceSnapshot = snapshot, requirements = requirements))
 
         val entry = entries[resolution.sourceId] ?: continue

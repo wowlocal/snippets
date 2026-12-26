@@ -182,6 +182,9 @@ internal class RoundRunner(
          * can go out next time.
          */
         var refusal: BackendRefusal? = null
+
+        /** Refused for their size: this backend takes less than the shared limit. */
+        val tooLarge = HashSet<UUID>()
     }
 
     /** @return `null` when the round has to wait for something first. */
@@ -190,7 +193,7 @@ internal class RoundRunner(
         if (!retireCarriers(current, round)) return null
 
         val push = Push()
-        val pending = context.compute { context.journal.pending(context.base) }
+        val pending = context.sendable()
         if (pending.isEmpty()) return push
         if (!context.transport.supportsPush) throw SyncTransportFailure.PushUnsupported()
 
@@ -264,7 +267,10 @@ internal class RoundRunner(
                 // Not proof that an earlier attempt, whose reply was lost, was refused as well.
                 is SyncRejection.RateLimited -> round.retryableRejections += 1
                 is SyncRejection.AuthenticationRequired -> signIn = signIn ?: SyncTransportFailure.Rejected(rejection)
-                is SyncRejection.Permanent -> push.refusal = push.refusal ?: BackendRefusal(rejection.detail)
+                is SyncRejection.Permanent -> {
+                    push.refusal = push.refusal ?: BackendRefusal(rejection.detail)
+                    if (rejection.detail == SyncHoldReason.RECORD_TOO_LARGE.code) push.tooLarge.add(result.id)
+                }
             }
         }
 
@@ -383,6 +389,7 @@ internal class RoundRunner(
         val reading = context.reconcileJournal()
 
         val otherVault: Set<UUID>
+        var unmerged: Map<UUID, SyncHoldReason> = emptyMap()
         if (opened.readable.isEmpty()) {
             otherVault = emptySet()
             currentCoroutineContext().ensureActive()
@@ -399,8 +406,11 @@ internal class RoundRunner(
                 context.transport.acknowledgeFetched(fetched.cursor)
             }
         } else {
-            otherVault = apply(fetched, opened, reading, push, round)
+            val merge = merge(opened, reading, push)
+            unmerged = merge.held
+            otherVault = apply(fetched, opened, reading, merge, push, round)
         }
+        context.held.value = push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + context.heldBack() + unmerged
 
         push.refusal?.let { throw it }
         if (push.unexplained.isNotEmpty()) throw SyncTransportFailure.Unreachable("a conflict without the record behind it")
@@ -415,31 +425,36 @@ internal class RoundRunner(
         store.persist(context.base.adoptingCursor(fetched.cursor, fetched.cursorKind))
     }
 
+    private suspend fun merge(opened: Opened, reading: SyncLibrarySnapshot, push: Push): RemoteMerge = context.compute {
+        RemoteMerge.of(
+            opened.readable.map { it.envelope }, reading.envelopes, context.journal, context.base, push.offered,
+            context.deviceId, library.supportsSecureConflictMaterialization,
+        )
+    }
+
     /** @return the ids that belong to another vault. */
     private suspend fun apply(
         fetched: Fetched,
         opened: Opened,
         reading: SyncLibrarySnapshot,
+        merge: RemoteMerge,
         push: Push,
         round: RoundOutcome,
     ): Set<UUID> {
-        val merge = context.compute {
-            RemoteMerge.of(
-                opened.readable.map { it.envelope }, reading.envelopes, context.journal, context.base, push.offered,
-                context.deviceId, library.supportsSecureConflictMaterialization,
-            )
-        }
+        // First, because an edge for a version this device can never seal would not end.
+        val classified = library.prepareRemote(merge.merged)
+        val applicable = classified.applicable
+        val applicableIds = applicable.mapTo(HashSet()) { it.id }
         val fetchedById = opened.readable.associate { it.envelope.id to it.envelope }
         store.persist(
             context.computeGraph {
                 merge.stages.fold(context.journal.adoptingPublishedCopies(fetchedById)) { journal, stage ->
-                    journal.stageConflictDependency(stage.source, stage.copies)
+                    stage.edge(stage.source.id in applicableIds, reading.vaultKeyId, fetchedById[stage.source.id])
+                        ?.let { journal.stageConflictDependency(it.source, it.copies) } ?: journal
                 }
             },
         )
 
-        val classified = library.prepareRemote(merge.merged)
-        val applicable = classified.applicable
         val allowed = guardDeletions(applicable, reading, merge)
         val batch = batch(applicable, reading, merge, fetchedById)
         currentCoroutineContext().ensureActive()
@@ -460,6 +475,7 @@ internal class RoundRunner(
             }
             val notApplied = HashSet(otherVault).apply {
                 addAll(waiting)
+                addAll(merge.held.keys)
                 addAll(outcome.retryIds)
             }
             confirm(fetched, opened, applicable, notApplied, push, round)
