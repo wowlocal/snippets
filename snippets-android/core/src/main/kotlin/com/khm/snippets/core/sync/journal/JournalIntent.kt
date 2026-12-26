@@ -18,9 +18,7 @@ internal fun JournalDraft.reconcileIntent(
     deviceId: String,
     now: Double,
     userInitiatedDeletionIds: Set<UUID>,
-    lastSeen: Map<UUID, SyncEnvelope> = emptyMap(),
 ) {
-    noteChangedArrivals(current, lastSeen)
     // An arrival is one only while the library holds exactly that. If the user has changed or
     // deleted it, or it never got there, then the same text later is something the user did.
     if (arrivals.any { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } != true }) {
@@ -46,7 +44,13 @@ internal fun JournalDraft.reconcileIntent(
  * one the user has reviewed ([Entry.agreedAtReview]). One that never got there is not in
  * [lastSeen]; the user has changed something older then, and has not seen it.
  */
-private fun JournalDraft.noteChangedArrivals(current: Map<UUID, SyncEnvelope>, lastSeen: Map<UUID, SyncEnvelope>) {
+internal fun JournalDraft.noteChangedArrivals(
+    current: Map<UUID, SyncEnvelope>,
+    lastSeen: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    deviceId: String,
+    now: Double,
+) {
     fun isIn(library: Map<UUID, SyncEnvelope>, arrival: SyncEnvelope) = library[arrival.id]?.let { samePayload(arrival, it) } == true
     for ((id, arrival) in arrivals) {
         if (isIn(current, arrival) || !isIn(lastSeen, arrival)) continue
@@ -54,6 +58,8 @@ private fun JournalDraft.noteChangedArrivals(current: Map<UUID, SyncEnvelope>, l
         val entry = previous?.with(desired = arrival, generation = nextGeneration(previous.generation))
             ?: Entry(arrival, offered = null, generation = 1)
         put(id, entry.withReview(arrival, known = true, preReviewMergeAncestor = arrival, preReviewOffer = previous?.preReviewOffer))
+        arrivals = arrivals - id
+        reconcileRecord(id, current[id], confirmed.envelope(id), deviceId, now, isUserInitiatedDeletion = false)
     }
 }
 

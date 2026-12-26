@@ -431,7 +431,7 @@ class SyncJournal private constructor(
      *
      * An edit or a deletion is one of the version the user saw, also when [confirmed] does not
      * have it yet: the process may have died after that version was written to the library. The
-     * entry keeps it like a reviewed one ([Entry.agreedAtReview]) until something later is
+     * entry keeps it like a reviewed one ([notingChangedArrivals]) until something later is
      * confirmed. Swift takes the change for one of the version before: a deleted snippet comes
      * back on every device, and an edit makes a conflict with what it was made of.
      *
@@ -514,8 +514,6 @@ class SyncJournal private constructor(
      *   this app's UI, noted **before** [current] was read. Their tombstones carry the
      *   hashes of the versions the action removed, which lets a peer apply them past its
      *   mass-deletion breaker.
-     * @param lastSeen what the library is known to have held before [current]. Something else, or
-     *   nothing, in the place of one of the [arrivals] is a change to that only if it is here.
      */
     fun reconcile(
         current: Map<UUID, SyncEnvelope>,
@@ -523,8 +521,23 @@ class SyncJournal private constructor(
         deviceId: String,
         now: Double,
         userInitiatedDeletionIds: Set<UUID> = emptySet(),
-        lastSeen: Map<UUID, SyncEnvelope> = emptyMap(),
-    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds, lastSeen) }
+    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds) }
+
+    /**
+     * Records what the user has made of the [arrivals] since. For every reading of a library
+     * that is complete, before anything else is done with it: the next one does not have
+     * [lastSeen] any more.
+     *
+     * @param lastSeen what the library is known to have held before [current]. Something else, or
+     *   nothing, in the place of an arrival is a change to that only if it is here.
+     */
+    fun notingChangedArrivals(
+        current: Map<UUID, SyncEnvelope>,
+        lastSeen: Map<UUID, SyncEnvelope>,
+        confirmed: SyncBase,
+        deviceId: String,
+        now: Double,
+    ): SyncJournal = change { noteChangedArrivals(current, lastSeen, confirmed, deviceId, now) }
 
     /**
      * Records that [envelopes], taken from [pending], are about to be submitted against

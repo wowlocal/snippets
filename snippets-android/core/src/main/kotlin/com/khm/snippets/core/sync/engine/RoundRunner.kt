@@ -297,6 +297,7 @@ internal class RoundRunner(
         // other threads says itself which it knew.
         val noted = deletionIntents.noted
         val reading = library.snapshot(knowledge)
+        context.noteChangedArrivals(reading)
         val intents = reading.userDeletions ?: noted
         store.persist(
             context.computeGraph { with(context) { repair(journal).reconciledWith(reading, deletionIntents = intents) } },
@@ -643,9 +644,7 @@ internal class RoundRunner(
         }
         // The library again: it may hold a merge and not what was fetched, and that difference
         // is the next change to send.
-        context.reconcileJournal(
-            context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals(confirmedIds) },
-        )
+        context.reconcileJournal { it.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals(confirmedIds) }
         round.settledOffers += disproved.size
 
         // Last, once no stale offer is left that could go out against a base it never knew.

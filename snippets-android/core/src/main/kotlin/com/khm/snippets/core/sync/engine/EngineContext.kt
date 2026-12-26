@@ -116,7 +116,14 @@ internal class EngineContext(
         !edge.copiesAccepted || journal.entry(sourceId) != null || base.envelope(sourceId) != null
 
     /** The library as it is now, projected against everything the journal knows. */
-    suspend fun readLibrary(): SyncLibrarySnapshot = library.snapshot(store.knowledge())
+    suspend fun readLibrary(): SyncLibrarySnapshot = library.snapshot(store.knowledge()).also { noteChangedArrivals(it) }
+
+    /** Writes down what only [reading] can tell. An incomplete library proves nothing. */
+    suspend fun noteChangedArrivals(reading: SyncLibrarySnapshot) {
+        if (journal.arrivals.isEmpty() || base.requiresNonDestructiveLibraryMerge) return
+        val noted = computeGraph { journal.notingChangedArrivals(reading.envelopes, reading.lastSeen, base, deviceId, now()) }
+        if (noted !== journal) store.persist(noted)
+    }
 
     /** The conflict graph brought up to date with [reading]. Every reading goes through here before anything is concluded from it. */
     fun SyncJournal.graphReconciledWith(reading: SyncLibrarySnapshot, acceptedSources: Set<UUID> = emptySet()): SyncJournal =
@@ -129,13 +136,12 @@ internal class EngineContext(
         reading: SyncLibrarySnapshot,
         acceptedSources: Set<UUID> = emptySet(),
         deletionIntents: Set<UUID> = emptySet(),
-    ): SyncJournal = graphReconciledWith(reading, acceptedSources)
-        .reconcile(reading.envelopes, base, deviceId, now(), deletionIntents, reading.lastSeen)
+    ): SyncJournal = graphReconciledWith(reading, acceptedSources).reconcile(reading.envelopes, base, deviceId, now(), deletionIntents)
 
-    /** Reads the library and folds it into [from], which becomes the durable journal. */
-    suspend fun reconcileJournal(from: SyncJournal = journal, acceptedSources: Set<UUID> = emptySet()): SyncLibrarySnapshot {
+    /** Reads the library and folds it into the journal as [change] leaves it, which becomes the durable one. */
+    suspend fun reconcileJournal(acceptedSources: Set<UUID> = emptySet(), change: (SyncJournal) -> SyncJournal = { it }): SyncLibrarySnapshot {
         val reading = readLibrary()
-        store.persist(computeGraph { from.reconciledWith(reading, acceptedSources) })
+        store.persist(computeGraph { change(journal).reconciledWith(reading, acceptedSources) })
         return reading
     }
 }

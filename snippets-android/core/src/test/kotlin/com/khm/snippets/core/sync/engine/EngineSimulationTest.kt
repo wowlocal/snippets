@@ -140,7 +140,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options(), known = listOf(65541))
 
-    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(57896))
+    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(23785, 57896))
 
     @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60, known = listOf(11714))
 
