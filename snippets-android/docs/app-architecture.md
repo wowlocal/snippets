@@ -108,8 +108,10 @@ says that it could not be shown.
 - iCloud exists only with an API token in `local.properties` (`snippets.icloud.apiToken.development`
   for debug builds, `.production` for release). Without one `container.iCloud` is null, the
   `ICloudLinks` alias in the manifest is off and no screen mentions it. `AppleSignInTab` opens
-  Apple's page and says whether the browser has an Auth Tab; only without one does the flow take the
-  address from an intent (`ICloudFlow.onIntentCallback`). Tests call `ICloudFlow.onCallback` instead.
+  Apple's page in a browser with Auth Tabs, or reports that there is none; the address comes back as
+  the tab's result and never as an intent. Tests call `ICloudFlow.onCallback` instead.
+- `ICloudLinkCrashTest` ends the process at every durable step (`PowerCut`). A new step in
+  `CoreICloudLinking` changes the list of steps it expects.
 - `DurableMapFile.Damaged` is for good, any other `IOException` is for now. The connection and the
   trusted hosts read a damaged file as empty and say so (`GitRecords`), so the user can enter them
   again; a damaged iCloud link record is "not linked" with `needsReset`.

@@ -69,21 +69,25 @@ class RealLibrary(
     val backends: List<SyncBackend> = emptyList(),
     var connections: SyncConnections = SyncConnections(),
     val owner: FakeDeviceAuthenticator = FakeDeviceAuthenticator(),
+    power: PowerCut = PowerCut(),
 ) : AutoCloseable {
     private val mainThread = Executors.newSingleThreadExecutor { Thread(it, "test-main") }.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + mainThread)
     val now = AtomicLong(1_000)
     val clock = MonotonicClock { now.get() }
     val disk = FailingDisk()
+    private val files = power.files(disk)
+    private val vaultFiles = power.vaultFiles()
+    private val keyStore = power.keys(keys)
     val diagnostics = FakeDiagnosticsArchive()
     val locations = StorageLocations(root)
-    val store = LibraryStore(locations, scope, Dispatchers.IO, disk, StoreTiming(saveDelayMillis = 0, lockTimeoutMillis = 250, flushLockTimeoutMillis = 250, flushPauseMillis = 0))
+    val store = LibraryStore(locations, scope, Dispatchers.IO, files, StoreTiming(saveDelayMillis = 0, lockTimeoutMillis = 250, flushLockTimeoutMillis = 250, flushPauseMillis = 0))
     val library = CoreLibraryRepository(store, scope, diagnostics)
     val schedule = RecordingSchedule()
-    val sync = CoreSync(store, locations, backends, true, schedule, scope, AppDispatchers(mainThread), disk) { connections }
+    val sync = CoreSync(store, locations, backends, true, schedule, scope, AppDispatchers(mainThread), files) { connections }
     lateinit var coordination: GitSyncCoordination
     val vault = CoreSecureVault(
-        store, keys, DeviceVaultAuthenticator(owner), owner, clock, scope, mainThread, Dispatchers.IO, sync.policy, sync.vaultOwner, diagnostics,
+        store, keyStore, DeviceVaultAuthenticator(owner), owner, clock, scope, mainThread, Dispatchers.IO, sync.policy, sync.vaultOwner, diagnostics,
         showLibrary = library::show,
     )
     private val service = CompletableDeferred<EncryptedBackupService>()
@@ -93,7 +97,7 @@ class RealLibrary(
     fun open(): RealLibrary = apply {
         runBlocking {
             store.load { deviceId ->
-                secure = SecureSnippetStore(vault.session, keys, locations, deviceId, sync.policy, sync.bookkeeping(), libraryIo = disk)
+                secure = SecureSnippetStore(vault.session, keyStore, locations, deviceId, sync.policy, sync.bookkeeping(), io = vaultFiles, libraryIo = files)
                 VaultRows(secure)
             }
             coordination = sync.open(secure, vault.session)
@@ -105,9 +109,9 @@ class RealLibrary(
     }
 
     /** The process ends here, whatever it was doing, and another one opens the same files. */
-    fun relaunch(): RealLibrary {
+    fun relaunch(power: PowerCut = PowerCut()): RealLibrary {
         scope.cancel()
-        return RealLibrary(root, keys, backends, connections).open()
+        return RealLibrary(root, keys, backends, connections, power = power).open()
     }
 
     override fun close() {

@@ -15,8 +15,6 @@ object ICloudTags {
     const val CODE = "icloud.link-code"
     const val CODE_FIELD = "icloud.link-code.field"
     const val CODE_SUBMIT = "icloud.link-code.submit"
-    const val CODE_HOW = "icloud.link-code.how"
-    const val CODE_SOURCE = "icloud.link-code.source"
     const val CODE_OTHER_ACCOUNT = "icloud.link-code.other-account"
     const val SUMMARY = "icloud.summary"
     const val SUMMARY_STATE = "icloud.summary.state"

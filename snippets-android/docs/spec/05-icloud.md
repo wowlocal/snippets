@@ -12,7 +12,7 @@ Screens: `../design/screens-icloud.md`. Owner tooling: `../../tools/icloud-probe
 
 - **Access**: CloudKit Web Services over HTTPS, with one API token per environment built into the
   app and one web auth token per user from Apple's own sign-in page.
-- **Sign-in**: Apple's page in an Auth Tab (a Custom Tab on older browsers), returning to the
+- **Sign-in**: Apple's page in an Auth Tab and in nothing else (§3.4), returning to the
   container's own scheme `cloudkit-icloud.com.khm.snippets://signed-in`.
 - **Data**: the existing zone `SnippetLibrary`, the existing record type and fields, conditional
   writes with `recordChangeTag`. No schema change. Android never creates or deletes that zone.
@@ -134,11 +134,18 @@ switches iCloud off in every installed APK; the app then says `Update Snippets` 
    or `icloud.com` or a subdomain of either.
 2. Open it in an **Auth Tab** (`androidx.browser` 1.9 `AuthTabIntent`, redirect scheme as above). Chrome 137
    and later return the address to the caller through an activity result and not through an intent; other
-   browsers fall back to a Custom Tab **[D]** ([Auth Tab][authtab]). For the fallback, `MainActivity`
-   also has an intent filter for the scheme. The app finds out first which of the two it will be
-   (`CustomTabsClient.isAuthTabSupported` for the default browser, which it then names in the intent):
-   with an Auth Tab an address that comes as an intent does not count. For `Use Another Apple Account` the
-   tab is ephemeral where the browser can do that, or a remembered sign-in would come back at once.
+   browsers open a Custom Tab instead, whose return is an intent **[D]** ([Auth Tab][authtab]). That is not
+   used (§3.4). So the app looks for a browser with Auth Tabs and names it in the intent: the default one,
+   then Chrome, then any other. `CustomTabsClient.isAuthTabSupported(context, package)` tells it for each
+   package **[D]** ([CustomTabsClient][cctclient]). It looks for the category
+   `androidx.browser.auth.category.AuthTab` at the browser's Custom Tabs service **[C]**. Any app can declare
+   that, so Chrome goes before browsers the user has not made the default. Since Android 11 an app sees other
+   packages only if its manifest says so; a `<queries>` entry for
+   `android.support.customtabs.action.CustomTabsService` is enough **[D]**. The documentation names Chrome
+   only; whether another browser has Auth Tabs is found out on the phone. Without any there is no sign-in: the
+   card `no_browser` offers Chrome in the store, and Git. No manifest claims the callback scheme. For
+   `Use Another Apple Account` the tab is ephemeral where the browser can do that, or a remembered sign-in
+   would come back at once.
 3. The user signs in with Apple, including the two-factor code. Apple's landing page exchanges the
    result and navigates to
    `cloudkit-icloud.com.khm.snippets://signed-in?ckWebAuthToken=<encoded>&ckSession=<same>` **[O]**.
@@ -148,7 +155,7 @@ switches iCloud off in every installed APK; the app then says `Update Snippets` 
 **Not a WebView.** In a WebView the app could read the Apple Account password, so users should refuse
 it; passkeys and saved passwords do not work there; Apple can block it at any time. It stays technically
 possible (an existing plugin does it **[R]**, [capacitor-cloudkit][capck]) and is the last resort only if E2
-and E3 both fail. A device with no browser at all gets `No browser is available to sign in with Apple.`
+fails and the owner decides so.
 
 ### 3.4 The callback
 
@@ -172,21 +179,28 @@ Token][ws-setup]). A developer who added a `state` to the sign-in address got an
 sign-in page has an `oauth_token` of its own; nothing says that it comes back **[A]**, E10. So the app
 cannot tell whose sign-in an address holds. What follows from that:
 
-| Attack | Auth Tab | Browser without Auth Tab (intent) |
-|---|---|---|
-| Another app claims the scheme and takes the token | prevented: the browser hands the address to the tab's caller only | **not prevented.** The token alone opens the sealed records of this container (and can delete them); reading them needs the link code |
-| Another app or a page sends its own token while a sign-in is waiting | prevented: intents do not count | **not prevented**: the phone is then signed in to a stranger's account |
-| It sends a link code of that stranger's account as well (`snippets://icloud-link`) | dropped while the browser is open. One sent before or after is only text in a field: it opens nothing in the user's own account | dropped, before, during and after such a sign-in, and for a sign-in whose origin is not known any more (an earlier process) |
-| It *persuades* the user to type or paste that code | the account is the user's own, so the code opens nothing | **not prevented.** The library would go to the stranger. The code dialog says where the code has to come from: only the user's own Apple device |
+| Attack | What stops it |
+|---|---|
+| Another app claims the scheme and takes the token | the browser hands the address to the app that opened the tab, and to no other |
+| Another app or a page sends its own token while a sign-in is waiting | the app takes the address from the result of its own tab only. It claims no scheme, so there is nothing to send it to |
+| It sends a link code of a stranger's account (`snippets://icloud-link`) | dropped while the browser is open. One sent before or after is only text in a field, and the account is the user's own: it opens nothing there |
+| It *persuades* the user to type or paste that code | the same: the code opens nothing in the user's own account |
+
+**Decision of 2026-12-26: no sign-in without an Auth Tab.** With a Custom Tab the address comes as an intent,
+which any app can claim and any app or page can send. Then the first two attacks are not prevented, and
+neither is the last one: with a stranger's token and code the library would go to the stranger.
+
+This rests on Apple's page returning to an Auth Tab, which nobody has shown yet **[A]**, E2. If it does not, the
+owner decides again; the app must not go back to intents by itself.
 
 The two checks after the sign-in are worth less than an earlier version of this section claimed. "The link
 code opens only a file in the signed-in account's database, which carries that account's identity" (§7.3)
 finds a *mistake*, not an attack: a stranger who supplies both the token and the code passes it, because the
 two match each other. The bound identity protects only a phone that is linked already. What protects the first
-link is that the token came through the Auth Tab, or else that the user typed the code their own device shows.
+link is that the token came through the Auth Tab.
 
-Debug and release builds are different apps with the same scheme. The Development token therefore uses
-the callback `…://signed-in-dev`, and each build's intent filter names its own host.
+Debug and release builds are different apps with the same scheme. No manifest claims it, so they do not get
+in each other's way. The Development token has a callback of its own all the same, `…://signed-in-dev`.
 
 ### 3.5 The web auth token's life
 
@@ -629,7 +643,7 @@ present with its key. "Vault here, key not here yet" is refused with an explanat
 | `needs-code` | the user enters the code; read `SnippetLink`/`link` | no file: "create a code on your Apple device"; too old: expired; wrong code: field error, file untouched |
 | `verifying` | open the file (§7.3); `proveKeyAfterLinking` on a transport with the new key: reads `SnippetLibrary` once and requires that at least one record opens if there are any | `icloud_key_mismatch`: nothing stored |
 | `vault-check` | §7.7 | `different-vault`, or go on |
-| `saving` | in this order: `K_sync`, `K_lib`, `vault.json`, provider record | crash at any point: repeat from `needs-code` with a new code, every step replaces its own result. An error or a cancelled prompt after `K_sync` puts back what was there before |
+| `saving` | in this order: `K_sync`, `K_lib`, `vault.json`, provider record | crash at any point: repeat from `needs-code` with a new code, every step replaces its own result (`ICloudLinkCrashTest`). A crash between `K_lib` and `vault.json` leaves a `K_lib` that nothing names; it opens nothing on the phone, and the next link replaces it. An error or a cancelled prompt after `K_sync` puts back what was there before |
 | `consuming` | `delete` of `link` in `SnippetLink`, with its tag. Failure is ignored: the Apple device's timer cleans up | `linked` |
 | `linked` | the provider-switch dialog, then the first round | |
 
@@ -776,19 +790,19 @@ invalid token and, for every command except `signin` and `soak`, against a loopb
 | # | Question | Do | Pass | Otherwise |
 |---|---|---|---|---|
 | E1 | Is the token good? | `P status`, both environments | HTTP 421, `sign-in page: idmsa.apple.com` | redo O1/O2 |
-| E2 | Does the callback leave an **Android browser**? | §11.3 on `emulator-5556` and one phone: Chrome, then Samsung Internet or Firefox as default | the activity shows `token: yes` | E3 |
-| E3 | Does the **Auth Tab** return it? | §11.3, `Auth Tab`, Chrome 137 or later | `token: yes`, no app chooser | custom scheme through the intent only; if both fail, a WebView (§3.3), else no-go |
+| E2 | Does Apple's page return to the **Auth Tab**? | §11.3 on `emulator-5556` and one phone, Chrome 137 or later | `token: yes`, no app chooser | **stop: the owner decides again** (§3.4): the intent path with its risks, a WebView (§3.3), or no-go |
+| E3 | Is the right browser found? | the app itself, with Chrome installed and another browser as default: first one with Auth Tabs, if there is any, then one without. Then with Chrome disabled | the default one if it has Auth Tabs, else Chrome; without any the `no_browser` card, and its button opens Chrome in the store | the choice in `AppleSignInTab` |
 | E4 | Is the real library readable? | `P --env production signin`, `callback`, `zones`, `feed` (all read-only) | the one record shape of §1; counts plausible; `physically-removed=0`; note the answer to "a cursor never issued" | mapping changes in §4.2 |
 | E5 | Same account name on both sides? | on a Mac: `P --env production --base ~/Library/Application\ Support/SnippetsClone/Sync/base.json whoami` | `MATCH` | the identity check in §7.3 becomes "same as last time" only |
 | E6 | Do **shipped** Apple apps ignore `SnippetLink`? | with the Debug Mac app syncing in Development: `P linkzone`, `Sync Now`, edit a snippet, Return (deletes the zone), `Sync Now`. Then `P --env production linkzone` with a **test** account and the released iPhone app | status stays "synced" throughout | the link file moves into the QR code (design a), phones without a camera are left out |
 | E7 | How long does a sign-in last? | after signing in with "Keep me signed in": `P tokens`, then leave `P soak --minutes 60` running for 16 days | `renewed` still works after day 14 | the app announces the two-week limit in its texts (they already allow for it) |
 | E8 | Limits and error words | `P writes`, `P --zone SnippetProbe feed` (Development) | 900,000 bytes `saved`; second create and stale update `CONFLICT`; update of a missing record not `saved` | lower ceiling; adjust §4.4 |
 | E9 | ADP | on the ADP test account: `P signin` | stays on Apple's error page | if it signs in, ADP works after all and §6.1 is rewritten |
-| E10 | Does anything of the sign-in address come back? | after E2: write down the parameter **names** of `redirectURL` and of the callback, and whether the value of `oauth_token` (or of any other) is in both. Twice, in two sign-ins | a value that differs per sign-in is in both: use it as the state (§3.4), refuse every callback without it | the intent path stays as §3.4 describes it |
+| E10 | Does anything of the sign-in address come back? | after E2: write down the parameter **names** of `redirectURL` and of the callback, and whether the value of `oauth_token` (or of any other) is in both. Twice, in two sign-ins | a value that differs per sign-in is in both: check it as well (§3.4), and tell the owner: with it a browser without Auth Tabs could be allowed again | nothing changes: the Auth Tab ties the callback to the sign-in |
 
 E1 to E5 are the go/no-go set together with E6; each is about a minute of hands-on time once O1 to O3 are done.
 
-### 11.3 A test activity for E2 and E3
+### 11.3 A test activity for E2
 
 A debug-only activity, not to be merged (`androidx.browser:browser:1.9.0`):
 
@@ -806,27 +820,20 @@ class SignInProbeActivity : ComponentActivity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(Button(context).apply { text = "Auth Tab"; setOnClickListener { AuthTabIntent.Builder().build().launch(authTab, page!!, scheme) } })
-            addView(Button(context).apply { text = "Custom Tab"; setOnClickListener { CustomTabsIntent.Builder().build().launchUrl(context, page!!) } })
             addView(result)
         })
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); show("intent", intent.data) }
     // Never show the token itself.
     private fun show(how: String, uri: Uri?) { result.text = "$how, token: ${if (uri?.getQueryParameter("ckWebAuthToken").isNullOrEmpty()) "no" else "yes"}, host: ${uri?.host}" }
 }
 ```
 
 ```xml
-<activity android:name=".SignInProbeActivity" android:exported="true" android:launchMode="singleTask">
-  <intent-filter>
-    <action android:name="android.intent.action.VIEW" />
-    <category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" />
-    <data android:scheme="cloudkit-icloud.com.khm.snippets" android:host="signed-in-dev" />
-  </intent-filter>
-</activity>
+<activity android:name=".SignInProbeActivity" android:exported="true" />
 ```
 
-Also press back in the middle of a sign-in, and rotate the phone while the page is open.
+`auth tab -1` (`RESULT_OK`) with `token: yes` is a pass. A browser without Auth Tabs opens a Custom Tab here
+and ends with `auth tab 0`. Also press back in the middle of a sign-in, and rotate the phone while the page is open.
 
 ---
 
@@ -838,6 +845,7 @@ Also press back in the middle of a sign-in, and rotate the phone while the page 
 | A link file written with Swift's crypto opens in Kotlin; typos, other codes, other accounts, damage, age and newer versions are told apart | `ICloudLinkFileTest` |
 | The user's recovery wrap survives linking and does not answer to the one-time code | same, and `LinkedVaultTest` |
 | Every row of §7.7, and a crash before and after every durable step | `LinkedVaultTest`, `SecureStoreCrashTest` |
+| A process that ends before or after any durable step of link, link again, move or unlink: the next start tells the truth, the phone's own secure snippets open, and both linking and unlinking go on from there | `ICloudLinkCrashTest` in `:app`, over real files, with test stores for secrets and keys |
 | A sealed record survives the web form bit for bit | `ICloudTransportTest` |
 | The fields written are exactly those of the shipping mapper, and shipped Swift reads INT64 0/1 as the deletion flag | `ICloudSwiftVectorsTest` |
 | An error inside a successful answer never reads as an empty feed; every known refusal has its own class | `CloudKitWebClientTest`, `ICloudTransportTest` |
@@ -877,7 +885,7 @@ Sizes: S under 300 lines with tests, M under 1,000, L more.
 | K3 | **Built** against K2. `ICloudTransport` + conformance + the cases of §5.3 to §5.6 | L | K1, K2 |
 | K4 | **Built.** `ICloudLinkFile` reader in main (strict JSON from `core.canonical`, wiped arrays) and `ICloudLinkMailbox`, which reads and removes the record | S | none |
 | K5 | **Vault half built.** `LinkedVault` carries the key itself and `wrapRecovery`, so the one-time wrap cannot reach `vault.json`; the table of §7.7. `icloud_vault_setup_required` is `Failure.LibraryVaultSetupRequired`, given by `VaultProviderPolicy.libraryOwnsVault`, which the provider selection (K7) must set for iCloud | M | K7 |
-| K6 | `ICloudSetup`: the state machine of §7.6, crash points tested as in the vault tests | M | K3, K4, K5 |
+| K6 | **Built** as `CoreICloudLinking` in `:app`: the state machine of §7.6. `ICloudLinkCrashTest` ends the process before and after every durable step of link, link again, move and unlink | M | K3, K4, K5 |
 | K7 | Provider selection: raw value `icloud`, state directory, wire-key fingerprint per provider | S | the coordinator port |
 | K8 | Two-engine tests: Kotlin engine against a Swift engine through a shared `FakeCloudKit`, secure create, edit, delete, promote, demote, conflict. **The harness exists** (`ICloudInteropTest`); replace its stand-in with the ported engine | S | the engine port |
 
@@ -885,7 +893,7 @@ Sizes: S under 300 lines with tests, M under 1,000, L more.
 
 | # | Item | Size | Needs |
 |---|---|---|---|
-| A1 | `androidx.browser` dependency, Auth Tab with fallback, intent filter, build-time tokens | S | E2, E3 |
+| A1 | **Built.** `androidx.browser` dependency, Auth Tab without fallback, build-time tokens | S | E2, E3 to confirm |
 | A2 | Keystore-backed session store; `noBackupFilesDir` | S | the key store port |
 | A3 | Screens of `screens-icloud.md`, provider chooser, status and problem texts | M | K6 (fakes first) |
 | A4 | Polling, foreground rounds, WorkManager job | S | the coordinator port |
@@ -916,7 +924,8 @@ run → E7 and E8 results into the texts → release behind the build-time token
 |---|---|---|---|---|
 | R1 | ADP users cannot use it, and privacy-minded users of a snippet manager with secure snippets often have ADP on | certain for them | feature missing | say so before sign-in, on both sides; keep Git |
 | R2 | Sign-in ends every two weeks or sooner | likely (E7) | annoyance; stale phone | quiet status, one tap to renew, local work never blocked |
-| R3 | A browser does not hand the scheme back | low to medium | no sign-in there | E2, E3, Auth Tab |
+| R3 | Apple's page does not return to an Auth Tab | low to medium | no sign-in at all | E2; then the owner decides again (§3.4) |
+| R11 | The phone has no browser with Auth Tabs | low where Chrome is kept up to date | no sign-in until one is installed | the `no_browser` card: get or update Chrome, or use Git |
 | R4 | Apple objects (§10) or withdraws the service | unknown | feature gone in every APK | O7; build-time switch; local library stays whole |
 | R5 | A phone with an outdated key writes unreadable records | very low | silent on Apple devices | probe (§5.6), conditions (§7.5) |
 | R6 | A shipped Apple version reacts to the second zone | low | halted devices | E6 **before** any release; fallback (a) |
@@ -928,7 +937,7 @@ run → E7 and E8 results into the texts → release behind the build-time token
 **Recommendation: go, on condition.** Run O1–O3 and E1–E6 first; they cost the owner little and answer every
 question that could sink the design. Start K1, K2, K4 and S1 meanwhile: they are small and stay useful for the tests.
 
-**No-go** if any of these holds: E2 and E3 fail and a WebView is not acceptable; E4 shows the private database is
+**No-go** if any of these holds: E2 fails and the owner accepts neither the risks of §3.4 nor a WebView; E4 shows the private database is
 unreadable for a standard account; E6 shows shipped Apple apps stop, and fallback (a) is not acceptable; Apple answers
 O7 with no. In that case Git remains the way to share a library between Apple devices and Android.
 
@@ -944,6 +953,7 @@ excerpts and from the MistKit research note, which quotes the threads.
 [adp]: https://support.apple.com/guide/security/advanced-data-protection-for-icloud-sec973254c5f/web
 [dpla]: https://developer.apple.com/support/downloads/terms/apple-developer-program/Apple-Developer-Program-License-Agreement-English.pdf
 [authtab]: https://developer.chrome.com/docs/android/custom-tabs/guide-auth-tab
+[cctclient]: https://developer.android.com/reference/androidx/browser/customtabs/CustomTabsClient
 [arg]: https://developer.apple.com/app-store/review/guidelines/#accurate-metadata
 [playq]: https://support.google.com/googleplay/android-developer/answer/17492799
 [mk486]: https://github.com/brightdigit/MistKit/issues/486
@@ -970,7 +980,7 @@ Apple, documented:
 - [Advanced Data Protection for iCloud][adp], [Manage web access to your iCloud data](https://support.apple.com/en-us/102630)
 - [Apple Developer Program License Agreement][dpla], [App Review Guidelines][arg]
 
-Google, documented: [Auth Tab][authtab], [Play Console technical quality requirements][playq].
+Google, documented: [Auth Tab][authtab], [CustomTabsClient][cctclient], [Play Console technical quality requirements][playq].
 
 Developers' reports: [MistKit #486][mk486] and its
 [research note](https://github.com/brightdigit/MistKit/blob/main/.claude/docs/research/adp-web-auth-signin.md);

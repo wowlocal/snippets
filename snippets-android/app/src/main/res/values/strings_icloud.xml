@@ -32,8 +32,6 @@
     <string name="icloud_code_body">On your Mac, iPhone or iPad, open Snippets and go to Settings › Sync › Add an Android Phone. It shows a code that works for 10 minutes.</string>
     <string name="icloud_code_caption">Link code</string>
     <string name="icloud_code_qr">You can also scan the QR code there with your camera app.</string>
-    <string name="icloud_code_type_only">Type the code yourself. Snippets can’t be sure that this sign-in came from you, so it doesn’t fill in a scanned code.</string>
-    <string name="icloud_code_source">Only use a code you see on your own Apple device. A code from a message, a website or another person can connect this phone to someone else’s iCloud, and your snippets would go there.</string>
     <string name="icloud_code_submit">Link</string>
     <string name="icloud_code_invalid">That is not a valid link code. Check it for typos.</string>
     <string name="icloud_code_incorrect">That code doesn’t match the one your Apple device is showing.</string>
@@ -73,8 +71,9 @@
     <string name="icloud_error_incomplete_adp">• Advanced Data Protection is on. Apple then keeps iCloud data to Apple devices, and Snippets can’t reach it from Android.</string>
     <string name="icloud_error_incomplete_web">• “Access iCloud Data on the Web” is off. You can turn it on in iCloud settings on your Apple device.</string>
     <string name="icloud_error_incomplete_managed">• Your work or school manages this Apple Account and blocks it.</string>
-    <string name="icloud_error_no_browser_title">No Browser Available</string>
-    <string name="icloud_error_no_browser">Snippets needs a web browser to open Apple’s sign-in page.</string>
+    <string name="icloud_error_no_browser_title">You Need a Current Chrome</string>
+    <string name="icloud_error_no_browser">Apple’s sign-in must come back to Snippets and to no other app. Chrome 137 or later can do that, and so can other browsers that support Auth Tab. No browser on this device does. Install or update Chrome, then try again.</string>
+    <string name="icloud_action_get_browser">Get or Update Chrome</string>
     <string name="icloud_error_library_title">No Snippets Library in This iCloud</string>
     <string name="icloud_error_library">Snippets found no library in this Apple Account. On your Mac, iPhone or iPad, turn on iCloud sync in Snippets and let it finish, then try again. An Android phone can’t create the library.</string>
     <string name="icloud_error_mismatch_title">The Keys Don’t Match</string>

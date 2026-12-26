@@ -312,7 +312,11 @@ class LiveSyncTest {
                 second.waitFor(GitTags.CODE_ENTRY)
                 second.enterCode(newCode)
                 second.status("Connected.")
-                second.waitUntil("in sync again") { second.state() is SyncState.Idle && second.entries().size == 3 }
+                // Sealed anew by the one and edited by the other: only an open vault can compare them.
+                second.waitUntil("everything else is merged") {
+                    second.state() == SyncState.WaitingForVault(VaultWait.SecureConflict) && second.entries().size == 3
+                }
+                second.body(second.entry(token)!!)
                 second.sync()
                 first.sync()
                 val expected = listOf("edited before it knew", "written after the replacement", "written before it knew")
