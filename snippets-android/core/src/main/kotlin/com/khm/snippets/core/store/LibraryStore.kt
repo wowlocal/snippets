@@ -10,6 +10,7 @@ import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.library.LibraryWriter
 import com.khm.snippets.core.library.SyncHistory
+import com.khm.snippets.core.merge.FieldMerge
 import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
@@ -345,6 +346,8 @@ class LibraryStore(
      * @param keepSecurely puts such typing into the vault as a copy beside the snippet, and answers
      *   whether it did: `false` when the vault is not open, and then the copy is ordinary. What it
      *   throws refuses the whole edit. Blocks; runs inside the change.
+     * @param comesBack whether a snippet that was deleted meanwhile does, as an ordinary one: not one
+     *   that was secure, whose body only the vault can bring back.
      * @return [StoreFailure.NotAvailableForSecure] when [changes] has a body for a secure
      *   snippet and there is no [base]; nothing is changed then.
      */
@@ -352,6 +355,7 @@ class LibraryStore(
         id: UUID,
         changes: SnippetChanges,
         base: Snippet? = null,
+        comesBack: Boolean = true,
         keepSecurely: ((id: UUID, typed: Snippet) -> Boolean)? = null,
     ): StoreResult<Unit> {
         val seen = base?.wellFormed()
@@ -365,10 +369,11 @@ class LibraryStore(
                     vaultChange { isSecured = keepSecurely?.invoke(id, edit) == true }?.let { return@changeRow it }
                     if (isSecured) vaultDidChange() else addCopy(LocalMerge.typedCopy(id, edit, now()))
                 }
-                changeSecure(shell, changes.copy(content = null))
+                val tags = changes.tags?.let { FieldMerge.mergeTags(seen.tags, edit.tags, shell.tags, localWins = true) }
+                changeSecure(shell, changes.copy(content = null, tags = tags))
             },
             missing = {
-                val restored = if (seen == null || edit == null) null else LocalMerge.mergeEdit(seen, edit, current = null).first
+                val restored = if (seen == null || edit == null || !comesBack) null else LocalMerge.mergeEdit(seen, edit, current = null).first
                 if (restored == null) return@changeRow failure(StoreFailure.NotFound)
                 history.willEdit(snippets)
                 commit(listOf(restored.copy(updatedAt = now())) + snippets, urgent = false, restored = setOf(id))

@@ -396,10 +396,16 @@ class EditorViewModel(
         saving = edit
         agreed = edit.appliedTo(base)
         withContext(NonCancellable) {
-            // With a base an entry that is gone comes back: not one deleted here, and not a secure
-            // one, whose body only [saveSecureBody] has. Nor one that the user was told is deleted.
-            val mayComeBack = (!isSecure || edit.content != null) && state.value.status != EditorStatus.Gone && !operations.wasRemovedLocally(id)
-            val error = library.update(id, edit, base.takeIf { mayComeBack }).errorOrNull()
+            // With a base an entry that is gone comes back: not one deleted here, nor one that the
+            // user was told is deleted.
+            val isRemovedHere = operations.wasRemovedLocally(id)
+            val staysGone = library.snapshot.value.entry(id) == null && (isRemovedHere || state.value.status == EditorStatus.Gone)
+            val error = when {
+                staysGone -> Outcome.Failure(LibraryError.NotFound)
+                isRemovedHere -> library.update(id, edit)
+                isSecure && edit.content == null -> library.updateSecure(id, edit, base)
+                else -> library.update(id, edit, base)
+            }.errorOrNull()
             saving = SnippetEdit()
             if (edit.content != null) noteOrdinaryCopy(edit.content)
             // A write failure keeps the edit in the library.
@@ -551,6 +557,7 @@ class EditorViewModel(
                 }
                 return
             }
+            pending = SnippetEdit()
             secureBodyPending = null
             offeringBody?.cancel()
             state.update { it.copy(status = EditorStatus.Gone) }

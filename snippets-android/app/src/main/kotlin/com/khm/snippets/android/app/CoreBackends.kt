@@ -91,8 +91,7 @@ class CoreBackends(
 
     internal val store = LibraryStore(locations, services.scope, dispatchers.io, io, timing, monotonicMillis = services.clock::nowMillis)
     private val repository: CoreLibraryRepository = CoreLibraryRepository(
-        store, services.scope, services.diagnostics, dispatchers.default,
-        keepSecurely = { id, typed -> secureVault.keepIfOpen(id, typed) },
+        store, services.scope, { id, typed -> secureVault.keepIfOpen(id, typed) }, services.diagnostics, dispatchers.default,
     )
     private val linking: CoreICloudLinking? = build.iCloud?.let { apple ->
         CoreICloudLinking(

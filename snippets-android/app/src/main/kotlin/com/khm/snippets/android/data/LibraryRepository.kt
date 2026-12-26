@@ -54,6 +54,12 @@ interface LibraryRepository {
      */
     suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet? = null): Outcome<Unit, LibraryError>
 
+    /**
+     * [update] for the metadata of a secure entry: tags that came meanwhile stay. An entry that is
+     * gone stays gone, because only [SecureVault.updateBody] has what would bring it back.
+     */
+    suspend fun updateSecure(id: UUID, edit: SnippetEdit, base: Snippet): Outcome<Unit, LibraryError>
+
     /** Waits until every accepted change is written. Call on blur, on leaving a screen, on stop. */
     suspend fun flush(): Outcome<Unit, LibraryError>
 

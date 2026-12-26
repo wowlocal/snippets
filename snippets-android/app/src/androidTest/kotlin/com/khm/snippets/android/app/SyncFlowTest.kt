@@ -2,22 +2,26 @@ package com.khm.snippets.android.app
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.data.DeletionReview
@@ -68,6 +72,20 @@ class SyncFlowTest {
             // Not in a scrolling container.
         }
         node(tag).performClick()
+    }
+
+    /**
+     * [tap] after typing: the control itself, not a place on the screen, because the keyboard comes
+     * when it likes and moves the button away.
+     */
+    private fun press(tag: String) {
+        app.waitFor(hasTestTag(tag) and isEnabled())
+        try {
+            node(tag).performScrollTo()
+        } catch (_: AssertionError) {
+            // Not in a scrolling container.
+        }
+        node(tag).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
     }
 
     private fun type(tag: String, text: String) {
@@ -133,7 +151,7 @@ class SyncFlowTest {
         openGit()
         type(GitTags.REPOSITORY, "https://github.com/me/library")
         type(GitTags.TOKEN, "fictional-token")
-        tap(GitTags.CONNECT)
+        press(GitTags.CONNECT)
         app.waitFor(GitTags.DIALOG_MODE)
         tap(TestTags.DIALOG_CONFIRM)
         app.waitFor(GitTags.CODE_SHOW)
@@ -186,7 +204,7 @@ class SyncFlowTest {
         openGit()
         type(GitTags.REPOSITORY, "https://github.com/me/library")
         type(GitTags.TOKEN, "fictional-token")
-        tap(GitTags.CONNECT)
+        press(GitTags.CONNECT)
         type(GitTags.CODE_ENTRY_FIELD, "7K2M")
 
         tester.emulateSavedInstanceStateRestore()
@@ -214,7 +232,7 @@ class SyncFlowTest {
         rule.runOnIdle { app.container.iCloudFlow!!.onCallback(FakeICloudLinking.CALLBACK) }
         app.waitFor(hasTestTag(ICloudTags.STATUS_AREA) and isFocused())
         type(ICloudTags.CODE_FIELD, FakeICloudLinking.CODE)
-        tap(ICloudTags.CODE_SUBMIT)
+        press(ICloudTags.CODE_SUBMIT)
         app.waitFor(SyncTags.DIALOG_SWITCH)
         tap(TestTags.DIALOG_CONFIRM)
         app.waitFor(ICloudTags.SYNC_NOW)
@@ -245,7 +263,7 @@ class SyncFlowTest {
         openGit()
         type(GitTags.REPOSITORY, "https://github.com/me/library")
         type(GitTags.TOKEN, "fictional-token")
-        tap(GitTags.CONNECT)
+        press(GitTags.CONNECT)
         val card = TestTags.problem(GitTags.AREA, "unreachable")
         app.waitFor(card)
         fun config(tag: String): SemanticsNode = rule.onNodeWithTag(tag).fetchSemanticsNode()
@@ -282,7 +300,7 @@ class SyncFlowTest {
             type(GitTags.REPOSITORY, "https://github.com/me/library")
             app.waitFor(hasText("Use a fine-grained token limited to this repository, with Contents: Read and write."))
             app.waitFor(hasText("Create a Token on github.com…"))
-            tap(GitTags.TOKEN_LINK)
+            press(GitTags.TOKEN_LINK)
             rule.waitUntil(3_000) { trap.intents.lastOrNull()?.data?.host == "github.com" }
             type(GitTags.REPOSITORY, "https://gitlab.com/me/library")
             app.waitFor(hasText("Create a Token on gitlab.com…"))
@@ -299,10 +317,10 @@ class SyncFlowTest {
         type(GitTags.REPOSITORY, "git@github.com:me/library.git")
         app.waitFor(GitTags.SSH_PUBLIC_KEY)
         val key = app.container.fakes.git.publicKey
-        tap(GitTags.SSH_COPY)
+        press(GitTags.SSH_COPY)
         rule.waitUntil(3_000) { app.clipboardText() == key }
         IntentTrap().use { trap ->
-            tap(GitTags.SSH_SHARE)
+            press(GitTags.SSH_SHARE)
             rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT) == key }
             tap(GitTags.SSH_DEPLOY_LINK)
             rule.waitUntil(3_000) { trap.intents.lastOrNull()?.data?.toString()?.startsWith("https://github.com/me/library/settings/keys") == true }

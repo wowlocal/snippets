@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
+import com.khm.snippets.core.merge.FieldMerge
 import com.khm.snippets.core.merge.LocalMerge
 
 /**
@@ -79,7 +80,11 @@ class FakeLibraryRepository(
         }
     }
 
-    override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> = write {
+    override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> = update(id, edit, base, comesBack = true)
+
+    override suspend fun updateSecure(id: UUID, edit: SnippetEdit, base: Snippet): Outcome<Unit, LibraryError> = update(id, edit, base, comesBack = false)
+
+    private suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?, comesBack: Boolean): Outcome<Unit, LibraryError> = write {
         val typed = base?.takeIf { edit.content != null && edit.content != it.content && store.read { id in secure } }?.edited(edit, withContent = true)
         val isKept = typed != null && (keepSecurely(id, typed) ?: return@write Outcome.Failure(LibraryError.VaultRefused(VaultError.WriteFailed)))
         val found = store.mutate {
@@ -91,7 +96,7 @@ class FakeLibraryRepository(
                     if (copy != null) ordinary += copy
                     true
                 }
-                id !in secure && base != null -> {
+                id !in secure && base != null && comesBack -> {
                     ordinary.add(0, base.edited(edit, withContent = true))
                     true
                 }
@@ -99,7 +104,8 @@ class FakeLibraryRepository(
                     val copy = typed?.takeIf { !isKept }?.let { LocalMerge.typedCopy(id, it, store.now()) }
                     if (copy != null && ordinaryIndex(copy.id) < 0) ordinary += copy
                     val record = secure.getValue(id)
-                    secure[id] = record.copy(shell = record.shell.edited(edit, withContent = false))
+                    val tags = edit.tags?.let { if (base == null) it else FieldMerge.mergeTags(base.tags, it, record.shell.tags, localWins = true) }
+                    secure[id] = record.copy(shell = record.shell.edited(edit.copy(tags = tags), withContent = false))
                     true
                 }
                 else -> false

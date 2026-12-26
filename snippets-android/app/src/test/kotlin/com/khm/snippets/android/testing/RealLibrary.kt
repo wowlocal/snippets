@@ -82,11 +82,11 @@ class RealLibrary(
     val diagnostics = FakeDiagnosticsArchive()
     val locations = StorageLocations(root)
     val store = LibraryStore(locations, scope, Dispatchers.IO, files, StoreTiming(saveDelayMillis = 0, lockTimeoutMillis = 250, flushLockTimeoutMillis = 250, flushPauseMillis = 0))
-    val library = CoreLibraryRepository(store, scope, diagnostics)
+    val library: CoreLibraryRepository = CoreLibraryRepository(store, scope, { id, typed -> vault.keepIfOpen(id, typed) }, diagnostics)
     val schedule = RecordingSchedule()
     val sync = CoreSync(store, locations, backends, true, schedule, scope, AppDispatchers(mainThread), files) { connections }
     lateinit var coordination: GitSyncCoordination
-    val vault = CoreSecureVault(
+    val vault: CoreSecureVault = CoreSecureVault(
         store, keyStore, DeviceVaultAuthenticator(owner), owner, clock, scope, mainThread, Dispatchers.IO, sync.policy, sync.vaultOwner, diagnostics,
         showLibrary = library::show,
     )

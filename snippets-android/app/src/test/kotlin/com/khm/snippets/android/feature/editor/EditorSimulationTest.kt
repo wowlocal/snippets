@@ -3,6 +3,7 @@ package com.khm.snippets.android.feature.editor
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.VaultError
 import com.khm.snippets.android.data.VaultLockCause
 import com.khm.snippets.android.data.fake.FakeSecureRecord
 import com.khm.snippets.android.testing.EditorHarness
@@ -26,13 +27,14 @@ import org.junit.Test
 import kotlin.random.Random
 
 /**
- * Random orders of typing, saving, refused saves, changes from another device, deletions,
- * conversions, locks and leaving, against a simple model.
+ * Random orders of typing, tagging, saving, refused saves, changes from another device, deletions
+ * here and there, conversions, locks and leaving, against a simple model.
  *
  * Every change appends a word of its own to the body it was made on, here and on the other device.
  * A body is then the history it came from, and the model needs no merge: at the end every word is
  * in some body, unless the user deleted a snippet that had it; a copy whose words are all in the
- * snippet beside it was needless; and a word typed into a secure body is in no ordinary one.
+ * snippet beside it was needless; and a word typed into a secure body is in no ordinary one. Every
+ * tag is new as well, and is on the snippet at the end unless that was deleted since.
  */
 class EditorSimulationTest {
     @get:Rule val main = MainDispatcherRule()
@@ -50,15 +52,24 @@ class EditorSimulationTest {
         private var editor: EditorViewModel? = null
         private var drawnVersion = 0
         private var drawn = ""
+        private var wasConverted = false
+        private var halfTyped: String? = null
         private var words = 0
 
         /** Words that have to be somewhere, and words that were typed into a secure body. */
         val kept = sortedSetOf("w0")
         val secret = HashSet<String>()
 
+        /** Bodies that were beside the snippet before it was deleted here and came back: no copies of what it is now. */
+        private val older = HashSet<String>()
+
+        /** Tags the snippet has to have. */
+        val tags = sortedSetOf<String>()
+
         private fun word() = "w${++words}"
         private fun wordsOf(text: String) = text.split(' ').filter { it.isNotEmpty() }
         private fun ordinary(): Snippet? = h.stored(id(1))?.takeIf { h.fakes.library.snapshot.value.entry(id(1))?.isSecure == false }
+        private fun main(): String? = h.fakes.store.read { ordinary.firstOrNull { it.id == id(1) }?.content ?: secure[id(1)]?.body }
         private fun say(what: String) { log += "${scope.testScheduler.currentTime} $what" }
 
         private fun open(): EditorViewModel? {
@@ -73,10 +84,39 @@ class EditorSimulationTest {
         private fun draw() {
             drawnVersion = editor?.textVersion ?: 0
             drawn = editor?.body ?: ""
+            wasConverted = false
+        }
+
+        private fun typeTag(isCommitted: Boolean) {
+            val editor = open() ?: return
+            if (h.stored(id(1)) == null || editor.uiState.value.status != EditorStatus.Ready) return
+            val tag = "t${++words}"
+            editor.onTagInputChange(tag)
+            if (isCommitted) editor.onTagCommit()
+            // One input holds one half-typed tag; the next one takes its place.
+            halfTyped = if (isCommitted) null else tag
+            if (isCommitted) tags += tag
+            say("tag $tag${if (isCommitted) "" else " half"}")
+        }
+
+        private fun tagElsewhere() = h.fakes.store.mutate {
+            val tag = "t${++words}"
+            val index = ordinaryIndex(id(1))
+            if (index >= 0) {
+                ordinary[index] = ordinary[index].let { it.copy(tags = it.tags + tag, updatedAt = it.updatedAt + 1) }
+            } else {
+                val record = secure[id(1)] ?: return@mutate
+                secure[id(1)] = record.copy(shell = record.shell.let { it.copy(tags = it.tags + tag, updatedAt = it.updatedAt + 1) })
+            }
+            say("tag elsewhere $tag")
+            tags += tag
         }
 
         fun leave() {
             say("leave")
+            // Leaving commits it, unless the editor said that the snippet is deleted.
+            if (editor?.uiState?.value?.status == EditorStatus.Ready && h.stored(id(1)) != null) halfTyped?.let { tags += it }
+            halfTyped = null
             h.store.clear()
             editor = null
         }
@@ -84,8 +124,13 @@ class EditorSimulationTest {
         /** Long enough for the last save: two editors of one snippet are two devices to each other. */
         private fun leaveAndComeBack() {
             leave()
-            h.fakes.controls.writeError = null
+            allowWrites()
             scope.advanceTimeBy(4_000)
+        }
+
+        private fun allowWrites() {
+            h.fakes.controls.writeError = null
+            h.fakes.controls.bodyError = null
         }
 
         /** @param isLate the field was not drawn again since the last change from elsewhere. */
@@ -100,8 +145,8 @@ class EditorSimulationTest {
                 say("type secure $word")
                 return
             }
-            // A field is drawn again within a frame: it is at most one change behind.
-            if (!isLate || editor.textVersion - drawnVersion > 1) draw()
+            // A field is drawn again within a frame: it is a few changes behind, and none of them a conversion.
+            if (!isLate || editor.textVersion - drawnVersion > 3 || wasConverted) draw()
             if (editor.uiState.value.isSecure || h.stored(id(1)) == null || editor.uiState.value.isConverting || drawn.isEmpty()) return
             val word = word()
             val text = "$drawn $word"
@@ -139,9 +184,11 @@ class EditorSimulationTest {
             val index = ordinaryIndex(id(1))
             val body = if (index >= 0) ordinary.removeAt(index).content else secure.remove(id(1))?.body ?: return@mutate
             kept -= wordsOf(body).toSet()
+            tags.clear()
         }
 
         private fun convertElsewhere() = h.fakes.store.mutate {
+            wasConverted = true
             val index = ordinaryIndex(id(1))
             if (index >= 0) {
                 say("secure elsewhere")
@@ -159,18 +206,42 @@ class EditorSimulationTest {
             val editor = open() ?: return
             if (h.stored(id(1)) == null || editor.uiState.value.isSecure || editor.uiState.value.isConverting) return
             say("secure here")
+            wasConverted = true
             editor.onSecureChange(true)
         }
 
         fun deleteHere() {
             if (h.stored(id(1)) == null) return
             say("delete here")
-            h.fakes.controls.writeError = null
+            allowWrites()
             ui.launch { h.operations.delete(id(1)) }
         }
 
+        /** Another device had changed it before it heard of the deletion: the change wins, and sync brings it back. */
+        private fun deleteHereAndBringBack() {
+            val isSecure = ordinary() == null
+            val body = main() ?: return
+            deleteHere()
+            scope.advanceTimeBy(1_000)
+            if (random.nextBoolean()) leave()
+            // The user deleted what was typed as well, saved or not. What is still there are copies.
+            val copies = bodies().toList().flatten().flatMapTo(HashSet(), ::wordsOf)
+            kept.retainAll(copies)
+            older += bodies().toList().flatten()
+            tags.clear()
+            val word = word()
+            say("back with $word")
+            h.fakes.store.mutate {
+                val shell = snippet(1, name = "Mail", keyword = "mail", content = "")
+                if (isSecure) secure[id(1)] = FakeSecureRecord(shell, "$body $word") else ordinary.add(shell.copy(content = "$body $word"))
+            }
+            if (isSecure) secret += word
+            wasConverted = true
+            kept += wordsOf(body) + word
+        }
+
         fun step() {
-            when (random.nextInt(20)) {
+            when (random.nextInt(26)) {
                 in 0..5 -> type(isLate = false)
                 6, 7 -> type(isLate = true)
                 8, 9 -> changeElsewhere()
@@ -186,6 +257,13 @@ class EditorSimulationTest {
                     h.fakes.controls.writeError = if (random.nextBoolean()) LibraryError.RecoveryRequired else null
                     say("refusing ${h.fakes.controls.writeError != null}")
                 }
+                20, 21 -> typeTag(isCommitted = random.nextBoolean())
+                22 -> tagElsewhere()
+                23, 24 -> {
+                    h.fakes.controls.bodyError = listOf(null, VaultError.WriteFailed, VaultError.Unknown).random(random)
+                    say("vault ${h.fakes.controls.bodyError}")
+                }
+                25 -> if (random.nextInt(2) == 0) deleteHereAndBringBack()
                 19 -> {
                     // Calls to the library take effect in the order they were made: none may overtake another.
                     scope.advanceTimeBy(1_000)
@@ -201,7 +279,9 @@ class EditorSimulationTest {
         }
 
         fun settle() {
-            h.fakes.controls.writeError = null
+            allowWrites()
+            // Text that waits for the key gets it.
+            ui.launch { h.vault.unlock("") }
             scope.advanceTimeBy(15_000)
             scope.runCurrent()
         }
@@ -213,13 +293,18 @@ class EditorSimulationTest {
             val stored = (ordinary + secure).flatMapTo(HashSet(), ::wordsOf)
             assertEquals("lost", emptyList<String>(), kept.filter { it !in stored })
             assertEquals("in the clear", emptyList<String>(), secret.filter { word -> ordinary.any { word in wordsOf(it) } })
-            val main = h.fakes.store.read { this.ordinary.firstOrNull { it.id == id(1) }?.content ?: this.secure[id(1)]?.body }
+            val main = main()
             if (main != null) {
-                val needless = (ordinary + secure).filter { it != main && wordsOf(main).containsAll(wordsOf(it)) }
+                val needless = (ordinary + secure).filter { it != main && it !in older && wordsOf(main).containsAll(wordsOf(it)) }
                 assertEquals("needless copies beside '$main'", emptyList<String>(), needless)
             }
             assertEquals("the same body twice", (ordinary + secure).size, (ordinary + secure).toSet().size)
-            editor?.takeIf { h.stored(id(1)) != null }?.let { assertEquals("on screen", ordinary()?.content ?: "", it.body) }
+            val snippet = h.stored(id(1)) ?: return
+            assertEquals("tags lost", emptyList<String>(), tags.filter { it !in snippet.tags })
+            editor?.let {
+                assertEquals("on screen", ordinary()?.content ?: "", it.body)
+                assertEquals("tags on screen", snippet.tags, it.uiState.value.tags.map { tag -> tag.name })
+            }
         }
     }
 
@@ -236,7 +321,7 @@ class EditorSimulationTest {
             }
             run.leave()
         }
-        assertTrue("${failures.size} failed\n${failures.minByOrNull { it.length }}\n${failures.take(400).map { it.lineSequence().first() }.joinToString("\n")}", failures.isEmpty())
+        assertTrue("${failures.size} failed\n${failures.sortedBy { it.length }.take(4).joinToString("\n")}\n${failures.take(400).map { it.lineSequence().first() }.joinToString("\n")}", failures.isEmpty())
     }
 
     @Test
@@ -258,6 +343,7 @@ class EditorSimulationTest {
         run.settle()
         if (there) assertEquals(run.log.joinToString("\n"), null, run.h.stored(id(1)))
         run.kept.clear()
+        run.tags.clear()
     }
 
     private companion object {

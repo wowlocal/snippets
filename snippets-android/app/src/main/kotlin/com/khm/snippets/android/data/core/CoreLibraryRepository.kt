@@ -68,9 +68,9 @@ import com.khm.snippets.core.store.ImportConflict as StoreConflict
 class CoreLibraryRepository(
     private val store: LibraryStore,
     scope: CoroutineScope,
+    private val keepSecurely: (id: UUID, typed: Snippet) -> Boolean,
     private val diagnostics: Diagnostics = Diagnostics.None,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val keepSecurely: (id: UUID, typed: Snippet) -> Boolean = { _, _ -> false },
     private val tagOrder: () -> Comparator<String> = { SnippetLibraryProjection.collatingTagOrder(Locale.getDefault()) },
 ) : LibraryRepository {
     private val building = Mutex()
@@ -104,12 +104,16 @@ class CoreLibraryRepository(
 
     override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> {
         val changes = SnippetChanges(edit.name, edit.keyword, edit.content, edit.tags, edit.isEnabled, edit.isPinned)
-        val result = changing { store.update(id, changes, base, keepSecurely) }
+        val result = changing { store.update(id, changes, base, keepSecurely = keepSecurely) }
         // Without a base there is nothing to keep the body for. The entry moved into the vault while its editor still had the ordinary body.
         if (edit.content != null && result == Outcome.Failure(LibraryError.NotAvailableForSecure)) {
             return changing { store.update(id, changes.copy(content = null)) }
         }
         return result
+    }
+
+    override suspend fun updateSecure(id: UUID, edit: SnippetEdit, base: Snippet): Outcome<Unit, LibraryError> = changing {
+        store.update(id, SnippetChanges(edit.name, edit.keyword, null, edit.tags, edit.isEnabled, edit.isPinned), base, comesBack = false)
     }
 
     override suspend fun flush(): Outcome<Unit, LibraryError> = store.flush().toOutcome()

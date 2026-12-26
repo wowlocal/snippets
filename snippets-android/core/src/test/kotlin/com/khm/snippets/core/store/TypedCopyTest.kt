@@ -54,7 +54,7 @@ class TypedCopyTest {
     }
 
     @Test fun typingForASecuredSnippetGoesIntoAnOpenVaultOnce() = securedTest("typed-secure") { c, store, id, base ->
-        repeat(3) { store.update(id, SnippetChanges(name = "Renamed", content = "typed"), base, c.keep()).value() }
+        repeat(3) { store.update(id, SnippetChanges(name = "Renamed", content = "typed"), base, keepSecurely = c.keep()).value() }
         assertTrue(store.ordinary.isEmpty(), "nothing in the clear")
         assertEquals(listOf("seen", "typed"), c.bodies())
         val copy = c.store.document!!.records.last()
@@ -64,15 +64,15 @@ class TypedCopyTest {
     }
 
     @Test fun aSecuredBodyThatIsTheTypedOneNeedsNoCopy() = securedTest("typed-same") { c, store, id, base ->
-        store.update(id, SnippetChanges(content = "seen, typed"), base, c.keep()).value()
+        store.update(id, SnippetChanges(content = "seen, typed"), base, keepSecurely = c.keep()).value()
         c.store.setContent("again", id)
-        store.update(id, SnippetChanges(content = "again"), base, c.keep()).value()
+        store.update(id, SnippetChanges(content = "again"), base, keepSecurely = c.keep()).value()
         assertEquals(listOf("again", "seen, typed"), c.bodies())
     }
 
     @Test fun aRefusingVaultRefusesTheEditAndPutsNothingInTheClear() = securedTest("typed-refused") { c, store, id, base ->
         c.io.beforeWrite = { file, _ -> if (file.name == "vault.json") throw IOException("full") }
-        assertIs<StoreFailure.VaultRefused>(store.update(id, SnippetChanges(content = "typed"), base, c.keep()).reason())
+        assertIs<StoreFailure.VaultRefused>(store.update(id, SnippetChanges(content = "typed"), base, keepSecurely = c.keep()).reason())
         assertTrue(store.ordinary.isEmpty())
     }
 
@@ -81,6 +81,15 @@ class TypedCopyTest {
         repeat(3) { round -> store.update(id, SnippetChanges(content = "typed"), base.copy(updatedAt = base.updatedAt + round)) { _, _ -> false }.value() }
         assertEquals(listOf("typed"), store.ordinary.map { it.content })
         assertEquals(listOf("seen"), c.bodies())
+    }
+
+    @Test fun tagsThatCameToASecuredSnippetStay() = securedTest("typed-tags") { c, store, id, base ->
+        store.toggleTag(id, "mac").value()
+        store.update(id, SnippetChanges(tags = listOf("here")), base, comesBack = false).value()
+        assertEquals(listOf("here", "mac"), c.store.record(id)!!.tags)
+        store.delete(id).value()
+        assertIs<StoreFailure.NotFound>(store.update(id, SnippetChanges(name = "Renamed"), base, comesBack = false).reason())
+        assertTrue(store.ordinary.isEmpty())
     }
 
     /** The record arrives while the save, which found none, waits for the lock. */
