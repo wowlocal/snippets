@@ -123,6 +123,10 @@ internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
             put(id, entry.with(offered = Offered(envelope, entry.generation, version)))
         }
     }
+    // What an edge owns gets no offer, and still needs an entry for what follows.
+    for (id in dependencies.keys + dependencies.values.flatMap { edge -> edge.requirements.values.map { it.copyId } }) {
+        if (entries[id] == null) confirmed.envelope(id)?.let { put(id, Entry(it, offered = null, generation = 1)) }
+    }
     // The base is about to lose its envelopes, and an offer does not say that the backend had
     // it. Without this, a deletion made elsewhere loses to a record nobody has touched here.
     // (Swift forgets it.)

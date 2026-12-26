@@ -213,12 +213,12 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
     }
 
     /**
-     * A rekey here also keeps what the base had confirmed, as review facts of the entries,
-     * and Swift forgets it. They are taken off, so that the rest of the script stays
+     * A rekey here also keeps what the base had confirmed, as review facts of the entries
+     * (of an edge's records too, which have an entry only for that), and Swift forgets it. They are taken off, so that the rest of the script stays
      * comparable; `SyncJournalTest` holds the difference.
      */
     private fun SyncJournal.withReviewFactsOf(before: SyncJournal): SyncJournal = SyncJournal(
-        entries.mapValues { (id, entry) ->
+        entries.filter { (id, entry) -> before.entry(id) != null || entry.offered != null }.mapValues { (id, entry) ->
             val old = before.entry(id)
             SyncJournal.Entry(
                 entry.desired, entry.offered, entry.generation, old?.reviewedLocalAncestor,

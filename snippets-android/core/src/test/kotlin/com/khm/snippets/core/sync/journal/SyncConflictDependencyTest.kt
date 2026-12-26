@@ -698,6 +698,19 @@ class SyncConflictDependencyTest {
         assertEquals(listOf(sealed), stagedSecure().reconcileDependencies(libraryOf(secure.source, sealed), deleted).pending(deleted))
     }
 
+    /** After a key change a copy has to be compared with what was confirmed, or a deletion made elsewhere loses to it. */
+    @Test
+    fun aKeyChangeKeepsTheAncestorOfWhatAnEdgeOwns() {
+        val confirmed = SyncBase.EMPTY.confirming(plain.source, "source").confirming(plain.copy, "copy")
+        val journal = restarted(SyncJournal.EMPTY.prepareForTransportRekey(libraryOf(plain.source, plain.copy), confirmed))
+        assertEquals(setOf(plain.source.id), journal.conflictDependencies.keys, "the pair is ordered again under the new key")
+        val deleted = plain.copy.tombstoned(Hlc.of(900, 0, DEVICE_B), DEVICE_B)
+        val emptied = SyncBase(recordVersions = confirmed.recordVersions)
+        assertEquals(plain.copy, journal.mergeAncestor(deleted, emptied))
+        assertEquals(plain.source, journal.mergeAncestor(plain.source.at(Hlc.of(900, 0, DEVICE_B)), emptied))
+        assertEquals(listOf(plain.copy), journal.pending(emptied))
+    }
+
     /** Found by the simulation: such a pair was staged again in every round, for ever. */
     @Test
     fun aRestoredCopyTheBackendHasNeedsNoOrder() {

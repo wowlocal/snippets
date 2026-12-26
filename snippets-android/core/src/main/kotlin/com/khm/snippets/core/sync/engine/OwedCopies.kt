@@ -55,8 +55,17 @@ internal class OwedCopies(private val context: EngineContext) {
                 )
             },
         )
-        val recovery = context.compute {
+        suspend fun owed() = context.compute {
             context.journal.conflictPrerequisiteRecovery({ reading.primaryState(it) == PrimaryState.Absent }, receipts)
+        }
+        var recovery = owed()
+        // Another device made such a copy too, and its user has deleted it since. It stays
+        // deleted here; only its first version is still published, and the deletion after it.
+        val deleted = recovery.evidence.filter { context.journal.entry(it.id) == null }
+            .mapNotNull { context.base.envelope(it.id)?.takeIf { known -> known.deleted } }
+        if (deleted.isNotEmpty()) {
+            context.store.persist(context.computeGraph { context.journal.holdPostPrerequisiteCopyIntents(deleted) })
+            recovery = owed()
         }
         return if (recovery.isEmpty) ApplyOutcome.NOTHING else {
             withContext(NonCancellable) { context.library.materializeConflictPrerequisites(recovery) }

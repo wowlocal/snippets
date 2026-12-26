@@ -152,7 +152,8 @@ private fun restampedIfNeeded(
     )
 }
 
-private fun samePayload(first: SyncEnvelope, second: SyncEnvelope): Boolean =
+/** Whether they are the same record in everything but clock and origin. */
+internal fun samePayload(first: SyncEnvelope, second: SyncEnvelope): Boolean =
     first.schemaVersion == second.schemaVersion && first.id == second.id && first.secure == second.secure &&
         first.deleted == second.deleted && first.fields == second.fields && SwiftSemantics.dictionariesEqual(first.x, second.x)
 

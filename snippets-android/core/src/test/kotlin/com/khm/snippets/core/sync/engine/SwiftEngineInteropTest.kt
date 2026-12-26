@@ -694,7 +694,7 @@ class SwiftEngineInteropTest {
             val (mine, swift) = worlds.zip(results, compare)
             if (mine != swift) {
                 val (ourSends, theirSends) = worlds.zip(results, sent)
-                if (resendsACopy(results[0].traces, results[1].traces.pending + (theirSends - ourSends.toSet()))) {
+                if (ordersAKnownPairAgain(results[0].traces, results[1].traces, ourSends, theirSends)) {
                     case.events += SWIFT_RESENDS
                     return false
                 }
@@ -703,7 +703,7 @@ class SwiftEngineInteropTest {
                 case.events += SWIFT_BRINGS_BACK
                 return false
             }
-            if (mine != swift) error("they differ:" + mine.keys.filter { mine[it] != swift[it] }.joinToString("") { "\n$it\n  kotlin ${mine[it]}\n  swift  ${swift[it]}" })
+            if (mine != swift) error("they differ:" + mine.keys.filter { mine[it] != swift[it] }.joinToString("") { difference(it, mine[it], swift[it]) })
             return true
         }
         repeat(8 + random.int(25)) {
@@ -753,15 +753,21 @@ class SwiftEngineInteropTest {
     }
 
     /**
-     * A known difference (`refreshed` in `ConflictOrdering.kt`): the backend has a later version
-     * of a conflict copy. Swift sends the first one over it, this side does not.
+     * A known difference (`refreshed` and `reconcileEdges` in `ConflictOrdering.kt`): the backend
+     * already has a live version of a conflict copy. Swift publishes the pair in order once more,
+     * the first version of the copy included; this side sends what has changed. Only what was
+     * sent of such a pair may differ, and with it a clock; never what a library shows.
      */
-    private fun resendsACopy(ours: Traces, theirs: List<String>): Boolean {
-        val held = ours.base.map { SyncEnvelope.parse(MergeFixtures.unhex(it.substringBefore('@'))) }.filter { !it.deleted }.associateBy { it.id }
-        return theirs.map { SyncEnvelope.parse(MergeFixtures.unhex(it.substringBefore('@'))) }.any { envelope ->
-            val later = held[envelope.id]
-            later != null && !envelope.deleted && ConflictCopies.hasValidConflictCopyIdentity(envelope) && envelope.hlc < later.hlc
-        }
+    private fun ordersAKnownPairAgain(ours: Traces, theirs: Traces, ourSends: List<String>, theirSends: List<String>): Boolean {
+        fun envelope(line: String) = SyncEnvelope.parse(MergeFixtures.unhex(line.substringBefore('@')))
+        fun shown(library: List<String>) = library.map(::envelope).map { Triple(it.id, contentOf(it), it.fields!!.name) }
+        if (shown(ours.library) != shown(theirs.library) || ours.state != theirs.state) return false
+        val pairs = ours.base.map(::envelope).filter { !it.deleted && ConflictCopies.hasValidConflictCopyIdentity(it) }
+            .flatMapTo(HashSet()) { listOf(it.id, ConflictCopies.conflictCopyProvenance(it)!!.sourceId) }
+        val same = ourSends.zip(theirSends).takeWhile { it.first == it.second }.size
+        val different = ourSends.drop(same) + theirSends.drop(same) +
+            (ours.pending - theirs.pending.toSet()) + (theirs.pending - ours.pending.toSet())
+        return different.isNotEmpty() && different.all { envelope(it).id in pairs }
     }
 
     /**
@@ -819,6 +825,13 @@ class SwiftEngineInteropTest {
 
         fun JsonObject.flag(key: String): Boolean = getValue(key).jsonPrimitive.boolean
 
+        /** Two lists without what they have in common at the start. */
+        fun difference(name: String, ours: Any?, theirs: Any?): String {
+            val same = if (ours is List<*> && theirs is List<*>) ours.zip(theirs).takeWhile { it.first == it.second }.size else 0
+            fun rest(value: Any?) = if (value is List<*>) value.drop(same) else value
+            return "\n$name, after $same alike\n  kotlin ${rest(ours)}\n  swift  ${rest(theirs)}"
+        }
+
         /** A line in words, with a hash of all its bytes. */
         fun brief(line: String): String {
             val envelope = SyncEnvelope.parse(MergeFixtures.unhex(line.substringBefore('@')))
@@ -827,7 +840,7 @@ class SwiftEngineInteropTest {
                 "x=${envelope.x.keys.map { it.take(30) }}${line.substringAfter('@', "").let { if (it.isEmpty()) "" else "@$it" }} #${line.hashCode()}"
         }
 
-        const val SWIFT_RESENDS = "ended where Swift sends a conflict copy over a later version of it"
+        const val SWIFT_RESENDS = "ended where Swift orders a conflict pair again that the backend has"
         const val SWIFT_BRINGS_BACK = "ended where Swift brings back a deleted source"
 
         /** One device in three does a single round at a time, so that the others meet its half-finished work. */

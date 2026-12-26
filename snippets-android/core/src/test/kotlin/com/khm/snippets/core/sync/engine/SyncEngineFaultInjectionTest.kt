@@ -19,6 +19,7 @@ import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.wire.SyncEnvelope
 import com.khm.snippets.core.wire.WireRecord
 import org.junit.Test
+import java.io.IOException
 import java.util.UUID
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -111,6 +112,36 @@ class SyncEngineFaultInjectionTest {
         assertEquals("fixed", contentOf(backend.held()[fixed.id]))
         engine.sync()
         assertEquals(2, backend.submittedBatches.size)
+    }
+
+    /** The rename has happened and forcing the folder fails: the offer is in the file, and not known to be there tomorrow. */
+    @Test fun anOfferThatWasNeverForcedIsNotSent() = engineTest {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        assertIdle(device.engine().sync())
+        val mine = edit(id(7), a, 200, "body", "name")
+        device.library.put(mine)
+        var isPending = false
+        device.disk.afterStep = {
+            if (it == "write:journal.json" && device.journal.entry(mine.id)?.offered != null && !isPending) {
+                isPending = true
+                throw IOException("the folder could not be forced")
+            }
+        }
+        assertHalted(device.engine().sync(), HaltReason.LOCAL_LIBRARY_QUARANTINED, SyncHaltCode.JOURNAL_NOT_SAVED)
+        device.disk.afterStep = {}
+        assertEquals(mine, device.journal.entry(mine.id)?.offered?.envelope, "the file has it already")
+
+        device.disk.failing = { it == "force:journal.json" }
+        val engine = device.relaunched()
+        engine.performRecovery(SyncRecoveryAction.CHECK_AGAIN)
+        assertHalted(engine.sync(), HaltReason.LOCAL_LIBRARY_QUARANTINED)
+        assertTrue(backend.submittedBatches.isEmpty())
+
+        device.disk.failing = { false }
+        assertIdle(engine.performRecovery(SyncRecoveryAction.CHECK_AGAIN))
+        assertIdle(engine.sync())
+        assertEquals(listOf(mine), backend.held().values.toList())
     }
 
     @Test fun journalResolutionFailureRetainsOldCursorSoRestartCannotOverwriteRemote() = engineTest {

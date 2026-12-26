@@ -386,7 +386,7 @@ class SyncJournal private constructor(
      *
      * An echo of an unresolved offer proves that the offer was accepted, so the offer is
      * the ancestor, and a later local edit or deletion is a change to it. A record that is
-     * still exactly one of the [arrivals] is not a local change either. Otherwise it is
+     * still one of the [arrivals], apart from its clock, is not a local change either. Otherwise it is
      * what [confirmed] holds. A reviewed recovery starts from an empty base; until the
      * record is confirmed again, the entry's review facts stand in for it.
      *
@@ -421,16 +421,33 @@ class SyncJournal private constructor(
         val entry = entry(remote.id)
         val offered = entry?.offered?.envelope ?: offeredThisRound
         if (sameVersion(offered, remote)) return offered
-        arrivals[remote.id]?.let { if (sameVersion(it, entry?.desired)) return it }
+        // Its clock may have been raised since, above a deletion this device had before.
+        arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return it }
         var known = confirmed.envelope(remote.id)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
             known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
         }
-        if (known == null || local == null || local.deleted || sameVersion(remote, known)) return known
+        if (known == null) return firstVersionOfCopy(remote.id)
+        if (local == null || local.deleted || sameVersion(remote, known)) return known
         return unansweredOffers(remote.id, confirmed.recordVersion(remote.id)).firstOrNull { offer ->
             !EnvelopeMerge.haveSameBody(local, offer) && (offer.deleted || EnvelopeMerge.haveSameBody(local, known))
         } ?: known
+    }
+
+    /**
+     * The sealed conflict copy this device has made under [id] and not published. Every device
+     * that meets the conflict makes the same one, so what another has done with its own is a
+     * change to it: a deletion too, which would lose to a copy that only looks new here.
+     */
+    private fun firstVersionOfCopy(id: UUID): SyncEnvelope? {
+        val owner = copyOwners[id] ?: return null
+        val edge = conflictDependencies.getValue(owner.sourceId)
+        val requirement = edge.requirements.getValue(owner.fingerprint)
+        if (requirement.carrierValue == null || requirement.snapshot == null) return null
+        val losing = ConflictCopies.secureContentConflictVariants(edge.sourceSnapshot).firstOrNull { it.fingerprint == owner.fingerprint }
+        val hash = SwiftSemantics.get(requirement.snapshot.x, SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY)?.textOrNull
+        return requirement.snapshot.takeIf { hash != null && hash == losing?.vaultContentHash }
     }
 
     /**

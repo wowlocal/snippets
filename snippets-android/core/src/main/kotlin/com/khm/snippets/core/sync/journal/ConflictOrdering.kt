@@ -282,6 +282,13 @@ private fun JournalDraft.removeIfFinished(sourceId: UUID, confirmed: SyncBase) {
     // edits and deletions that were held.
     val entry = entries[sourceId]
     if (entry != null && entry.offered == null && sameVersion(entry.desired, offered)) remove(sourceId)
+    for (requirement in dependency.requirements.values) {
+        // Only there for the ancestor (`offerConfirmedAgain`), which the base has again now.
+        val copy = entries[requirement.copyId] ?: continue
+        if (copy.reviewedLocalSnapshotKnown && copy.offered == null && sameVersion(copy.desired, confirmed.envelope(requirement.copyId))) {
+            remove(requirement.copyId)
+        }
+    }
     removeDependency(sourceId)
 }
 

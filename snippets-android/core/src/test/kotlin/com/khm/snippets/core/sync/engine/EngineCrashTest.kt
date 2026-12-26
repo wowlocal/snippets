@@ -266,6 +266,9 @@ class EngineCrashTest {
         val log = world.device.disk.log
         log.clear()
         assertIdle(world.device.engine().sync())
-        assertEquals(listOf("preflight", "fetch", "fetched", "acknowledge"), log, "an idle round writes nothing")
+        assertEquals(
+            listOf("force:base.json", "force:journal.json", "preflight", "fetch", "fetched", "acknowledge"), log,
+            "a launch makes sure of what it read, and an idle round writes nothing",
+        )
     }
 }

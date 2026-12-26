@@ -272,4 +272,76 @@ class SyncRegressionTest {
         assertEquals(first, published(), "the second device took over the copy of the first")
         for (device in devices) assertEquals(2, device.library.liveIds.size)
     }
+
+    /** The backend has the pair already, so changes of both are ordinary changes and are sent once. */
+    @Test fun editsOfAFinishedConflictPairAreSentOnce() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = PlainConflict()
+        backend.seed(listOf(seal(conflict.source), seal(conflict.copy)))
+        val device = valueDevice(b, backend)
+        val engine = device.engine(followUpRounds = 2)
+        repeat(2) { assertIdle(engine.sync()) }
+        val source = MergeFixtures.plainEnvelope(conflict.source.id, 900, b, "source, edited")
+        val copy = conflict.editedCopy(revision = 950)
+        device.library.put(source, copy)
+        val before = backend.submittedBatches.size
+        repeat(3) { assertIdle(engine.sync()) }
+        assertEquals(setOf(source, copy), backend.held().values.toSet())
+        assertEquals(listOf(source, copy), backend.submitted(before).flatten(), "each once")
+    }
+
+    /** A saw the conflict only with its vault locked. By the time it can seal the copy, B's user has deleted B's. */
+    @Test fun aCopyDeletedWhileTheVaultWasLockedDoesNotComeBack() = engineTest {
+        val backend = InMemoryTransport()
+        val transport = HookedTransport(backend)
+        val deviceA = fileDevice(a, transport, TestVault.SHARED)
+        val deviceB = fileDevice(b, backend, TestVault.SHARED)
+        deviceA.library.add(id, "ancestor", secure = true)
+        assertIdle(deviceA.engine().sync())
+        assertIdle(deviceB.engine().sync())
+        deviceA.library.edit(id, body = "edit on A")
+        transport.loseNextReply()
+        assertFailsWith<ProcessDeath> { deviceA.engine().sync() }
+        deviceB.library.edit(id, body = "edit on B")
+        val engineB = deviceB.engine(followUpRounds = 2)
+        repeat(3) { assertIdle(engineB.sync()) }
+        assertEquals(setOf("edit on A", "edit on B"), deviceB.library.bodies().values.toSet())
+        val copy = deviceB.library.bodies().entries.single { it.value == "edit on A" && it.key != id }.key
+        deviceB.library.delete(copy)
+        engineB.noteUserDeletions(setOf(copy))
+        repeat(2) { assertIdle(engineB.sync()) }
+        assertTrue(backend.held().getValue(copy).deleted)
+
+        deviceA.library.isUnlocked = false
+        val engineA = deviceA.relaunched(followUpRounds = 2)
+        engineA.sync()
+        deviceA.library.isUnlocked = true
+        repeat(3) {
+            assertIdle(engineA.sync())
+            assertIdle(engineB.sync())
+        }
+        for (device in listOf(deviceA, deviceB)) assertEquals(mapOf(id to "edit on B"), device.library.bodies(), device.name)
+        assertTrue(backend.held().getValue(copy).deleted)
+        assertTrue(deviceA.journal.isEmpty && deviceB.journal.isEmpty)
+    }
+
+    /** The same when the deletion is known here before the conflict comes by again, in another device's version of the record. */
+    @Test fun aCopyWhoseDeletionIsConfirmedIsNotInstalledAgain() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val copy = conflict.variant.copyId
+        val device = fileDevice(a, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.ancestor), seal(tombstone(copy, 5_000, b))))
+        assertIdle(device.engine().sync())
+        assertTrue(device.base.envelope(copy)!!.deleted)
+        device.library.isUnlocked = false
+        backend.seed(listOf(seal(conflict.survivor)))
+        val engine = device.relaunched(followUpRounds = 2)
+        engine.sync()
+        device.library.isUnlocked = true
+        repeat(3) { assertIdle(engine.sync()) }
+        assertEquals(setOf(conflict.survivor.id), device.library.liveIds)
+        assertTrue(backend.held().getValue(copy).deleted)
+        assertTrue(device.journal.isEmpty)
+    }
 }

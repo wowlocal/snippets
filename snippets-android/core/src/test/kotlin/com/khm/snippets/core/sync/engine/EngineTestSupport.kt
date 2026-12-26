@@ -118,6 +118,10 @@ internal class TestDisk : DurableFileIo {
     override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) =
         step("write:${destination.name}") { contents[destination.absoluteFile] = data.copyOf() }
 
+    override fun synchronize(file: File) = step("force:${file.name}") {
+        if (file.absoluteFile !in contents) throw IOException("nothing to force")
+    }
+
     override fun removeDurably(file: File) = step("remove:${file.name}") { remove(file) }
 
     override fun moveAside(source: File, destination: File) = error("nothing here moves files")

@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.UUID
 
 /**
@@ -64,7 +65,9 @@ internal class ProtocolStore(
      * | loaded, journal established | missing | intent was lost: stop |
      * | missing | anything else | what was confirmed is lost, and local absences are ambiguous: stop |
      *
-     * An unreadable file, or one of another schema, stops sync and is left as it is.
+     * An unreadable file, or one of another schema, stops sync and is left as it is. So does a
+     * pair that cannot be forced: a write that failed after its rename may have left it there,
+     * and an offer counts as durable from here on without being written again.
      */
     suspend fun load(): Pair {
         val (baseLoad, journalLoad) = withContext(background) { files.base.load() to files.journal.load() }
@@ -88,9 +91,20 @@ internal class ProtocolStore(
             return Pair.Absent
         }
         if (loadedJournal == null && loadedBase.journalEstablished) return broken(SyncHaltCode.JOURNAL_MISSING)
+        force(StorageArea.BASE, files.base::synchronize)?.let { return broken(it) }
+        if (loadedJournal != null) force(StorageArea.JOURNAL, files.journal::synchronize)?.let { return broken(it) }
         base = loadedBase
         journal = loadedJournal ?: SyncJournal.EMPTY
         return Pair.Present
+    }
+
+    /** @return why the file is not known to be durable, or `null`. */
+    private suspend fun force(area: StorageArea, synchronize: () -> Unit): SyncHaltCode? = try {
+        withContext(background) { synchronize() }
+        null
+    } catch (failure: IOException) {
+        events.storageFailed(area, failure)
+        notSavedCode(area)
     }
 
     // Writing
@@ -147,7 +161,9 @@ internal class ProtocolStore(
 
     private fun notSaved(area: StorageArea, failure: Exception): SafetyStop {
         events.storageFailed(area, failure)
-        val code = if (area == StorageArea.BASE) SyncHaltCode.BASE_NOT_SAVED else SyncHaltCode.JOURNAL_NOT_SAVED
-        return SafetyStop(HaltReason.LOCAL_LIBRARY_QUARANTINED, code, failure)
+        return SafetyStop(HaltReason.LOCAL_LIBRARY_QUARANTINED, notSavedCode(area), failure)
     }
+
+    private fun notSavedCode(area: StorageArea) =
+        if (area == StorageArea.BASE) SyncHaltCode.BASE_NOT_SAVED else SyncHaltCode.JOURNAL_NOT_SAVED
 }
