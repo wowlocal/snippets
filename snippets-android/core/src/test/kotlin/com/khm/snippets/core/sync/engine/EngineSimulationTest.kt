@@ -35,6 +35,11 @@ class EngineSimulationTest : SimulatedHistories(
             // (`aLosingVersionNobodyHasSavedYetTakesBackTheDeletion`).
             184310L to "0001: deletion of a7 on aaaaaaa1",
         ),
+        "different vaults" to mapOf(
+            // Two devices made the same conflict copy. One pinned and deleted its own; the other had
+            // not sent its one yet, and that is not the version that was deleted.
+            212735L to "8271: deletion of a7 on bbbbbbb2",
+        ),
         "different vaults, resets" to mapOf(
             // Merged without an ancestor after a library was recovered. The later of the two
             // `updatedAt` was this device's, so the result was a version of its own.
