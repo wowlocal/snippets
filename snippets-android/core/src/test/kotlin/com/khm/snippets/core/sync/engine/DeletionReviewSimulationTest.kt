@@ -172,7 +172,7 @@ class DeletionReviewSimulationTest {
                 when (random.nextInt(14)) {
                     0, 1, 2 -> deleteElsewhere()
                     3 -> {
-                        val gone = backend.held().filterValues { it.deleted }.keys.sorted().shuffled(random).take(random.nextInt(1, 5))
+                        val gone = backend.held().filterValues { it.deleted }.keys.filterNot(::isCopy).sorted().shuffled(random).take(random.nextInt(1, 5))
                         backend.seed(gone.map { seal(edit(it, "restored ${++time}", time, b)) })
                     }
                     // A larger library allows more deletions without a question.
@@ -180,7 +180,7 @@ class DeletionReviewSimulationTest {
                         val id = UUID(2, ++time)
                         device.library.put(edit(id, "new", time, a))
                     }
-                    5 -> device.library.envelopes.keys.sorted().randomOrNull(random)?.let {
+                    5 -> device.library.envelopes.keys.filterNot(::isCopy).sorted().randomOrNull(random)?.let {
                         device.library.put(edit(it, "edited ${++time}", time, a))
                     }
                     6 -> device.library.envelopes.keys.sorted().randomOrNull(random)?.let {
@@ -277,5 +277,8 @@ class DeletionReviewSimulationTest {
     private companion object {
         /** The first, its replay, and the longest chain that follows. */
         const val MOST_ROUNDS = 10
+
+        /** A conflict copy names its source, which [edit] would drop. No editor does that. */
+        fun isCopy(id: UUID) = id.mostSignificantBits !in 0..2
     }
 }
