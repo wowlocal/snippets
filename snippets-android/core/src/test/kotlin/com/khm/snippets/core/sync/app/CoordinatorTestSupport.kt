@@ -265,6 +265,19 @@ internal class Phone(
             store.saved()
         }
 
+        /** Leaves the text where typing leaves it: in memory, to be saved some time later. */
+        suspend fun type(id: UUID, body: String) = store.update(id, SnippetChanges(content = body)).value()
+
+        /** [bodies] of a vault that setup made. Reading one locks the vault, so it is opened again if it was open. */
+        suspend fun texts(): Set<String> {
+            val wasUnlocked = session.isUnlocked
+            val secure = vault.document?.records.orEmpty().map { record ->
+                vault.leaseContent(record.id, VaultAuthenticationReason.Reveal("a snippet")).use { it.makeUtf8String()!! }
+            }
+            if (wasUnlocked) unlock()
+            return store.state.value.ordinary.mapTo(HashSet()) { it.content } + secure
+        }
+
         /** The texts of the library as the user sees it, secure ones included. */
         val bodies: Set<String>
             get() = store.state.value.ordinary.mapTo(HashSet()) { it.content } +
