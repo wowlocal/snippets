@@ -389,6 +389,23 @@ class GitHttpEngineTest {
         override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket = createSocket(address, port)
     }
 
+    /** It reads the system's certificates. */
+    @Test fun theClientIsMadeAwayFromTheCallersThread() {
+        GitFixture().use { fixture ->
+            MainThreadWatch().use { main ->
+                val threads = java.util.concurrent.ConcurrentLinkedQueue<Thread>()
+                val engine = OkHttpGitHttpEngine(true, 60_000, 600_000) { threads.add(Thread.currentThread()) }
+                assertTrue(threads.isEmpty())
+                main.onMain { GitSmartHttpClient(fixture.remote(), engine).discover(GitService.RECEIVE_PACK) }
+                assertTrue(threads.size == 1 && threads.single() !== main.thread, threads.toString())
+                engine.close()
+                val unused = OkHttpGitHttpEngine(true, 60_000, 600_000) { threads.add(Thread.currentThread()) }
+                main.onMain { unused.close() }
+                assertEquals(1, threads.size, "closing makes none")
+            }
+        }
+    }
+
     @Test fun everyHttpEntryPointIsMainSafe() {
         GitFixture().use { fixture ->
             MainThreadWatch().use { main ->

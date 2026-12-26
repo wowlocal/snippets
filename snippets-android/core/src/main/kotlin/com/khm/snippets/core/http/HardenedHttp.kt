@@ -15,10 +15,14 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.ConnectionSpec
+import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -115,10 +119,18 @@ internal class HardenedHttp(
         }
     }
 
-    /** Made by the first request: it reads the system's certificates, and an app is put together on its main thread. */
-    private val client: OkHttpClient by lazy {
+    private val dispatcher = Dispatcher()
+    private val connections = ConnectionPool()
+
+    /**
+     * Made for the first request and away from its caller's thread, since it reads the system's
+     * certificates: an app is put together on its main thread, and asks from there too.
+     */
+    private val client = lazy {
         OkHttpClient.Builder()
             .apply(configure)
+            .dispatcher(dispatcher)
+            .connectionPool(connections)
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(true)
@@ -148,6 +160,7 @@ internal class HardenedHttp(
         body: Body?,
         read: (Answer) -> T,
     ): T {
+        val client = if (client.isInitialized()) client.value else withContext(Dispatchers.IO) { client.value }
         val call = client.newCall(request(method, url, headers, body))
         return suspendCancellableCoroutine { continuation ->
             // Cancelling closes the socket, which must not happen on the caller's thread.
@@ -176,17 +189,16 @@ internal class HardenedHttp(
 
     /** Stops accepting requests; cancels the ones in flight and drops idle connections. */
     override fun close() {
-        val executor = client.dispatcher.executorService
         offTheCallersThread {
-            client.dispatcher.cancelAll()
-            client.connectionPool.evictAll()
+            dispatcher.cancelAll()
+            connections.evictAll()
         }
-        executor.shutdown()
+        dispatcher.executorService.shutdown()
     }
 
     private fun offTheCallersThread(work: () -> Unit) {
         try {
-            client.dispatcher.executorService.execute(work)
+            dispatcher.executorService.execute(work)
         } catch (_: RejectedExecutionException) {
             // Closed already: its last task cancels every call and empties the pool.
         }
