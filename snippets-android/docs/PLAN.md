@@ -59,10 +59,10 @@ Orchestrator's running plan. Updated as waves finish.
 | `sync.engine` | done; compared with the real Swift engine; review findings fixed and verified |
 | `git` (SSH connector, setup) | done, with screens; HTTPS and SSH setup tested on the emulator against local servers |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | core done, review findings fixed and verified; being wired to the app (`android/coordinator`) |
+| `sync.app` (bridge, coordinator, provider selection) | done and wired to the app; two installations sync through a local Git server on the emulator; review of the wiring running |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; missing: the coordinator behind them |
+| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; syncs. Not tried: a real phone, a hosted Git service, real iCloud, Android versions other than API 35 |
 
 ## To tell the user at the end
 
