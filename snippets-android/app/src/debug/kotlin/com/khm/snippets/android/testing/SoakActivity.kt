@@ -49,7 +49,8 @@ import org.json.JSONObject
  * Extras: `crash-after-ms` ends the process with an exception instead; `restart` starts over. With
  * `sync` the library also syncs all the time, with a Git library on the development machine
  * (`tools/git-host/run.sh`), so most kills hit a round. `verify` edits nothing: a second installation
- * joins that library and has to find what is here.
+ * joins that library and has to find what is here. `start` names this start in its report, because
+ * a log cannot be relied on to be cleared.
  */
 class SoakActivity : Activity() {
     private class Row(val body: String, val isSecure: Boolean) {
@@ -91,7 +92,7 @@ class SoakActivity : Activity() {
                 connect(folder)
                 if (verifies) report = verify(folder, withContext(Dispatchers.Main) { installation("Second") })
             }
-            Log.i(TAG, report)
+            Log.i(TAG, "${intent.getStringExtra("start")} $report")
             runOnUiThread { text.text = report }
             if (!report.startsWith("OK") || verifies) return@launch
             if (syncs) {
@@ -166,8 +167,11 @@ class SoakActivity : Activity() {
             if (before != null) return "FAIL ${entry.snippet.name} is there twice"
         }
         if (found != expected && found != withNext) return "FAIL after $acknowledged steps: expected $expected or $withNext, found $found"
-        // What was under way is settled now, one way or the other.
-        ledger.setLength(0)
+        // What was under way is settled now, one way or the other. A kill leaves the old ledger or the new one.
+        val settled = File(cacheDir, "Soak/ledger.new")
+        settled.delete()
+        ledger.close()
+        ledger = RandomAccessFile(settled, "rw")
         for ((name, row) in found) {
             write("? create $name ${row.body} .")
             write("! .")
@@ -176,6 +180,7 @@ class SoakActivity : Activity() {
                 write("! .")
             }
         }
+        check(settled.renameTo(File(cacheDir, "Soak/ledger"))) { "the ledger cannot be replaced" }
         return "OK $acknowledged steps, ${found.size} snippets, ${found.values.count { it.isSecure }} secure, next=${found != expected}"
     }
 
