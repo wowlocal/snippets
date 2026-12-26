@@ -28,6 +28,7 @@ import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.projection.LibraryProjection
 import com.khm.snippets.core.projection.LibrarySnapshot
 import com.khm.snippets.core.projection.RemoteApplication
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncRecordVersion
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -40,6 +41,8 @@ import com.khm.snippets.core.vault.VaultAuthenticationReason
 import com.khm.snippets.core.wire.SyncEnvelope
 import com.khm.snippets.core.wire.SyncKeyMaterial
 import com.khm.snippets.core.wire.WireCodec
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -47,8 +50,6 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /** A [GitSecretStore] that can refuse, and that remembers the order of what happened. */
 class FaultySecretStore(private val inner: GitSecretStore.InMemory = GitSecretStore.InMemory()) : GitSecretStore by inner {
@@ -196,11 +197,19 @@ internal class MiniSync(private val device: SetupDevice, private val ssh: GitSsh
     private val round = Mutex()
 
     @Volatile override var isGitActive = false
+        set(value) {
+            field = value
+            if (value) isGitSelected = true
+        }
+
+    /** Stays when sync is switched off. */
+    @Volatile override var isGitSelected = false
     @Volatile override var hasUnfinishedProviderSwitch = false
 
     /** The location an unfinished switch pins, when it pins one. */
     @Volatile var pinnedLocation: String? = null
     @Volatile override var isWaitingForVault = false
+    @Volatile override var heldRecords: Map<UUID, SyncHoldReason> = emptyMap()
     @Volatile override var attentionDetail: String? = null
 
     /** Sync cannot be stopped. */
@@ -245,7 +254,11 @@ internal class MiniSync(private val device: SetupDevice, private val ssh: GitSsh
                 ?: failure.message
             false
         }
-        if (finished && !isWaitingForVault) GitSyncRoundResult.SYNCED else GitSyncRoundResult.NOT_SYNCED
+        when {
+            !finished || isWaitingForVault -> GitSyncRoundResult.NOT_SYNCED
+            heldRecords.isNotEmpty() -> GitSyncRoundResult.HELD_BACK
+            else -> GitSyncRoundResult.SYNCED
+        }
     }.also { afterRound() }
 
     private suspend fun runRound(): Boolean {

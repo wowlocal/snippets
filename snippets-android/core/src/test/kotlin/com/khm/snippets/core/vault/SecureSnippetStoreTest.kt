@@ -329,7 +329,7 @@ class SecureSnippetStoreTest {
             assertFailsWith<SecureSnippetStore.Failure.VaultUnreadable>(label) { c.store.delete(id) }
             assertFailsWith<SecureSnippetStore.Failure.VaultUnreadable>(label) { c.store.contentData(id) }
             assertFailsWith<SecureSnippetStore.Failure.VaultUnreadable>(label) { c.store.setContent("x", id) }
-            assertFailsWith<SecureSnippetStore.Failure.VaultUnreadable>(label) { c.store.forgetEverything(true) }
+            assertFailsWith<SecureSnippetStore.Failure.VaultUnreadable>(label) { c.store.forgetEverything() }
             assertFailsWith<SecureSnippetStore.LibraryVaultFailure.Unreadable>(label) {
                 c.store.joinLibraryVault(LibraryVaultIdentity("k", "IiIi", VaultKdfParameters("a", 1, "VVVV"), "v1.a.b"))
             }
@@ -1380,9 +1380,11 @@ class SecureSnippetStoreTest {
 
         // Refused while sync is on, and while a round is running.
         c.policy.syncIsEnabled = true
-        assertFailsWith<SecureSnippetStore.Failure.ForgetRequiresSyncOff> { c.store.forgetEverything(syncIsQuiescent = true) }
+        assertFailsWith<SecureSnippetStore.Failure.ForgetRequiresSyncOff> { c.store.forgetEverything() }
         c.policy.syncIsEnabled = false
-        assertFailsWith<SecureSnippetStore.Failure.ForgetWaitForSync> { c.store.forgetEverything(syncIsQuiescent = false) }
+        c.policy.isWindingDown = true
+        assertFailsWith<SecureSnippetStore.Failure.ForgetWaitForSync> { c.store.forgetEverything() }
+        c.policy.isWindingDown = false
         assertTrue(c.scratch.vault.exists())
         assertEquals(emptyList(), order)
 
@@ -1390,7 +1392,7 @@ class SecureSnippetStoreTest {
             order.add("remove:${it.name}")
             assertEquals(KeyPresence.PRESENT, c.keys.presence(kid), "the key must outlive the file")
         }
-        c.store.forgetEverything(syncIsQuiescent = true)
+        c.store.forgetEverything()
 
         assertEquals(listOf("sync:forget:1", "sync:pruned", "remove:vault.json"), order)
         assertEquals(listOf("delete:$kid"), c.keys.log, "the key goes last, after the file")
@@ -1404,7 +1406,7 @@ class SecureSnippetStoreTest {
 
         // Nothing to forget is not an error, and a new vault can be set up afterwards.
         c.io.beforeRemove = {}
-        c.store.forgetEverything(syncIsQuiescent = true)
+        c.store.forgetEverything()
         c.createVault()
         assertNotEquals(kid, c.store.document!!.kid)
     }
@@ -1419,7 +1421,7 @@ class SecureSnippetStoreTest {
         val kid = c.store.document!!.kid
 
         c.keys.failDelete = VaultKeyStoreException.Unavailable("refused")
-        val failure = assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything(true) }
+        val failure = assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything() }
 
         assertTrue(failure.detail.contains("original state was restored"), failure.detail)
         assertContentEquals(before, c.scratch.bytes(), "the vault must be restored byte for byte")
@@ -1432,7 +1434,7 @@ class SecureSnippetStoreTest {
         assertEquals("body", c.store.content(id))
         c.session.lock()
         c.keys.failDelete = null
-        c.store.forgetEverything(true)
+        c.store.forgetEverything()
         assertFalse(c.scratch.vault.exists())
         assertEquals(emptyList(), c.keys.inner.storedKeyIds)
     }
@@ -1448,14 +1450,14 @@ class SecureSnippetStoreTest {
 
         // The bookkeeping cannot be read at all: nothing is even attempted.
         c.sync.refuseForget = "sync bookkeeping could not be read"
-        assertEquals("sync bookkeeping could not be read", assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything(true) }.detail)
+        assertEquals("sync bookkeeping could not be read", assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything() }.detail)
         assertEquals(emptyList(), c.sync.events)
         c.sync.refuseForget = null
 
         // The pruned state cannot be written: rolled back, the vault never touched.
         c.sync.failPrunedWrite = "journal write failed"
         c.sync.rollbackFailures = listOf("sync base restore failed")
-        val pruneFailure = assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything(true) }
+        val pruneFailure = assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything() }
         assertTrue(pruneFailure.detail.contains("rollback incomplete (sync base restore failed)"), pruneFailure.detail)
         assertEquals(emptyList(), c.io.log.filter { it.startsWith("remove:") })
         c.sync.failPrunedWrite = null
@@ -1464,7 +1466,7 @@ class SecureSnippetStoreTest {
 
         // The file removal fails (or fails to become durable after the unlink): the vault is written back.
         c.io.beforeRemove = { throw IOException("directory sync failed") }
-        val removal = assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything(true) }
+        val removal = assertFailsWith<SecureSnippetStore.Failure.Transaction> { c.store.forgetEverything() }
         assertTrue(removal.detail.contains("original state was restored"), removal.detail)
         assertEquals(listOf("forget:1", "pruned", "rollback"), c.sync.events)
 

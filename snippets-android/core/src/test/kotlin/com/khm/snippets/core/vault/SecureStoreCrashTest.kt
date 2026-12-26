@@ -333,12 +333,12 @@ class SecureStoreCrashTest {
     }
 
     @Test fun removingTheVaultFromThisDevice() = crashEverywhere(
-        "forget", listOf("sync:pruned", "remove:vault.json", "key:delete"), ::movedIntoVault, { it.store.forgetEverything(true) },
+        "forget", listOf("sync:pruned", "remove:vault.json", "key:delete"), ::movedIntoVault, { it.store.forgetEverything() },
     ) { next, completed, point ->
         // All of it is there and readable until the file is gone; the key never goes first.
         assertHolds(next, mapOf(other), if (completed >= 2) emptyMap() else mapOf(resident, moving), point)
         assertEquals(completed < 2, next.store.hasVault, point)
-        next.store.forgetEverything(true)
+        next.store.forgetEverything()
         assertNull(next.device.vault(), point)
         if (completed != 2) assertEquals(emptyList(), next.device.keys.storedKeyIds, point)
     }

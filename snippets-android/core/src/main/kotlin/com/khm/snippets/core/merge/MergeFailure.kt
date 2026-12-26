@@ -2,7 +2,7 @@ package com.khm.snippets.core.merge
 
 /**
  * What the merge layer refuses. The first two are Swift's `SyncMerge.EnvelopeFailure`;
- * the last exists only here and is stated at its declaration.
+ * the others exist only here and are stated at their declarations.
  *
  * Canonical JSON failures are not wrapped: where Swift lets a `CanonicalJSON.Failure`
  * escape from `mergeEnvelopeOutcome` (a number in `x` that is not finite, a body that is
@@ -29,6 +29,13 @@ sealed class MergeFailure(message: String) : Exception(message) {
      */
     class UnresolvedContentConflictDeletion :
         MergeFailure("the unresolved content conflicts must be preserved before this record is deleted")
+
+    /**
+     * Only from [EnvelopeMerge.mergeOfAnySize]: the survivor cannot carry the losing sealed
+     * body, because it would have more of them than one record may. Nothing is wrong with
+     * either side.
+     */
+    class ConflictTooLarge : MergeFailure("the losing versions do not fit into one record")
 
     /**
      * Base, local and remote do not all describe one record.

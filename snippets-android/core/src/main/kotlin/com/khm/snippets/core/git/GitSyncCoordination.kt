@@ -1,11 +1,16 @@
 package com.khm.snippets.core.git
 
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
+import java.util.UUID
 
 /** How an explicitly requested sync round ended, as far as setup needs to know. */
 enum class GitSyncRoundResult {
     /** The round completed now, both ways: nothing is pending, quarantined or waiting on this device. */
     SYNCED,
+
+    /** The same, except for the [GitSyncCoordination.heldRecords]: no round will send or take them as they are. */
+    HELD_BACK,
 
     /** Anything else: it failed, it halted, something is still pending, or sync is off. */
     NOT_SYNCED,
@@ -25,10 +30,18 @@ class GitSyncBusyException : Exception("sync is busy with another change")
  */
 interface GitSyncCoordination {
     /**
-     * Git is the selected provider: its saved coordinates are the ones sync uses, so they may
-     * change only with sync stopped, and only to the same repository and branch.
+     * Git is what sync runs with, or has not finished with yet: its saved coordinates are the
+     * ones in use, so they may change only with sync stopped, and only to the same repository
+     * and branch.
      */
     val isGitActive: Boolean
+
+    /**
+     * Git is the selected provider, whether or not sync is on. The library it is connected to is
+     * the one this device's secure snippets belong to, so a library that has replaced it there is
+     * followed and not taken for a foreign one.
+     */
+    val isGitSelected: Boolean
 
     /** A provider switch (to or from anything) was started and has not finished, perhaps in an earlier launch. */
     val hasUnfinishedProviderSwitch: Boolean
@@ -52,6 +65,9 @@ interface GitSyncCoordination {
      * not have, or cannot be applied until the vault is unlocked.
      */
     val isWaitingForVault: Boolean
+
+    /** The records the last round had to leave where they are, because they are too large. Empty when there are none. */
+    val heldRecords: Map<UUID, SyncHoldReason>
 
     /**
      * The closed detail of the state "needs attention" (`git_library_replaced`, …) while sync is

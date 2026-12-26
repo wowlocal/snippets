@@ -45,7 +45,8 @@ internal class OwedCopies(private val context: EngineContext) {
      * that is written down first, so that it is not installed again.
      */
     suspend fun install(): ApplyOutcome {
-        if (!context.journal.hasFrozenConflictPrerequisitesAwaitingPrimaryCheck) return ApplyOutcome.NOTHING
+        val plain = installPlain()
+        if (!plain.isComplete || !context.journal.hasFrozenConflictPrerequisitesAwaitingPrimaryCheck) return plain
         val reading = context.readLibrary()
         val receipts = reading.installedConflictPrerequisiteHashes
         context.store.persist(
@@ -67,8 +68,20 @@ internal class OwedCopies(private val context: EngineContext) {
             context.store.persist(context.computeGraph { context.journal.holdPostPrerequisiteCopyIntents(deleted) })
             recovery = owed()
         }
-        return if (recovery.isEmpty) ApplyOutcome.NOTHING else {
+        return if (recovery.isEmpty) plain else {
             withContext(NonCancellable) { context.library.materializeConflictPrerequisites(recovery) }
+        }
+    }
+
+    /** The same for ordinary copies the backend will not bring back. */
+    private suspend fun installPlain(): ApplyOutcome {
+        if (context.journal.plainCopiesAwaitingLibrary(emptyMap(), context.base).isEmpty()) return ApplyOutcome.NOTHING
+        val reading = context.readLibrary()
+        context.store.persist(context.computeGraph { with(context) { journal.graphReconciledWith(reading) } })
+        val owed = context.compute { context.journal.plainCopiesAwaitingLibrary(reading.envelopes, context.base) }
+        if (owed.isEmpty()) return ApplyOutcome.NOTHING
+        return withContext(NonCancellable) {
+            context.library.applyRemote(RemoteBatch(owed, owed.associate { it.id to PrimaryState.Absent }))
         }
     }
 

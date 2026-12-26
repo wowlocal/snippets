@@ -605,11 +605,17 @@ class SyncBase private constructor(
          * nothing when there was no readable [prior].
          *
          * The coordinator writes this base first and the journal second.
+         *
+         * @param provesDeletions `false` when the library was restored after [prior] was written:
+         *   what [current] lacks may only be missing from the restored copy. Then nothing of
+         *   [prior] is kept but its scope, neither an ancestor nor an earlier snapshot. Not in Swift.
          */
-        fun repairingCheckpoint(prior: SyncBase?, current: Map<UUID, SyncEnvelope>, reviewId: UUID): SyncBase {
-            if (prior != null && prior.isReviewedRecovery) return prior.establishingJournal()
+        fun repairingCheckpoint(
+            prior: SyncBase?, current: Map<UUID, SyncEnvelope>, reviewId: UUID, provesDeletions: Boolean = true,
+        ): SyncBase {
+            if (provesDeletions && prior != null && prior.isReviewedRecovery) return prior.establishingJournal()
             val retained = when {
-                prior == null -> null
+                prior == null || !provesDeletions -> null
                 prior.requiresNonDestructiveLibraryMerge -> prior.preRecovery
                 else -> prior.confirmed
             }

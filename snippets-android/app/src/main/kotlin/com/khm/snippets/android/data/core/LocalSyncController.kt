@@ -16,6 +16,7 @@ import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.store.LibraryPhase
 import com.khm.snippets.core.store.LibraryStore
 import com.khm.snippets.core.store.UnsyncedRecovery
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.FlowCollector
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.util.UUID
 
 /**
  * [SyncController] of an app that runs no sync: until the coordinator takes its place, a device
@@ -78,10 +80,12 @@ class LocalSyncController(
     /** Nothing syncs, so nothing has to be stopped, and no provider is ever being switched. */
     override val gitCoordination: GitSyncCoordination = object : GitSyncCoordination {
         override val isGitActive: Boolean get() = false
+        override val isGitSelected: Boolean get() = false
         override val hasUnfinishedProviderSwitch: Boolean get() = false
         override fun mayMoveGitTo(syncStateFolderKey: String): Boolean = true
         override fun mayRemoveGit(): Boolean = true
         override val isWaitingForVault: Boolean get() = false
+        override val heldRecords: Map<UUID, SyncHoldReason> get() = emptyMap()
         override val attentionDetail: String? get() = null
         override suspend fun syncNow(): GitSyncRoundResult = GitSyncRoundResult.NOT_SYNCED
         override suspend fun <T> withSyncStopped(block: suspend () -> T): T = block()

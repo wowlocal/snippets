@@ -1,16 +1,19 @@
 package com.khm.snippets.core.sync.engine
 
 import com.khm.snippets.core.canonical.CanonicalJson
+import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.state.Halt
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.RecoveryContext
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal
+import com.khm.snippets.core.sync.journal.sameVersion
 import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.wire.BlobSealer
 import com.khm.snippets.core.wire.SyncEnvelope
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -26,6 +29,9 @@ internal class EngineContext(
     val halts: HaltStore,
     val approvals: Approvals,
 ) {
+    /** See [SyncEngine.heldRecords]. */
+    val held = MutableStateFlow<Map<UUID, SyncHoldReason>>(emptyMap())
+
     val base: SyncBase get() = store.base
     val journal: SyncJournal get() = store.journal
 
@@ -37,12 +43,48 @@ internal class EngineContext(
         graph(code, work)
     }
 
+    /** What the journal wants to publish and a backend may take. */
+    suspend fun sendable(): List<SyncEnvelope> =
+        compute { journal.pending(base).filterNot(ConflictCopies::exceedsWireBudget) }
+
+    /** The records this device has something to send of and cannot. */
+    suspend fun heldBack(): Map<UUID, SyncHoldReason> = compute {
+        val unsent = journal.entries.values.map { it.desired }.filter { !it.deleted && !sameVersion(it, base.envelope(it.id)) }
+        val held = HashMap<UUID, SyncHoldReason>()
+        for (envelope in unsent) if (RemoteMerge.isTooLargeToSend(envelope)) held[envelope.id] = SyncHoldReason.RECORD_TOO_LARGE
+        if (held.isEmpty()) return@compute held
+
+        // First the copies of a conflict go out, then its source, and then what became of the
+        // copies since. One that is too large keeps the others back, also over several conflicts.
+        val unsentIds = unsent.mapTo(HashSet()) { it.id }
+        do {
+            val before = held.size
+            for ((sourceId, edge) in journal.conflictDependencies) {
+                val copies = edge.requirements.values
+                if (sourceId !in held && copies.none { !it.isAccepted && it.copyId in held }) continue
+                for (id in copies.map { it.copyId } + sourceId) if (id in unsentIds) held.putIfAbsent(id, SyncHoldReason.CONFLICT_TOO_LARGE)
+            }
+        } while (held.size > before)
+        held
+    }
+
+    /** Whether the journal has something for the backend that is not [heldBack], and nothing held is in front of it. */
+    suspend fun hasUnsentChanges(): Boolean {
+        val held = heldBack().keys + held.value.keys
+        return compute {
+            journal.entries.keys.any { it !in held } || journal.conflictDependencies.any { (sourceId, edge) ->
+                sourceId !in held && edge.requirements.values.none { !it.isAccepted && it.copyId in held }
+            }
+        }
+    }
+
     /** The library as it is now, projected against everything the journal knows. */
     suspend fun readLibrary(): SyncLibrarySnapshot = library.snapshot(store.knowledge())
 
     /** The conflict graph brought up to date with [reading]. Every reading goes through here before anything is concluded from it. */
     fun SyncJournal.graphReconciledWith(reading: SyncLibrarySnapshot, acceptedSources: Set<UUID> = emptySet()): SyncJournal =
-        notingCopiesInLibrary(reading.departedConflictCopyIds)
+        releasingUnsealableVersions(reading.envelopes, reading.vaultKeyId)
+            .notingCopiesInLibrary(reading.departedConflictCopyIds)
             .reconcileDependencies(reading.envelopes, base, acceptedSources, library.supportsSecureConflictMaterialization)
 
     /** [graphReconciledWith], and then ordinary intent. */

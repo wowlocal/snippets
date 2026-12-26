@@ -27,6 +27,7 @@ import com.khm.snippets.core.sync.engine.SyncEngineEvents
 import com.khm.snippets.core.sync.engine.SyncEngineFiles
 import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.sync.engine.SyncHaltCode
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.engine.SyncRoundReport
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncTransport
@@ -108,6 +109,12 @@ class SyncCoordinator(
     private var session: SyncSession? = null
     private var sessionJob: Job? = null
 
+    /** Counts [session] as being at work until its last round has returned. */
+    private var sessionWork: AutoCloseable? = null
+
+    /** The provider of [session], also while it is winding down. */
+    @Volatile private var working: SyncProviderId? = null
+
     /** An engine that did not stop in time. No other one may be opened before it has. */
     private var closing: Job? = null
     private var issue: SyncStartIssue? = null
@@ -116,8 +123,9 @@ class SyncCoordinator(
     private var hasFetchedLibrary = false
     private var retryStart: Job? = null
 
-    /** A stop that could not be saved. It stays in sight although sync was switched off for it. */
+    /** A stop that could be saved neither by the engine nor with the selection. Nothing starts by itself after it. */
     private var unsavedHalt: SyncEngineState.Halted? = null
+    private var savingOff: Job? = null
 
     private var lastRecorded: DiagnosticEvent.SyncState? = null
 
@@ -132,7 +140,7 @@ class SyncCoordinator(
     private fun publish() {
         val engine = session?.engine
         val selected = selection.current
-        val halted = unsavedHalt
+        val halted = unsavedHalt ?: selected.switchedOffBy
         val state = when {
             engine != null -> SyncRunState.Engine(engine.state.value)
             store.state.value.phase == LibraryPhase.QUARANTINED -> SyncRunState.Engine(LIBRARY_QUARANTINED)
@@ -143,7 +151,7 @@ class SyncCoordinator(
             else -> SyncRunState.Starting
         }
         mutableStatus.value = SyncCoordinatorStatus(
-            selected, state, recoveryAction(state), vaultWait(state), hasFetchedLibrary,
+            selected, state, recoveryAction(state), vaultWait(state), hasFetchedLibrary, engine?.heldRecords?.value.orEmpty(),
         )
         val event = DiagnosticEvent.SyncState(diagnosticState(state), haltReason(state))
         if (event != lastRecorded) diagnostics.record(event)
@@ -226,11 +234,12 @@ class SyncCoordinator(
         retryStart?.cancel()
         retryStart = null
         issue = null
-        unsavedHalt = null
         hasFetchedLibrary = false
         var unused = prepared
         try {
             if (!selection.isReadable) throw SyncStartFailure(SyncStartIssue.SELECTION_UNREADABLE)
+            // Only the user goes past a stop, also past one that could not be written down.
+            if (unsavedHalt != null) return
             val provider = selection.current.takeIf { it.isEnabled }?.provider ?: return
             isStarting = true
             publish()
@@ -260,6 +269,13 @@ class SyncCoordinator(
         // Also after a switch, whose files may be damaged: repairing them is offered from here.
         val pair = withContext(background) { ProviderFiles(storage, ready.locations, io).load() }
         if (pair is ProviderFiles.Pair.Broken) throw SyncStartFailure(SyncStartIssue.CHECKPOINT_UNREADABLE)
+        if (pair is ProviderFiles.Pair.Usable && store.state.value.phase == LibraryPhase.READY && fences.isOwedTo(ready.locations)) {
+            try {
+                fences.settle(ready.locations, pair.base, library.project(emptyMap(), inReview = false).envelopes)
+            } catch (failure: LibrarySyncFailure) {
+                throw SyncStartFailure(SyncStartIssue.TEMPORARY, failure)
+            }
+        }
         if (selection.current.location != key) withContext(background) { selection.change { it.copy(location = key) } }
 
         val keyFile = File(ready.locations.folder, KEY_FINGERPRINT_FILE)
@@ -274,6 +290,8 @@ class SyncCoordinator(
             transport, library, ready.connection.sealer, SyncEngineFiles(storage, ready.locations, io, lockTimeoutMillis),
             store.deviceId, claimOwners, dispatchers, events, keyAdopted = adopted.takeUnless { isSameKey }, now = now,
         )
+        sessionWork = selection.activity.begin()
+        working = ready.provider
         val job = SupervisorJob(scope.coroutineContext.job)
         val running = CoroutineScope(scope.coroutineContext + dispatchers.confined + job)
         val opened = SyncSession(ready.provider, ready.locations, engine, transport, running, now) { afterRound(it) }
@@ -283,6 +301,7 @@ class SyncCoordinator(
         hasFetchedLibrary = engine.confirmedBase.cursor != null
         ledger.attach(engine)
         running.launch { engine.state.collect { publish() } }
+        running.launch { engine.heldRecords.collect { publish() } }
         running.launch { transport.events.collect { opened.poll() } }
         opened.setPolling(isInForeground)
     }
@@ -298,13 +317,20 @@ class SyncCoordinator(
         retryStart = null
         val old = session
         val oldJob = sessionJob
+        val oldWork = sessionWork
         session = null
         sessionJob = null
+        sessionWork = null
         if (old != null) {
             ledger.detach()
             closing = scope.launch(dispatchers.confined + NonCancellable) {
-                old.close()
-                oldJob?.cancel()
+                try {
+                    old.close()
+                } finally {
+                    oldJob?.cancel()
+                    working = null
+                    oldWork?.close()
+                }
             }
         }
         val isClosed = closing?.let { withTimeoutOrNull(STOP_LIMIT_MILLIS) { it.join() } != null } ?: true
@@ -357,11 +383,33 @@ class SyncCoordinator(
 
     private suspend fun switchOffFor(halted: SyncEngineState.Halted, halting: SyncSession) = exclusively {
         if (session === halting) {
-            save { it.copy(isEnabled = false) }
-            close()
             unsavedHalt = halted
+            close()
+            if (!saveOff()) savingOff = scope.launch(dispatchers.confined) {
+                // The next launch would go past the stop. The disk may only be full for a moment.
+                while (true) {
+                    delay(START_RETRY_MILLIS)
+                    if (exclusively { saveOff() } == true) break
+                }
+            }
             publish()
         }
+    }
+
+    /** Sync is off from now on, and why it is is saved with it. Requires [lifecycle]. */
+    private suspend fun saveOff(): Boolean {
+        val halted = unsavedHalt ?: return true
+        val isSaved = save { it.copy(isEnabled = false, unfinishedSwitch = null, switchedOffBy = halted.copy(problem = null)) }
+        if (isSaved) unsavedHalt = null
+        publish()
+        return isSaved
+    }
+
+    /** The user goes on after a stop nobody could save. What caused it stops the next round again. */
+    private fun passUnsavedHalt() {
+        unsavedHalt = null
+        savingOff?.cancel()
+        savingOff = null
     }
 
     private suspend fun reopen(): Deferred<SyncSession.RoundEnd>? {
@@ -377,20 +425,29 @@ class SyncCoordinator(
     }
 
     /** Runs [block] when no other change of the session does. It is not interrupted. `null` when that takes too long. */
-    private suspend fun <T : Any> exclusively(block: suspend () -> T): T? = withContext(dispatchers.confined) {
-        withLifecycle(onBusy = { null }) { withContext(NonCancellable) { block() } }
+    private suspend fun <T : Any> exclusively(isAtWork: Boolean = true, block: suspend () -> T): T? = withContext(dispatchers.confined) {
+        withLifecycle(isAtWork, onBusy = { null }) { withContext(NonCancellable) { block() } }
     }
 
-    /** Whoever is cancelled or timed out at the moment it gets the lock gives it back as well. */
-    private suspend fun <T> withLifecycle(onBusy: () -> T, block: suspend () -> T): T {
+    /**
+     * Whoever is cancelled or timed out at the moment it gets the lock gives it back as well.
+     *
+     * @param isAtWork `false` for what touches neither the sync files nor the library.
+     */
+    private suspend fun <T> withLifecycle(isAtWork: Boolean = true, onBusy: () -> T, block: suspend () -> T): T {
         var isHeld = false
+        var work: AutoCloseable? = null
+        var isReady = false
         try {
             withTimeoutOrNull(BUSY_LIMIT_MILLIS) {
                 lifecycle.lock()
                 isHeld = true
+                if (isAtWork) work = selection.activity.begin()
+                isReady = true
             }
-            return if (isHeld) block() else onBusy()
+            return if (isReady) block() else onBusy()
         } finally {
+            work?.close()
             if (isHeld) lifecycle.unlock()
         }
     }
@@ -412,13 +469,37 @@ class SyncCoordinator(
         scope.launch(dispatchers.confined) {
             vault.revision.map { vault.document?.kid }.distinctUntilChanged().drop(1).collect { vaultChanged() }
         }
+        exclusively { leaveRemovedProvider() }
         startIfNeeded()
     }
 
     /** What waited for the vault may go on now. */
-    private fun vaultChanged() {
+    private suspend fun vaultChanged() {
         publish()
         if (session?.engine?.state?.value is SyncEngineState.WaitingForVault) session?.request()
+        if (selection.current.provider != null && !selection.current.isEnabled) {
+            // Not work of sync: locking the vault leads here, right before the vault is removed.
+            exclusively(isAtWork = false) { leaveRemovedProvider() }
+        }
+    }
+
+    /**
+     * Selects no provider any more when sync is off and the connection is gone: nobody's library
+     * owns the vault of this device then, and it may make one. Its files stay, for a return. A
+     * vault that still needs that library keeps the provider selected. Requires [lifecycle].
+     *
+     * In Swift another provider is always selected; here there may be none.
+     */
+    private suspend fun leaveRemovedProvider() {
+        val provider = selection.current.provider ?: return
+        if (selection.current.isEnabled) return
+        try {
+            if (backends[provider]?.locationKey() != null) return
+        } catch (_: IOException) {
+            return
+        }
+        if (withContext(background) { vault.canLeaveLibrary() }) save { it.copy(provider = null, unfinishedSwitch = null, switchedOffBy = null) }
+        publish()
     }
 
     /** @return the round it began with, or `null` when sync runs already, is off or cannot start. */
@@ -438,22 +519,31 @@ class SyncCoordinator(
         if (isInForeground == isForeground) return@withContext
         isInForeground = isForeground
         session?.setPolling(isForeground)
+        if (unsavedHalt != null) exclusively { saveOff() }
         if (isForeground) session?.activated() ?: startIfNeeded()
     }
 
     /**
      * The app goes to the background with everything saved: a change that is still waiting for its
-     * pace is sent now.
+     * pace is sent now. A round that runs already is waited for, and so is a start.
      *
      * @return `false` when something may be unsent and trying again later may help. A stop only
      *   the user can end is no reason to try. Cancelling the caller does not stop the round.
      */
     suspend fun pushWaitingChange(): Boolean = withContext(dispatchers.confined) {
-        val current = session ?: return@withContext issue != SyncStartIssue.TEMPORARY
+        if (session == null) startIfNeeded()?.await()
+        val current = session ?: return@withContext !selection.current.isEnabled || isSettled(issue)
+        // The one that runs may have read the library before the last change. And a round may end in
+        // sync with something left for the next: the losing side of a conflict is sent first.
+        current.finishRunning()
         if (current.hasWaitingChange) current.request().await()
+        for (attempt in 1 until SETTLING_ROUNDS) {
+            if (current.engine.state.value !is SyncEngineState.Idle || !current.engine.hasUnsentChanges()) break
+            current.request().await()
+        }
         when (current.engine.state.value) {
             // It may have failed before it read the library, so the journal says nothing.
-            is SyncEngineState.Offline -> false
+            is SyncEngineState.Offline, is SyncEngineState.Syncing, is SyncEngineState.Disabled -> false
             is SyncEngineState.Idle -> !current.engine.hasUnsentChanges()
             else -> true
         }
@@ -465,9 +555,12 @@ class SyncCoordinator(
      * @return whether sync is off or this ended in sync; `false` means that trying again later may help.
      */
     suspend fun checkForChanges(): Boolean = withContext(dispatchers.confined) {
-        val round = startIfNeeded() ?: session?.request() ?: return@withContext issue != SyncStartIssue.TEMPORARY
-        round.await().state !is SyncEngineState.Offline
+        val round = startIfNeeded() ?: session?.request() ?: return@withContext !selection.current.isEnabled || isSettled(issue)
+        round.await().state.let { it !is SyncEngineState.Offline && it !is SyncEngineState.Disabled }
     }
+
+    /** Sync did not start, and trying again changes nothing. No issue: somebody is still at it. */
+    private fun isSettled(issue: SyncStartIssue?): Boolean = unsavedHalt != null || issue != null && issue != SyncStartIssue.TEMPORARY
 
     // What the user asks for
 
@@ -488,8 +581,14 @@ class SyncCoordinator(
             isEnabled && (current.provider == null || !selection.isReadable) -> SyncActionResult.NotRunning
             isEnabled == current.isEnabled && (session != null || !isEnabled) -> SyncActionResult.Done
             // A provider that is off is not in the middle of anything.
-            !save { it.copy(isEnabled = isEnabled, unfinishedSwitch = it.unfinishedSwitch.takeIf { isEnabled }) } -> SyncActionResult.NotSaved
+            !save {
+                it.copy(
+                    isEnabled = isEnabled, unfinishedSwitch = it.unfinishedSwitch.takeIf { isEnabled },
+                    switchedOffBy = it.switchedOffBy.takeUnless { isEnabled },
+                )
+            } -> SyncActionResult.NotSaved
             else -> {
+                if (isEnabled) passUnsavedHalt()
                 close()
                 openAndSync()
                 SyncActionResult.Done
@@ -554,6 +653,7 @@ class SyncCoordinator(
                         )
                     }
                     if (!isSaved) return@withContext SyncActionResult.NotSaved.also { openAndSync() }
+                    passUnsavedHalt()
                     phases.enter(SyncSwitchPhase.COMPARING_LIBRARIES)
                     isTaken = true
                     open(prepared, phases)
@@ -584,12 +684,17 @@ class SyncCoordinator(
         var round: Deferred<SyncSession.RoundEnd>? = null
         val result = exclusively {
             if (session != null) return@exclusively SyncActionResult.ActionUnavailable
+            // An engine that is still winding down writes the same files.
+            if (!close()) return@exclusively SyncActionResult.Busy
             val isDone = when {
                 store.state.value.phase == LibraryPhase.QUARANTINED -> recoverLibrary()
                 issue == SyncStartIssue.CHECKPOINT_UNREADABLE -> repairCheckpoint()
                 else -> true
             }
-            if (isDone) round = openAndSync()
+            if (isDone) {
+                passUnsavedHalt()
+                round = openAndSync()
+            }
             publish()
             if (isDone) SyncActionResult.Done else SyncActionResult.NotSynced
         } ?: SyncActionResult.Busy
@@ -609,7 +714,7 @@ class SyncCoordinator(
         val provider = selection.current.provider ?: return false
         return try {
             val locations = backends[provider]?.locationKey()?.let(storage::protocolLocations) ?: return false
-            CheckpointRepair(storage, locations, library, store.deviceId, io, background, now).run()
+            CheckpointRepair(storage, locations, library, fences, store.deviceId, io, background, now).run()
             true
         } catch (failure: SyncStartFailure) {
             issue = failure.issue
@@ -621,16 +726,14 @@ class SyncCoordinator(
         }
     }
 
-    /** A connection was made, changed or removed while sync ran, was off, or could not start. */
+    /**
+     * A connection was made, renewed, changed or removed while sync ran, was off, or could not
+     * start. An open one is opened again also at the same location: it has the old credentials.
+     */
     suspend fun connectionsChanged() {
         exclusively {
-            val current = session
-            val key = try {
-                selection.current.provider?.let { backends[it] }?.locationKey()
-            } catch (_: IOException) {
-                current?.locations?.locationKey
-            }
-            if (current == null || current.locations.locationKey != key) reopen()
+            leaveRemovedProvider()
+            reopen()
             publish()
         }
     }
@@ -638,11 +741,15 @@ class SyncCoordinator(
     // The setup of a Git library
 
     /**
-     * Git is what sync runs with. Not while sync is off: nothing then depends on the connection,
-     * and a device that knows no other provider could otherwise never change its repository. (In
-     * Swift the selection alone counts, and the way out is another provider.)
+     * Git is what sync runs with, or what its last round still runs with. Not while sync is off:
+     * nothing then depends on the connection, and a device that knows no other provider could
+     * otherwise never change its repository. (In Swift the selection alone counts, and the way
+     * out is another provider.)
      */
-    override val isGitActive: Boolean get() = selection.current.let { it.isEnabled && it.provider == SyncProviderId.GIT }
+    override val isGitActive: Boolean
+        get() = working == SyncProviderId.GIT || selection.current.let { it.isEnabled && it.provider == SyncProviderId.GIT }
+
+    override val isGitSelected: Boolean get() = selection.current.provider == SyncProviderId.GIT
 
     override val hasUnfinishedProviderSwitch: Boolean get() = switchingTo != null || selection.current.unfinishedSwitch != null
 
@@ -659,6 +766,8 @@ class SyncCoordinator(
     override val isWaitingForVault: Boolean
         get() = (status.value.state as? SyncRunState.Engine)?.state is SyncEngineState.WaitingForVault
 
+    override val heldRecords: Map<UUID, SyncHoldReason> get() = status.value.heldRecords
+
     override val attentionDetail: String?
         get() {
             val state = (status.value.state as? SyncRunState.Engine)?.state as? SyncEngineState.NeedsAttention
@@ -667,10 +776,19 @@ class SyncCoordinator(
 
     override suspend fun syncNow(): GitSyncRoundResult = withContext(dispatchers.confined) {
         val current = session ?: return@withContext GitSyncRoundResult.NOT_SYNCED
-        val end = current.request(bypassesBackoff = true).await()
-        val isSynced = resultOf(end) == SyncActionResult.Done && end.report.quarantined == 0 && end.report.deferred == 0 &&
-            !current.engine.hasUnsentChanges()
-        if (isSynced) GitSyncRoundResult.SYNCED else GitSyncRoundResult.NOT_SYNCED
+        // A conflict takes more than one: its copy, then the winner, then the proof that both are there.
+        repeat(SETTLING_ROUNDS) {
+            val end = current.request(bypassesBackoff = true).await()
+            val isSynced = resultOf(end) == SyncActionResult.Done && end.report.quarantined == 0 && end.report.deferred == 0
+            if (!isSynced) return@withContext GitSyncRoundResult.NOT_SYNCED
+            if (!current.engine.hasUnsentChanges()) {
+                if (current.engine.heldRecords.value.isEmpty()) return@withContext GitSyncRoundResult.SYNCED
+                // Whoever is told so reads [heldRecords] next.
+                publish()
+                return@withContext GitSyncRoundResult.HELD_BACK
+            }
+        }
+        GitSyncRoundResult.NOT_SYNCED
     }
 
     override suspend fun <T> withSyncStopped(block: suspend () -> T): T = withLifecycle(onBusy = { throw GitSyncBusyException() }) {
@@ -693,6 +811,9 @@ class SyncCoordinator(
         const val KEY_FINGERPRINT_FILE = "key-fingerprint"
 
         const val START_RETRY_MILLIS = 60_000L
+
+        /** How many rounds may follow each other until everything of this device is sent. */
+        const val SETTLING_ROUNDS = 3
 
         /** A round that does not answer its cancellation for this long is in a call that cannot be interrupted. */
         const val STOP_LIMIT_MILLIS = 15_000L

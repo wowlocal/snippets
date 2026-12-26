@@ -7,6 +7,7 @@ import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.merge.MergeRandom
 import com.khm.snippets.core.projection.TestVault
+import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.LibraryQuarantineMarker
 import com.khm.snippets.core.state.RecoveryClaimOwners
 import com.khm.snippets.core.sync.base.SyncBase
@@ -51,6 +52,10 @@ import java.util.UUID
  *   themselves: every user action is an event, a version is made knowing certain events, and
  *   whoever takes a version in learns them;
  * - all devices and the backend hold the same bytes, and nobody has anything left to send.
+ *
+ * Before the end some users have to help. What is in different vaults leaves them, because no
+ * device could compare it otherwise. What is too large to send is made smaller or deleted; until
+ * then the engine has to name it, and everything else must be the same everywhere.
  */
 internal class SimulatedWorld(
     private val random: MergeRandom,
@@ -72,6 +77,10 @@ internal class SimulatedWorld(
         val maximumRecords: Int = 5,
         /** Another app publishes records with old losing versions attached again, as the shipping Swift app does. */
         val reattaches: Boolean = false,
+        /** The vault of each device, or `null` for a device without one. By default all have the same if [secure]. */
+        val vaults: List<TestVault?>? = null,
+        /** Now and then somebody types a text that is close to the size limit, or above it. */
+        val large: Boolean = false,
     )
 
     val log = ArrayList<String>()
@@ -140,11 +149,12 @@ internal class SimulatedWorld(
 
     /** The library of the engine's own tests. */
     fun fileLibrary(device: Device): UserLibrary =
-        FileLibrary(device.disk, device.name, if (options.secure) TestVault.SHARED else null, device::now) { device.agreed() }
+        FileLibrary(device.disk, device.name, device.vault, device::now) { device.agreed() }
 
-    val devices = deviceNames.mapIndexed { index, name -> Device(name, skewMs = (index - 1) * 40_000L) }
+    val devices = deviceNames.mapIndexed { index, name -> Device(name, skewMs = (index - 1) * 40_000L, options.vaults?.get(index) ?: TestVault.SHARED.takeIf { options.vaults == null && options.secure })
+    }
 
-    inner class Device(val name: String, private val skewMs: Long) {
+    inner class Device(val name: String, private val skewMs: Long, val vault: TestVault?) {
         val disk = TestDisk()
         private val storage = StorageLocations(File("/nowhere/snippets-simulation/${UUID.randomUUID()}"))
         private val provider = storage.protocolLocations("0123456789abcdef0123456789abcdef")!!
@@ -227,8 +237,11 @@ internal class SimulatedWorld(
             return (journal ?: SyncJournal.EMPTY).projectionKnowledge(base).envelopes
         }
 
+        fun knowsAsSecure(id: UUID): Boolean =
+            listOf(agreed()[id], base?.envelope(id), library.sidecar?.envelopes?.get(id)).any { it?.secure == true }
+
         private suspend fun engine(): SyncEngine = engine ?: SyncEngine.open(
-            transport, ReadingLibrary(library, ::readLibrary), sealer, SyncEngineFiles(storage, provider, disk, lockTimeoutMillis = 5), name,
+            transport, ReadingLibrary(library, options.vaults != null, ::readLibrary), sealer, SyncEngineFiles(storage, provider, disk, lockTimeoutMillis = 5), name,
             owners, SyncEngineDispatchers(dispatcher, dispatcher), reported, followUpRounds = 2, now = ::now,
         ).also {
             engine = it
@@ -297,6 +310,17 @@ internal class SimulatedWorld(
             return result?.getOrElse { if (it is CancellationException) null else throw it }
         }
 
+        /** Everything a round can change for good. */
+        fun durable(): List<Any?> = listOf(
+            library.files, library.sidecar, disk.bytes(provider.baseFile)?.contentHashCode(), disk.bytes(provider.journalFile)?.contentHashCode(),
+        )
+
+        /** What the engine says it could not send. */
+        val held: Map<UUID, SyncHoldReason> get() = engine?.heldRecords?.value.orEmpty()
+
+        /** Every record as this device would send it. */
+        fun shown(): Map<UUID, SyncEnvelope> = library.projected(agreed())
+
         fun noteDeletion(id: UUID) {
             engine?.noteUserDeletions(setOf(id))
         }
@@ -356,8 +380,13 @@ internal class SimulatedWorld(
     }
 
     /** Tells the oracle when the engine reads the library. */
-    private class ReadingLibrary(private val inner: SyncLibraryAccess, private val onRead: (SyncLibrarySnapshot) -> Unit) : SyncLibraryAccess by inner {
-        override val supportsSecureConflictMaterialization get() = inner.supportsSecureConflictMaterialization
+    private class ReadingLibrary(
+        private val inner: SyncLibraryAccess,
+        /** As the app: it says yes also while it has no vault. */
+        private val alwaysSupportsCopies: Boolean,
+        private val onRead: (SyncLibrarySnapshot) -> Unit,
+    ) : SyncLibraryAccess by inner {
+        override val supportsSecureConflictMaterialization get() = alwaysSupportsCopies || inner.supportsSecureConflictMaterialization
         override suspend fun snapshot(agreedBase: SyncBase): SyncLibrarySnapshot = inner.snapshot(agreedBase).also(onRead)
 
         override suspend fun reviewRecoveredLibrary(agreedBase: SyncBase) = inner.reviewRecoveredLibrary(agreedBase)
@@ -468,13 +497,16 @@ internal class SimulatedWorld(
 
     private fun brief(record: WireRecord): String = brief(WireCodec.open(record, sealer))
 
-    private fun revealed(envelope: SyncEnvelope): String =
-        TestVault.SHARED.run { reveal(record(envelope.id, "").copy(sealed = contentOf(envelope)!!)) }
+    private fun revealed(envelope: SyncEnvelope): String {
+        val vault = if (envelope.x[SyncEnvelope.VAULT_KEY_ID_EXTENSION_KEY]?.textOrNull == TestVault.RIVAL.kid) TestVault.RIVAL else TestVault.SHARED
+        return vault.reveal(vault.record(envelope.id, "").copy(sealed = contentOf(envelope)!!))
+    }
 
     private fun brief(envelope: SyncEnvelope): String {
         val id = envelope.id.toString().takeLast(4)
         if (envelope.deleted) return "$id:deleted"
-        val text = if (envelope.secure) "(${revealed(envelope)})" else contentOf(envelope)
+        val body = if (envelope.secure) revealed(envelope) else contentOf(envelope)!!
+        val text = textOf(body).let { if (envelope.secure) "($it)" else it } + if (body.length > 1_000) "[${body.length}]" else ""
         return "$id:$text@${envelope.hlc.wallMs % 100_000}" + if (ConflictCopies.hasUnresolvedContentConflict(envelope)) "+carrier" else ""
     }
 
@@ -487,9 +519,13 @@ internal class SimulatedWorld(
         return event
     }
 
+    /** Deletions that proved nothing and were undone. */
+    private val undoneWithoutProof = HashSet<Triple<Device, UUID, String>>()
+
     private fun remove(device: Device, id: UUID, text: String, known: Set<Int>, event: Int, what: String) {
         // A recovered library keeps what it has until it was compared with everybody else's.
-        val isProvable = !isProofLost && devices.none { it.isRecovering }
+        // And a deletion that was undone and done again may be, for the engine, still the first one.
+        val isProvable = !isProofLost && devices.none { it.isRecovering } && Triple(device, id, text) !in undoneWithoutProof
         removals.add(Removal(device, text, id, event, known, "$what of $text on ${device.name}", isProvable))
     }
 
@@ -511,26 +547,43 @@ internal class SimulatedWorld(
 
     private fun text(device: Device) = "${device.name.take(1)}${++texts}".also(typed::add)
 
+    /** What somebody types: a [text] of its own and, now and then, very much after it. */
+    private fun body(text: String, secure: Boolean): String {
+        if (!options.large || !random.oneIn(3)) return text
+        // Sealed, a text takes a third more.
+        val limit = ConflictCopies.MAXIMUM_WIRE_CANONICAL_BYTES - RECORD_OVERHEAD
+        val size = when (random.int(4)) {
+            0 -> limit + 1_000
+            1 -> ConflictCopies.MAXIMUM_CONTENT_CONFLICT_VARIANT_BYTES - 2_000 + random.int(4_000)
+            else -> limit - random.int(600)
+        }
+        return text + LARGE_MARK + "x".repeat(if (secure) size / 4 * 3 else size)
+    }
+
+    private fun textOf(body: String): String = body.substringBefore(LARGE_MARK)
+
+    private fun textOn(device: Device, id: UUID): String = textOf(device.library.body(id))
+
     private suspend fun create(device: Device) {
         if (records >= options.maximumRecords) return
         val id = MergeFixtures.id(++records)
         val text = text(device)
-        val secure = options.secure && random.bool() && device.library.isUnlocked
+        val secure = device.library.vault != null && random.bool() && device.library.isUnlocked
         event(device, id)
         log("${device.name} creates ${id.toString().takeLast(4)}: $text${if (secure) " (secure)" else ""}")
-        device.library.add(id, text, name = "Record $records", keyword = "kw$records", secure = secure)
+        device.library.add(id, body(text, secure), name = "Record $records", keyword = "kw$records", secure = secure)
         expected[id] = text to "Record $records"
     }
 
-    private suspend fun editBody(device: Device, id: UUID) {
+    private suspend fun editBody(device: Device, id: UUID, maySurprise: Boolean = true) {
         if (device.library.isSecure(id) && !device.library.isUnlocked) return editDetails(device, id)
-        val old = device.library.body(id)
+        val old = textOn(device, id)
         val known = device.knows(id)
         val text = text(device)
         val event = event(device, id)
         log("${device.name} edits ${id.toString().takeLast(4)}: $old -> $text")
         remove(device, id, old, known, event, "replacement")
-        device.library.edit(id, body = text)
+        device.library.edit(id, body = if (maySurprise) body(text, device.library.isSecure(id)) else text)
         expected[id] = text to device.library.snippet(id).name
     }
 
@@ -545,7 +598,7 @@ internal class SimulatedWorld(
             val name = "Name ${events}"
             log("${device.name} renames ${id.toString().takeLast(4)}: $name")
             device.library.edit(id, name = name)
-            expected[id] = expected[id]?.copy(second = name) ?: (device.library.body(id) to name)
+            expected[id] = expected[id]?.copy(second = name) ?: (textOn(device, id) to name)
         } else {
             log("${device.name} pins ${id.toString().takeLast(4)}")
             device.library.edit(id, isPinned = !device.library.snippet(id).isPinned)
@@ -553,7 +606,7 @@ internal class SimulatedWorld(
     }
 
     private suspend fun move(device: Device, id: UUID) {
-        if (!options.secure || !device.library.isUnlocked) return editDetails(device, id)
+        if (device.library.vault == null || !device.library.isUnlocked) return editDetails(device, id)
         event(device, id)
         val wasSecure = device.library.isSecure(id)
         log("${device.name} ${if (wasSecure) "demotes" else "promotes"} ${id.toString().takeLast(4)}")
@@ -563,7 +616,13 @@ internal class SimulatedWorld(
     private suspend fun delete(device: Device, id: UUID) {
         // What a recovered library lacks before the review is not a deletion, and the app does not let anybody edit it.
         if (device.isQuarantined) return
-        val text = device.library.body(id)
+        // The deletion of a record the others know as sealed names its vault, and a device with
+        // another vault refuses it for good, as in Swift. So it leaves the vault first, and is sent.
+        if (options.vaults != null) {
+            if (device.library.isSecure(id)) return move(device, id)
+            if (device.knowsAsSecure(id)) return
+        }
+        val text = textOn(device, id)
         val known = device.knows(id)
         val event = event(device, id)
         val inApp = random.bool()
@@ -580,10 +639,11 @@ internal class SimulatedWorld(
         if (!device.library.restore(deleted)) return
         event(device, id)
         // Exactly the version that was there may go on, which knows of neither.
+        removals.filter { it.event == deletion && !it.isProvable }.mapTo(undoneWithoutProof) { Triple(it.device, it.id, it.text) }
         removals.removeAll { it.event == deletion }
         device.cancelDeletion(id)
-        log("${device.name} undoes the deletion of ${id.toString().takeLast(4)}: ${device.library.body(id)}")
-        expected[id] = device.library.body(id) to device.library.snippet(id).name
+        log("${device.name} undoes the deletion of ${id.toString().takeLast(4)}: ${textOn(device, id)}")
+        expected[id] = textOn(device, id) to device.library.snippet(id).name
     }
 
     // Playing
@@ -629,7 +689,12 @@ internal class SimulatedWorld(
                 when (random.int(if (options.resets) 11 else 10)) {
                     10 -> change(device)
                     in 0..4 -> user(device)
-                    5 -> if (options.secure) {
+                    5 -> if (device.library.vault == null) {
+                        if (options.vaults != null && random.oneIn(4)) {
+                            device.library.join(TestVault.SHARED)
+                            log("${device.name} gets the vault")
+                        }
+                    } else {
                         device.library.isUnlocked = !device.library.isUnlocked
                         log("${device.name} ${if (device.library.isUnlocked) "unlocks" else "locks"} its vault")
                     }
@@ -685,7 +750,7 @@ internal class SimulatedWorld(
         val faults = randomFaults()
         log("${device.name} syncs, $faults".replace(", dieAt=null, dieAfter=false", "").replace(Regex(", \\w+=(false|null)"), ""))
         val state = device.round(faults)
-        if (options.resets && state is SyncEngineState.Halted) {
+        if (state is SyncEngineState.Halted && (options.resets || isExpected(state))) {
             if (random.bool()) log("${device.name} reviews ${state.detail.code}: ${device.review(dieAt = 1 + random.int(8))}")
             return
         }
@@ -697,10 +762,96 @@ internal class SimulatedWorld(
         }
     }
 
+    private fun isExpected(stop: SyncEngineState.Halted) = options.vaults != null && stop.reason == HaltReason.VAULT_UNREADABLE
+
+    /** Rounds without faults, until none of them does anything. Not everybody has to be able to finish. */
+    private suspend fun calm() {
+        repeat(30) {
+            var isQuiet = true
+            for (device in devices) {
+                timeMs += 1
+                val before = device.durable()
+                var state = device.round()
+                if (state is SyncEngineState.Halted && isExpected(state)) {
+                    // The review only lifts the stop. Whether anything has changed shows in the next round.
+                    device.review()
+                    state = device.round()
+                }
+                if (state is SyncEngineState.Halted) {
+                    check(options.resets || isExpected(state)) { "${device.name} stopped: $state ${state.detail.arguments}" }
+                    if (!isExpected(state)) {
+                        device.review()
+                        isQuiet = false
+                    }
+                } else {
+                    check(state is SyncEngineState.Idle || state is SyncEngineState.WaitingForVault) { "${device.name} is $state" }
+                }
+                // A record that waits makes the feed start before it each time, so numbers say nothing.
+                if (device.durable() != before) isQuiet = false
+            }
+            if (isQuiet) return
+        }
+        error("the devices never come to rest: ${devices.map { "${it.name} ${it.journal}" }}")
+    }
+
+    /** Everybody takes everything out of the vaults. */
+    private suspend fun leaveVaults() {
+        repeat(12) {
+            calm()
+            val sealed = devices.flatMap { device -> device.library.liveIds.filter(device.library::isSecure).map { device to it } }
+            if (sealed.isEmpty()) return
+            for ((device, id) in sealed.distinctBy { it.second }) move(device, id)
+        }
+        error("something never leaves the vaults")
+    }
+
+    /** What is held back is named, all the rest is everywhere, and then the users make it smaller. */
+    private suspend fun resolveHeld() {
+        repeat(20) {
+            calm()
+            val held = held()
+            val everywhere = devices.flatMap { device -> device.library.liveIds.map { textOn(device, it) } } +
+                held.values.filter { !it.deleted }.map { textOf(if (it.secure) revealed(it) else contentOf(it)!!) }
+            val lost = typed - removals.mapTo(HashSet()) { it.text } - everywhere.toSet()
+            check(lost.isEmpty()) { "lost while something is held back: $lost" }
+            for (device in devices) {
+                val unsent = device.shown().filter { (id, envelope) -> held[id]?.envelopeHash() != envelope.envelopeHash() }.keys
+                check(device.held.keys.containsAll(unsent)) { "${device.name} does not say that it keeps back ${unsent - device.held.keys}" }
+                val shown = device.library.liveIds
+                // Deleted here, but it was the copy of a conflict, and the rest of that has to go out first.
+                val waiting = device.journal?.conflictDependencies.orEmpty()
+                    .map { (sourceId, edge) -> edge.requirements.values.map { it.copyId } + sourceId }
+                    .filter { ids -> ids.any { it in device.held } }.flatten()
+                    .filter { device.journal?.entry(it)?.desired?.deleted == true }
+                val gone = held.filterValues { !it.deleted }.keys - shown - device.held.keys - waiting.toSet()
+                check(gone.isEmpty()) {
+                    val journal = device.journal
+                    "${device.name} lacks $gone; it holds back ${device.held}, wants ${gone.map { journal?.entry(it) }}, " +
+                        "waits ${journal?.conflictDependencies?.map { (id, edge) -> id to edge.requirements.values.map { it.copyId } }}"
+                }
+            }
+            val stuck = devices.filter { it.held.isNotEmpty() }
+            if (stuck.isEmpty()) return
+            for (device in stuck) for ((id, reason) in device.held) {
+                if (id !in device.library.liveIds) continue
+                log("${device.name} cannot send ${id.toString().takeLast(4)}: $reason")
+                val waitsForCopy = device.journal!!.dependency(id)?.requirements.orEmpty().values.any { it.copyId in device.held }
+                when {
+                    reason == SyncHoldReason.RECORD_TOO_LARGE -> if (random.oneIn(3)) delete(device, id) else editBody(device, id, maySurprise = false)
+                    // The other version is too large to be kept beside this one, whatever this one is.
+                    !waitsForCopy -> delete(device, id)
+                }
+            }
+        }
+        error("something is always held back: ${devices.map { "${it.name} ${it.held}" }}")
+    }
+
     /** Faultless rounds until nobody has anything to send. */
     suspend fun settle(limit: Int = 40) {
         log("-- everything settles")
         for (device in devices) device.library.isUnlocked = true
+        if (options.vaults != null) leaveVaults()
+        if (options.large) resolveHeld()
         repeat(limit) {
             var isQuiet = true
             for (device in devices) {
@@ -752,7 +903,7 @@ internal class SimulatedWorld(
             }
             check(live.values.none { ConflictCopies.hasUnresolvedContentConflict(it.cleaned()) }) { "a losing body is still inside its record" }
         }
-        val bodies = devices[0].library.bodies()
+        val bodies = devices[0].library.bodies().mapValues { textOf(it.value) }
         val removed = removals.mapTo(HashSet()) { it.text }
         val lost = typed - removed - bodies.values.toSet()
         check(lost.isEmpty()) { "lost: $lost" }
@@ -771,5 +922,12 @@ internal class SimulatedWorld(
             val shown = bodies.mapValues { (id, text) -> text to devices[0].library.snippet(id).name }
             check(shown == expected) { "expected $expected, got $shown" }
         }
+    }
+
+    private companion object {
+        const val LARGE_MARK = "~"
+
+        /** About what a record takes besides its text. */
+        const val RECORD_OVERHEAD = 560
     }
 }

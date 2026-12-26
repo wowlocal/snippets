@@ -79,7 +79,8 @@ object SecureConflictMaterializer {
         nonces: NonceSource = NonceSource.System,
     ): Result {
         val variants = try {
-            ConflictCopies.validateContentConflictExtensions(envelope)
+            // The source with its losing versions never travels, so it may be of any size.
+            ConflictCopies.validateContentConflictMembers(envelope)
             ConflictCopies.secureContentConflictVariants(envelope)
         } catch (_: MergeFailure) {
             throw Failure.MalformedVariant()

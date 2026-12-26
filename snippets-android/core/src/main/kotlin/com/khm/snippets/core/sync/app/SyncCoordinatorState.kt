@@ -2,12 +2,14 @@ package com.khm.snippets.core.sync.app
 
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.sync.engine.SyncEngineState
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncFetch
 import com.khm.snippets.core.sync.transport.SyncSubmission
 import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.wire.WireRecord
+import java.util.UUID
 
 /** What sync is doing. Data only; the app phrases it. */
 sealed class SyncRunState {
@@ -44,6 +46,11 @@ data class SyncCoordinatorStatus(
     val vaultWait: SyncVaultWait? = null,
     /** The library this device syncs with has been fetched completely at least once. */
     val hasFetchedLibrary: Boolean = false,
+    /**
+     * The snippets that stay on this device, for a screen to name, while everything else is synced
+     * and [state] says so. An id need not be in the library: the backend may hold one that is too large.
+     */
+    val heldRecords: Map<UUID, SyncHoldReason> = emptyMap(),
 )
 
 /** How something the user asked for ended. */

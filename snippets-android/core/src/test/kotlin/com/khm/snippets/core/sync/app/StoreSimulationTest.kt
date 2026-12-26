@@ -1,6 +1,5 @@
 package com.khm.snippets.core.sync.app
 
-import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.sync.engine.SimulatedHistories
 
 /**
@@ -10,7 +9,7 @@ import com.khm.snippets.core.sync.engine.SimulatedHistories
  */
 class StoreSimulationTest : SimulatedHistories({ device, storage ->
     StoreLibrary(
-        device.disk, storage, device.name, if (options.secure) TestVault.SHARED else null, dispatcher,
+        device.disk, storage, device.name, device.vault, dispatcher,
         storage.protocolLocations("0123456789abcdef0123456789abcdef")!!, device::now,
     )
 })

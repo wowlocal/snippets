@@ -35,10 +35,18 @@ interface VaultProviderPolicy {
     /** Whether sync is switched on. Removing the vault from this device is refused while it is. */
     val syncIsEnabled: Boolean
 
+    /**
+     * Holds sync off. `null` while anything of it is at work, also after it was switched off: a
+     * round that is winding down still writes what it knew when it began. Until the result is
+     * closed, nothing of sync begins.
+     */
+    fun holdSyncOff(): AutoCloseable?
+
     /** A device with no provider: it creates and owns its vault. */
     object LocalOnly : VaultProviderPolicy {
         override val libraryOwnsVault: Boolean get() = false
         override val syncIsEnabled: Boolean get() = false
+        override fun holdSyncOff(): AutoCloseable = AutoCloseable {}
     }
 }
 

@@ -6,6 +6,7 @@ import com.khm.snippets.android.ui.model.ProblemSeverity
 import com.khm.snippets.core.git.GitRecoveryCode
 import com.khm.snippets.core.git.GitSetupFailure
 import com.khm.snippets.core.git.GitSshHost
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.vault.VaultAuthenticationResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +27,7 @@ class GitFailureTextTest {
                 UUID::class.java -> UUID.randomUUID()
                 String::class.java -> "github.com/me/library"
                 Int::class.javaPrimitiveType -> 2
+                Map::class.java -> mapOf(UUID.randomUUID() to SyncHoldReason.RECORD_TOO_LARGE)
                 VaultAuthenticationResult::class.java -> VaultAuthenticationResult.FAILED
                 else -> error("no value for $parameter of ${type.simpleName}")
             }
@@ -38,8 +40,8 @@ class GitFailureTextTest {
 
     @Test
     fun everyFailureHasItsOwnSentence() {
-        assertEquals(49, failures.size)
-        assertEquals(49, failures.map { it.code }.distinct().size)
+        assertEquals(50, failures.size)
+        assertEquals(50, failures.map { it.code }.distinct().size)
         for (failure in failures) {
             for (hasOthers in listOf(false, true)) {
                 val text = SourceStrings.resolve(GitFailureText.message(failure, hasOthers))
@@ -75,6 +77,7 @@ class GitFailureTextTest {
             setOf(
                 "unreachable", "rate_limited", "library_exists", "library_changed", "recovery_code_required", "busy", "switch_in_progress",
                 "ssh_host_key_unknown", "vault_authentication", "sync_before_secure_setup", "sync_before_rotation", "pending_secure_conflicts",
+                "held_records",
             ),
             warnings,
         )

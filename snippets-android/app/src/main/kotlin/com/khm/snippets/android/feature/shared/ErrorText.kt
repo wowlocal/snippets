@@ -25,6 +25,7 @@ fun vaultErrorText(error: VaultError): UiText = when (error) {
     VaultError.NoRecoveryKey -> uiText(R.string.error_recovery_key_none)
     VaultError.RecoveryKeyMismatch -> uiText(R.string.error_recovery_key_mismatch)
     VaultError.SyncIsOn -> uiText(R.string.error_vault_sync_is_on)
+    VaultError.SyncIsFinishing -> uiText(R.string.error_vault_sync_is_finishing)
     VaultError.WriteFailed -> uiText(R.string.error_vault_write_failed)
     VaultError.SetupChanged, VaultError.Unknown -> uiText(R.string.error_generic)
 }

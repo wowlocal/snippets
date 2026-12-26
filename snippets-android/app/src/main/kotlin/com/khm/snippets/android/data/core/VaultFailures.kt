@@ -27,9 +27,8 @@ internal fun vaultErrorOf(failure: SecureSnippetStore.Failure): VaultError = whe
     is SecureSnippetStore.Failure.InvalidUtf8 -> VaultError.InvalidText
     is SecureSnippetStore.Failure.VaultKeyMissing -> VaultError.KeyNotOnDevice
     is SecureSnippetStore.Failure.LibraryVaultSetupRequired -> VaultError.GitVaultSetupRequired
-    is SecureSnippetStore.Failure.ForgetRequiresSyncOff,
-    is SecureSnippetStore.Failure.ForgetWaitForSync,
-    -> VaultError.SyncIsOn
+    is SecureSnippetStore.Failure.ForgetRequiresSyncOff -> VaultError.SyncIsOn
+    is SecureSnippetStore.Failure.ForgetWaitForSync -> VaultError.SyncIsFinishing
     is SecureSnippetStore.Failure.VaultUnreadable -> VaultError.Unknown
 }
 

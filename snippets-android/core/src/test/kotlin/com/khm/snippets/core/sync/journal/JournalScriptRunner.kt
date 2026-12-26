@@ -245,7 +245,12 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
         }
         lines += "F ${journal.reviewedRecoveryFingerprint ?: "-"}"
         for (envelope in pending()) lines += "P ${envelope.id} ${short(envelope)} ${text(journal.offeredSnapshot(envelope))}"
-        for ((id, envelope) in journal.projectionKnowledge(base).envelopes.toSortedMap(ConflictCopies.idOrder)) lines += "K $id ${short(envelope)}"
+        // Swift also counts the source of a losing version that waits to be sealed.
+        val unapplied = journal.conflictDependencies.filter { (id, edge) ->
+            id !in journal.entries && id !in journal.copyOwners && edge.sourceOffered == null && edge.requirements.values.any { it.snapshot == null }
+        }.mapValues { it.value.sourceSnapshot }
+        val knowledge = (journal.projectionKnowledge(base).envelopes + unapplied).toSortedMap(ConflictCopies.idOrder)
+        for ((id, envelope) in knowledge) lines += "K $id ${short(envelope)}"
         for (resolution in journal.carrierResolutions(current)) {
             lines += "C ${resolution.sourceId} ${resolution.expected.size} ${short(resolution.resolvedEnvelope)}"
         }

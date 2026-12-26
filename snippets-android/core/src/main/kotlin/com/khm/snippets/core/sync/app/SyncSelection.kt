@@ -6,8 +6,11 @@ import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.ProtocolLocations
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.state.DurableFileIo
+import com.khm.snippets.core.state.HaltDetail
+import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.StrictDecodeFailure
 import com.khm.snippets.core.state.StrictObject
+import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.vault.VaultProviderPolicy
 import java.io.File
 import java.io.IOException
@@ -34,8 +37,11 @@ data class SyncSelection(
      * journal the vault has to respect, also while sync is off.
      */
     val location: String? = null,
+    /** The stop that switched sync off, because it could not be saved itself. Explained until sync is switched on again. */
+    val switchedOffBy: SyncEngineState.Halted? = null,
 ) {
     init {
+        require(switchedOffBy == null || !isEnabled) { "sync that is on was not switched off" }
         require(!isEnabled || provider != null) { "sync needs a provider" }
         require(unfinishedSwitch == null || unfinishedSwitch.target == provider) { "a switch names the selected provider" }
     }
@@ -79,19 +85,60 @@ class SelectionStore(private val storage: StorageLocations, private val io: Dura
         override val libraryOwnsVault: Boolean
             get() = known.let { !it.isReadable || it.selection.provider == SyncProviderId.GIT || it.selection.provider == SyncProviderId.ICLOUD }
         override val syncIsEnabled: Boolean get() = known.let { !it.isReadable || it.selection.isEnabled }
+        override fun holdSyncOff(): AutoCloseable? = activity.holdOff()
     }
+
+    /** What the coordinator does with this selection. */
+    internal val activity = SyncActivity()
 
     /** Base and journal of the library sync last ran with. */
     val activeLocations: ProtocolLocations? get() = current.location?.let(storage::protocolLocations)
 
-    /** Durable when it returns. When it throws, the selection is the one before. */
+    /**
+     * Durable when it returns, but for one case: a write that reported a failure, landed, and could
+     * not be taken back counts as made. When it throws, the selection is the one before, also for
+     * the next launch.
+     */
     @Throws(IOException::class)
     fun change(next: (SyncSelection) -> SyncSelection): SyncSelection = synchronized(lock) {
         val selection = next(known.selection)
         if (known.isReadable && selection == known.selection) return selection
-        io.writeAtomically(encode(selection), file, storage.tmpFolder)
+        val before = io.read(file)
+        try {
+            io.writeAtomically(encode(selection), file, storage.tmpFolder)
+        } catch (failure: IOException) {
+            // It may have landed all the same, and the next launch would do what was refused here.
+            if (hasLanded(selection) && !takeBack(before)) return adopt(selection)
+            throw failure
+        }
+        adopt(selection)
+    }
+
+    private fun adopt(selection: SyncSelection): SyncSelection {
         known = Known(selection, isReadable = true)
-        selection
+        return selection
+    }
+
+    private fun hasLanded(selection: SyncSelection): Boolean =
+        (io.read(file) as? FileRead.Bytes)?.data.contentEquals(encode(selection))
+
+    /** @return `false` when the file still says what could not be saved. */
+    private fun takeBack(before: FileRead): Boolean {
+        try {
+            when (before) {
+                is FileRead.Bytes -> io.writeAtomically(before.data, file, storage.tmpFolder)
+                is FileRead.Missing -> io.removeDurably(file)
+                is FileRead.Unreadable -> return false
+            }
+        } catch (_: IOException) {
+            // This one may have landed as well.
+            return when (val now = io.read(file)) {
+                is FileRead.Bytes -> before is FileRead.Bytes && now.data.contentEquals(before.data)
+                is FileRead.Missing -> before is FileRead.Missing
+                is FileRead.Unreadable -> false
+            }
+        }
+        return true
     }
 
     /** Reads a file that could not be read again. */
@@ -111,6 +158,7 @@ class SelectionStore(private val storage: StorageLocations, private val io: Dura
 
     internal companion object {
         private const val SCHEMA_VERSION = 1L
+        private val MEMBERS = setOf("schemaVersion", "isEnabled", "provider", "location", "switch", "stop")
 
         fun encode(selection: SyncSelection): ByteArray {
             val members = linkedMapOf<String, JsonValue>(
@@ -128,12 +176,21 @@ class SelectionStore(private val storage: StorageLocations, private val io: Dura
                     ),
                 )
             }
+            selection.switchedOffBy?.let { stop ->
+                members["stop"] = JsonValue.Object(
+                    mapOf(
+                        "reason" to JsonValue.Text(stop.reason.rawValue),
+                        "code" to JsonValue.Text(stop.detail.code),
+                        "arguments" to JsonValue.Object(stop.detail.arguments.mapValues { JsonValue.Text(it.value) }),
+                    ),
+                )
+            }
             return CanonicalJson.encode(JsonValue.Object(members))
         }
 
         @Throws(StrictDecodeFailure::class)
         fun decode(data: ByteArray): SyncSelection {
-            val root = StrictObject(StrictObject.parseDocument(data), "", setOf("schemaVersion", "isEnabled", "provider", "location", "switch"))
+            val root = StrictObject(StrictObject.parseDocument(data), "", MEMBERS)
             if (root.long("schemaVersion") != SCHEMA_VERSION) StrictObject.fail(StrictDecodeFailure.Kind.INVALID_VALUE, "schemaVersion")
             fun provider(from: StrictObject, key: String): SyncProviderId? = from.optionalString(key)?.let { name ->
                 SyncProviderId.entries.firstOrNull { it.storedName == name }
@@ -146,10 +203,22 @@ class SelectionStore(private val storage: StorageLocations, private val io: Dura
                 ProviderSwitch(required(found, "source"), required(found, "target"), found.string("targetLocation"))
             }
             return try {
-                SyncSelection(provider(root, "provider"), root.bool("isEnabled"), switch, root.optionalString("location"))
+                val stop = root.optional("stop")?.let { stop(StrictObject(it, "stop", setOf("reason", "code", "arguments"))) }
+                SyncSelection(provider(root, "provider"), root.bool("isEnabled"), switch, root.optionalString("location"), stop)
             } catch (_: IllegalArgumentException) {
                 StrictObject.fail(StrictDecodeFailure.Kind.INCONSISTENT, "")
             }
+        }
+
+        private fun stop(from: StrictObject): SyncEngineState.Halted {
+            val reason = HaltReason.fromRawValue(from.string("reason"))
+                ?: StrictObject.fail(StrictDecodeFailure.Kind.INVALID_VALUE, from.pathOf("reason"))
+            val arguments = from.required("arguments").objectOrNull
+                ?: StrictObject.fail(StrictDecodeFailure.Kind.WRONG_TYPE, from.pathOf("arguments"))
+            val texts = arguments.mapValues { (_, value) ->
+                value.textOrNull ?: StrictObject.fail(StrictDecodeFailure.Kind.WRONG_TYPE, from.pathOf("arguments"))
+            }
+            return SyncEngineState.Halted(reason, HaltDetail.of(from.string("code"), texts))
         }
     }
 }

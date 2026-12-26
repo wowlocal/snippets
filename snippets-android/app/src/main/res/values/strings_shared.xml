@@ -42,6 +42,7 @@
     <string name="error_vault_invalid_text">The secure snippet does not contain valid text.</string>
     <string name="error_vault_write_failed">It could not be saved on this device. Nothing was changed. Try again, and free some space if the storage is full.</string>
     <string name="error_vault_sync_is_on">Turn off sync first.</string>
+    <string name="error_vault_sync_is_finishing">Sync is still finishing. Try again in a moment.</string>
     <string name="error_auth_not_approved">Snippets couldn’t confirm it’s you. Nothing was changed.</string>
     <string name="error_recovery_key_typo">That recovery key has a typo in it.</string>
     <string name="error_recovery_key_character">“%1$s” is not part of a recovery key.</string>
