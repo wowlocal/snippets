@@ -710,7 +710,7 @@ class SwiftEngineInteropTest {
             val (mine, swift) = worlds.zip(results, compare)
             if (mine != swift) {
                 val (ourSends, theirSends) = worlds.zip(results, sent)
-                if (ordersAKnownPairAgain(results[0].traces, results[1].traces, ourSends, theirSends)) {
+                if (ordersAKnownPairAgain(results[0].traces, results[1].traces, ourSends, theirSends, isPartial = faults.acceptAtMost != null)) {
                     case.events += SWIFT_RESENDS
                     return false
                 }
@@ -774,7 +774,14 @@ class SwiftEngineInteropTest {
      * the first version of the copy included; this side sends what has changed. Only what was
      * sent of such a pair may differ, and with it a clock; never what a library shows.
      */
-    private fun ordersAKnownPairAgain(ours: Traces, theirs: Traces, ourSends: List<String>, theirSends: List<String>): Boolean {
+    private fun ordersAKnownPairAgain(
+        ours: Traces,
+        theirs: Traces,
+        ourSends: List<String>,
+        theirSends: List<String>,
+        /** The backend took only the first few of a batch, so the order in it decided about other records as well. */
+        isPartial: Boolean,
+    ): Boolean {
         fun envelope(line: String) = SyncEnvelope.parse(MergeFixtures.unhex(line.substringBefore('@')))
         fun shown(library: List<String>) = library.map(::envelope).map { Triple(it.id, contentOf(it), it.fields!!.name) }
         if (shown(ours.library) != shown(theirs.library) || ours.state != theirs.state) return false
@@ -782,6 +789,7 @@ class SwiftEngineInteropTest {
             .flatMapTo(HashSet()) { listOf(it.id, ConflictCopies.conflictCopyProvenance(it)!!.sourceId) }
         fun others(lines: List<String>) = lines.map { it.substringBefore('@') }.filter { envelope(it).id !in pairs }
         fun otherEdges(traces: Traces) = traces.edges.filter { UUID.fromString(it) !in pairs }
+        if (isPartial) return ours.edges != theirs.edges && pairs.containsAll((ours.edges + theirs.edges).map(UUID::fromString))
         return pairs.isNotEmpty() && others(ourSends) == others(theirSends) && others(ours.pending) == others(theirs.pending) &&
             others(ours.base) == others(theirs.base) && others(ours.desired) == others(theirs.desired) && otherEdges(ours) == otherEdges(theirs)
     }
