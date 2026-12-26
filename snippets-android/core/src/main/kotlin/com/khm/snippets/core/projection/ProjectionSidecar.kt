@@ -13,6 +13,7 @@ import com.khm.snippets.core.sync.base.SyncBaseFile
 import com.khm.snippets.core.sync.base.SyncBaseLoad
 import com.khm.snippets.core.sync.base.SyncBaseWrite
 import com.khm.snippets.core.wire.SyncEnvelope
+import java.io.IOException
 import java.util.UUID
 
 /**
@@ -166,6 +167,18 @@ class ProjectionSidecarFile(
     /** [write] for a caller inside a library transaction. */
     fun writeWhileHolding(held: LibraryGuard.Held, sidecar: ProjectionSidecar): SyncBaseWrite =
         baseFile.writeWhileHolding(held, sidecar.base)
+
+    /** [write] for a caller inside a library transaction that has no [LibraryGuard.Held] to show, such as a move between the files. */
+    @Throws(IOException::class)
+    internal fun writeInsideTransaction(sidecar: ProjectionSidecar) {
+        check(guard.isHeld) { "the library guard must be held" }
+        when (val written = baseFile.writeInsideTransaction(sidecar.base)) {
+            is SyncBaseWrite.Written -> Unit
+            is SyncBaseWrite.Failed -> throw written.failure
+            is SyncBaseWrite.NotEncodable -> throw IOException("the sidecar cannot be encoded", written.failure)
+            is SyncBaseWrite.Busy -> error("no lock was asked for")
+        }
+    }
 
     /**
      * Writes [sidecar] only while the file still holds what [read] returned as [expected].

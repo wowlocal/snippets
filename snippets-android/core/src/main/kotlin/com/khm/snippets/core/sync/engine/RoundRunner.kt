@@ -76,6 +76,8 @@ internal class RoundRunner(
     private val scopes: ScopeReconciler,
     private val owedCopies: OwedCopies,
     private val deletionIntents: DeletionIntents,
+    /** Set while records are still sealed with an earlier key; called once everything is staged for the new one. */
+    private var keyAdopted: (suspend () -> Unit)?,
 ) {
     private val store get() = context.store
     private val library get() = context.library
@@ -96,6 +98,11 @@ internal class RoundRunner(
     /** Finishes what an earlier round or a recovery left undone. `false` when the round must wait for it. */
     private suspend fun prepare(scope: RoundScope, round: RoundOutcome): Boolean {
         if (context.base.requiresNonDestructiveLibraryMerge && !mergeRecoveredLibrary(scope, round)) return false
+        keyAdopted?.let { adopted ->
+            if (!round.accept(stageTransportRekey())) return false
+            withContext(NonCancellable) { adopted() }
+            keyAdopted = null
+        }
         if (context.base.requiresTransportFullResync) {
             // The transport key changed, or the vault was forgotten: the journal has everything
             // already, and the versions in the base stay valid.
@@ -106,6 +113,26 @@ internal class RoundRunner(
         store.establish()
         round.waiting += owedCopies.seal()
         return round.accept(owedCopies.install())
+    }
+
+    /**
+     * The transport key is another one than the last round had
+     * (`discardAgreedBaseIfWireKeyChanged` in `SyncCoordinator.swift`, which does this before it
+     * makes an engine). What the backend has can be read by nobody who has only the new key, and
+     * the base would say for ever that it is agreed. So every confirmed record becomes an offer
+     * against the generation it has there, and the feed starts over.
+     *
+     * The journal, the base, and only then the note that the key was adopted: a crash in between
+     * stages the same again.
+     */
+    private suspend fun stageTransportRekey(): ApplyOutcome {
+        if (!context.base.holdsCheckpointFacts && context.journal.isEmpty) return ApplyOutcome.NOTHING
+        val owed = owedCopies.finishBeforeReset(inferAbsences = true)
+        if (!owed.isComplete) return owed
+        val current = reconcileWithIntents { it }
+        store.persist(context.computeGraph { context.journal.prepareForTransportRekey(current, context.base) })
+        store.persist(context.compute { context.base.stagingTransportRekey() })
+        return owed
     }
 
     /** Counts [outcome], and says whether the round may go on. */
@@ -239,9 +266,11 @@ internal class RoundRunner(
     private suspend fun reconcileWithIntents(repair: EngineContext.(SyncJournal) -> SyncJournal): Map<UUID, SyncEnvelope> {
         val knowledge = store.knowledge()
         // Noted before the library is read. A deletion asked for later may not be in this
-        // reading, and must keep its mark for the round that sees it.
-        val intents = deletionIntents.noted
+        // reading, and must keep its mark for the round that sees it. A library that changes on
+        // other threads says itself which it knew.
+        val noted = deletionIntents.noted
         val reading = library.snapshot(knowledge)
+        val intents = reading.userDeletions ?: noted
         store.persist(
             context.computeGraph { with(context) { repair(journal).reconciledWith(reading, deletionIntents = intents) } },
         )

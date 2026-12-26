@@ -152,6 +152,18 @@ class LibrarySyncFailure(val problem: Problem, cause: Throwable? = null) :
 
         /** A secure body did not authenticate, or its keyed hash is not the one it came with. */
         SECURE_BODY_REFUSED(HaltReason.LOCAL_LIBRARY_QUARANTINED),
+
+        /** The library is quarantined and waits for the user's Check Again. */
+        LIBRARY_QUARANTINED(HaltReason.LOCAL_LIBRARY_QUARANTINED),
+
+        /** `snippets.json` is there and is no library any more. The next launch quarantines it. */
+        LIBRARY_UNREADABLE(HaltReason.LOCAL_LIBRARY_QUARANTINED),
+
+        /** The projection sidecar is of another schema. */
+        SIDECAR_SCHEMA_UNSUPPORTED(HaltReason.SCHEMA_TOO_NEW),
+
+        /** The projection sidecar cannot be read. It may hold the only copy of a losing version. */
+        SIDECAR_UNREADABLE(HaltReason.LOCAL_LIBRARY_QUARANTINED),
     }
 }
 
