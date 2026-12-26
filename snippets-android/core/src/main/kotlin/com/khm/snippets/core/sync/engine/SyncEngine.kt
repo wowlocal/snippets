@@ -219,11 +219,13 @@ class SyncEngine private constructor(
     /**
      * Swift stops after [followUpRounds], also in the middle of a conflict, and says "synced". Such a
      * chain is followed to its end here, as long as each round does a part of it: some of it can be
-     * sent only after the next reading of the library. What the user types meanwhile is no such chain.
+     * sent only after the next reading of the library. The first part may be that reading alone: a losing
+     * version came back with a snippet the user restored, and nothing was offered yet. What the user types
+     * meanwhile is no such chain.
      */
     private suspend fun mayFollow(last: RoundOutcome, followUps: Int): Boolean =
         last.settledOffers > 0 && followUps < followUpRounds && hasPendingChanges() ||
-            (last.settledOffers > 0 || last.changed.isNotEmpty()) && followUpRounds > 0 && followUps < LONGEST_CHAIN &&
+            (last.settledOffers > 0 || last.changed.isNotEmpty() || followUps == 0 && last.refused.isEmpty()) && followUpRounds > 0 && followUps < LONGEST_CHAIN &&
             context.isLeftOver(last)
 
     private suspend fun hasPendingChanges(): Boolean = context.sendable().isNotEmpty()
