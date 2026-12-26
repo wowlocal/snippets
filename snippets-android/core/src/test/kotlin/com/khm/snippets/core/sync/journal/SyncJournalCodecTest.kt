@@ -51,6 +51,7 @@ class SyncJournalCodecTest {
         val entry = Entry(
             edited, Offered(offered, 2, version("v1")), 3, plainEnvelope(id(1), 150, DEVICE_A, "reviewed"), true,
             plainEnvelope(id(1), 100, DEVICE_A, "older"), plainEnvelope(id(1), 120, DEVICE_A, "older offer"),
+            SyncJournal.Seen(plainEnvelope(id(1), 130, DEVICE_B, "seen"), "b".repeat(64)),
         )
         val absent = Entry(plainEnvelope(id(2), 100, DEVICE_A, "known absence"), null, 1, null, true)
         val settled = SyncJournal.EMPTY.stageConflictDependency(plain.source, listOf(plain.copy)).markOffered(listOf(plain.copy))
@@ -83,6 +84,23 @@ class SyncJournalCodecTest {
             SyncJournalCodec.decode(utf8("{\"schemaVersion\":5,\"entries\":{},\"conflictDependencies\":{}}")),
         )
         assertTrue(decoded.entry(id(2))!!.reviewedLocalSnapshotKnown && !decoded.entry(id(2))!!.reviewedLocalExistence)
+    }
+
+    @Test
+    fun theSeenVersionOfAnEntryIsChecked() {
+        val entry = Entry(plainEnvelope(id(1), 300, DEVICE_A, "desired"), null, 1)
+        val live = plainEnvelope(id(1), 200, DEVICE_B, "seen")
+        fun journal(seen: SyncJournal.Seen) =
+            SyncJournal(mapOf(id(1) to Entry(entry.desired, null, 1, seen = seen)), emptyMap(), null)
+        val withoutBase = journal(SyncJournal.Seen(live, null))
+        assertEquals(withoutBase, SyncJournalCodec.decode(SyncJournalCodec.encode(withoutBase)))
+        for ((label, seen) in listOf(
+            "another record" to SyncJournal.Seen(plainEnvelope(id(2), 200, DEVICE_B, "seen"), null),
+            "a deletion" to SyncJournal.Seen(SyncEnvelope.tombstone(id(1), secure = false, hlc = live.hlc, origin = DEVICE_B), null),
+            "no hash" to SyncJournal.Seen(live, "B".repeat(64)),
+        )) {
+            assertFailsWith<SyncJournalCodec.EncodeFailure>(label) { SyncJournalCodec.encode(journal(seen)) }
+        }
     }
 
     /** Written only while an apply is unfinished, so that a settled journal is the same document as before. */
@@ -132,7 +150,7 @@ class SyncJournalCodecTest {
     fun everyKeyIsRequiredTypedAndKnown() {
         val optional = setOf(
             "offered", "recordVersion", "reviewedLocalAncestor", "preReviewMergeAncestor", "preReviewOffer",
-            "sourceOffered", "acceptedRecordVersion", "reviewedRecoveryFingerprint", "arrivals",
+            "sourceOffered", "acceptedRecordVersion", "reviewedRecoveryFingerprint", "arrivals", "seen", "confirmedHash",
         )
         var checked = 0
         for (path in objectPaths(document)) {

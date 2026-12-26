@@ -39,6 +39,7 @@ import java.util.UUID
  * | | `reviewedLocalExistence` | bool: known, and an ancestor is present |
  * | | `reviewedLocalAncestor` | optional live *envelope*; only when known |
  * | | `preReviewMergeAncestor`, `preReviewOffer` | optional *envelopes*; only when known |
+ * | | `seen` | optional: `version`, a live *envelope*, and the optional `confirmedHash`, 64 lowercase hex digits |
  * | *offer* | `envelope`, `generation` | |
  * | | `recordVersion` | optional *version*; absent means "create" |
  * | *dependency* | `sourceSnapshot` | *envelope* whose id is the key; its `contentConflict.v1.*` members are exactly the carriers below |
@@ -53,8 +54,8 @@ import java.util.UUID
  *
  * ## Compared with Swift
  *
- * Swift's key names and nesting are kept, without `modifiedAt` and with `preReviewOffer` and
- * `reachedLibrary`. The file is this app's
+ * Swift's key names and nesting are kept, without `modifiedAt` and with `preReviewOffer`,
+ * `seen` and `reachedLibrary`. The file is this app's
  * own: only schema 5 is read or written, and every other version is
  * [ReadResult.Unsupported] (never empty, never migrated). Stricter than Swift only
  * towards things this app never writes: an explicit `null` is refused everywhere, and
@@ -113,6 +114,10 @@ object SyncJournalCodec {
     private const val REVIEWED_KNOWN = "reviewedLocalSnapshotKnown"
     private const val PRE_REVIEW_ANCESTOR = "preReviewMergeAncestor"
     private const val PRE_REVIEW_OFFER = "preReviewOffer"
+    private const val SEEN = "seen"
+
+    private const val SEEN_VERSION = "version"
+    private const val CONFIRMED_HASH = "confirmedHash"
 
     private const val ENVELOPE = "envelope"
     private const val RECORD_VERSION = "recordVersion"
@@ -134,8 +139,9 @@ object SyncJournalCodec {
 
     private val ENTRY_KEYS = setOf(
         DESIRED, OFFERED, GENERATION, REVIEWED_EXISTENCE, REVIEWED_ANCESTOR, REVIEWED_KNOWN, PRE_REVIEW_ANCESTOR,
-        PRE_REVIEW_OFFER,
+        PRE_REVIEW_OFFER, SEEN,
     )
+    private val SEEN_KEYS = setOf(SEEN_VERSION, CONFIRMED_HASH)
     private val OFFER_KEYS = setOf(ENVELOPE, GENERATION, RECORD_VERSION)
     private val DEPENDENCY_KEYS = setOf(SOURCE_SNAPSHOT, REQUIREMENTS, SOURCE_OFFERED)
     private val REQUIREMENT_KEYS =
@@ -152,6 +158,9 @@ object SyncJournalCodec {
             (offered == null || (offered.envelope.id == id && offered.generation in 1..entry.generation)) &&
             (ancestor == null || (ancestor.id == id && !ancestor.deleted)) &&
             older.all { it.id == id } &&
+            entry.seen.let { seen ->
+                seen == null || seen.version.id == id && !seen.version.deleted && seen.confirmedHash?.let(::isLowercaseSha256) != false
+            } &&
             (entry.reviewedLocalSnapshotKnown || (ancestor == null && older.isEmpty()))
     }
 
@@ -239,6 +248,11 @@ object SyncJournalCodec {
         entry.reviewedLocalAncestor?.let { members[REVIEWED_ANCESTOR] = envelopes.text(it) }
         entry.preReviewMergeAncestor?.let { members[PRE_REVIEW_ANCESTOR] = envelopes.text(it) }
         entry.preReviewOffer?.let { members[PRE_REVIEW_OFFER] = envelopes.text(it) }
+        entry.seen?.let { seen ->
+            val stored = hashMapOf<String, JsonValue>(SEEN_VERSION to envelopes.text(seen.version))
+            seen.confirmedHash?.let { stored[CONFIRMED_HASH] = JsonValue.of(it) }
+            members[SEEN] = JsonValue.Object(stored)
+        }
         return JsonValue.Object(members)
     }
 
@@ -374,6 +388,10 @@ object SyncJournalCodec {
             reviewedLocalSnapshotKnown = stored.bool(REVIEWED_KNOWN),
             preReviewMergeAncestor = envelope(stored, PRE_REVIEW_ANCESTOR),
             preReviewOffer = envelope(stored, PRE_REVIEW_OFFER),
+            seen = stored.optional(SEEN)?.let { member ->
+                val seen = StrictObject(member, stored.pathOf(SEEN), SEEN_KEYS)
+                SyncJournal.Seen(envelope(seen, SEEN_VERSION) ?: missing(seen, SEEN_VERSION), seen.optionalString(CONFIRMED_HASH))
+            },
         )
         if (stored.bool(REVIEWED_EXISTENCE) != entry.reviewedLocalExistence) inconsistent(stored.pathOf(REVIEWED_EXISTENCE))
         return entry

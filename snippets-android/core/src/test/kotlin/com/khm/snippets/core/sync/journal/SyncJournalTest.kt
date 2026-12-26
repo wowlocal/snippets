@@ -244,6 +244,27 @@ class SyncJournalTest {
         assertEquals(latest, deleted.mergeAncestor(latest, SyncBase.EMPTY))
     }
 
+    /** The device that made the later version may have a clock that is behind. */
+    @Test
+    fun aSeenVersionIsTheAncestorUntilTheBaseHasMovedWhateverTheClocksSay() {
+        val one = envelope(id(1), 100, "one")
+        val two = envelope(id(1), 200, "two", device = DEVICE_B)
+        val mine = envelope(id(1), 300, "mine")
+        val three = envelope(id(1), 150, "three", device = DEVICE_B)
+        val arriving = SyncJournal.EMPTY.expectingArrivals(listOf(two))
+        val noted = arriving.notingChangedArrivals(libraryOf(mine), libraryOf(two), baseOf(one), device, time(20.0))
+        assertEquals(noted, restarted(noted))
+        assertTrue(noted.arrivals.isEmpty())
+        assertEquals(mine, noted.entry(id(1))!!.desired)
+        assertEquals(two, noted.mergeAncestor(two, baseOf(one)))
+        assertEquals(two, noted.mergeAncestor(three, baseOf(one)))
+        assertEquals(three, noted.mergeAncestor(three, baseOf(three)), "taking two for it would replace mine with three")
+        assertNull(noted.reconciled(libraryOf(mine), baseOf(three)).entry(id(1))!!.seen)
+
+        val unseen = arriving.notingChangedArrivals(libraryOf(mine), libraryOf(one), baseOf(one), device, time(20.0))
+        assertEquals(arriving, unseen, "it never got to the library")
+    }
+
     @Test
     fun aDeletionThatWasTakenBackIsTheAncestorOfWhatNobodyHereHasSeen() {
         val known = envelope(id(1), 100, "confirmed")

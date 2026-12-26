@@ -43,7 +43,7 @@ internal fun JournalDraft.resetWithinLibrary(
     transformEntries { entry ->
         val id = entry.desired.id
         // A reset that is repeated after a crash finds an empty base, and the facts here.
-        val known = arrived(arriving, current[id]) ?: confirmed.envelope(id) ?: before[id]?.preReviewMergeAncestor
+        val known = arrived(arriving, current[id]) ?: (before[id]?.knownVersion(confirmed.envelope(id)) ?: confirmed.envelope(id)) ?: before[id]?.preReviewMergeAncestor
         val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
         entry.withReview(
             ancestor = current[id], known = true,
@@ -132,8 +132,8 @@ internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
     // it. Without this, a deletion made elsewhere loses to a record nobody has touched here.
     // (Swift forgets it.)
     transformEntries { entry ->
-        val known = confirmed.envelope(entry.desired.id)
-        if (known == null || entry.reviewedLocalSnapshotKnown) {
+        val known = entry.knownVersion(confirmed.envelope(entry.desired.id))
+        if (known == null || entry.reviewedLocalSnapshotKnown && entry.seen == null) {
             entry
         } else {
             entry.withReview(known.takeUnless { it.deleted }, known = true, preReviewMergeAncestor = known)
@@ -179,7 +179,7 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val ancestor = reviewed.envelope(id)
         when {
             ancestor != null ->
-                entry.withReview(ancestor, known = true, arrived(arriving, ancestor) ?: prior?.get(id), before[id]?.offered?.envelope)
+                entry.withReview(ancestor, known = true, arrived(arriving, ancestor) ?: before[id]?.knownVersion(prior?.get(id)) ?: prior?.get(id), before[id]?.offered?.envelope)
             // Repair reviewed an intact library, so the absence of a record that was known
             // before is a fact. A recovered library leaves it unknown.
             prior != null && (id in before || id in prior) ->
@@ -217,6 +217,7 @@ internal fun JournalDraft.forgetSecure(forgottenIds: Set<UUID>) {
                     val envelope = withoutSecureCarriers(it.envelope)
                     if (envelope === it.envelope) it else Offered(envelope, it.generation, it.recordVersion)
                 },
+                seen = entry.seen?.takeUnless { it.version.secure || withoutSecureCarriers(it.version) !== it.version },
             )
         }
     }

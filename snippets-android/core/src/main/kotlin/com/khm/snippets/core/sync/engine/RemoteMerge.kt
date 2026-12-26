@@ -255,18 +255,14 @@ internal class RemoteMerge private constructor(
          *
          * Not so for a deletion of this device itself: being unknown to the journal it is an
          * old one, and the snippet is here because the user has taken it back since. Nor for a
-         * library that was recovered from a copy, whose records count as they are, unless the
-         * backend had the same.
+         * library that was recovered from a copy, whose records count as they are.
          */
         private fun isDeletedKnowingly(here: SyncEnvelope, remote: SyncEnvelope, entry: SyncJournal.Entry?, deviceId: String): Boolean {
-            if (!remote.deleted || here.deleted || remote.origin == deviceId || isAsReviewed(entry)) return false
+            if (!remote.deleted || here.deleted || remote.origin == deviceId || entry?.reviewedLocalSnapshotKnown == true) return false
             if (ConflictCopies.hasUnresolvedContentConflict(here)) return false
             val named = remote.userInitiatedDeletionAncestorHashes
             return named.isNotEmpty() && hashOrNull(here) in named
         }
-
-        private fun isAsReviewed(entry: SyncJournal.Entry?): Boolean =
-            entry?.reviewedLocalSnapshotKnown == true && entry.agreedAtReview == null
 
         /**
          * The merge when one side is deleted. A deletion must not take the only copy of a losing

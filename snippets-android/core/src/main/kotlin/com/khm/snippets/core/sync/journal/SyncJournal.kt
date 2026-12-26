@@ -139,8 +139,7 @@ class SyncJournal private constructor(
         /** Counts the versions of [desired], from 1. */
         val generation: Long,
         /**
-         * The exact primary value an explicit Repair or Check Again accepted, or a fetched one
-         * that the user has changed before the base recorded it. By itself it says
+         * The exact primary value an explicit Repair or Check Again accepted. It says
          * nothing about the backend. It proves that a later absence is a deletion the
          * user made, and stays the merge ancestor until that intent is acknowledged.
          */
@@ -151,24 +150,32 @@ class SyncJournal private constructor(
         val preReviewMergeAncestor: SyncEnvelope? = null,
         /** A version the backend may hold, or may never have seen: the offer that was unresolved at the review. */
         val preReviewOffer: SyncEnvelope? = null,
+        /** What [desired] was made of, when the base does not have that yet. Not in Swift. */
+        val seen: Seen? = null,
     ) {
         /** Whether a review saw this record alive. */
         val reviewedLocalExistence: Boolean get() = reviewedLocalSnapshotKnown && reviewedLocalAncestor != null
 
-        /** The version the library and the backend both had. What the user did since is a change to it. */
-        val agreedAtReview: SyncEnvelope? get() = reviewedLocalAncestor?.takeIf { sameVersion(it, preReviewMergeAncestor) }
+        /**
+         * The version of the backend this device has seen last, given what is [confirmed]:
+         * [Seen.version] until the base has moved. The clocks cannot tell which is the later
+         * one, as every device has its own.
+         */
+        internal fun knownVersion(confirmed: SyncEnvelope?): SyncEnvelope? =
+            seen?.takeIf { it.confirmedHash == confirmed?.let(::hashOrNull) }?.version ?: confirmed
 
         internal fun with(
             desired: SyncEnvelope = this.desired,
             offered: Offered? = this.offered,
             generation: Long = this.generation,
+            seen: Seen? = this.seen,
         ): Entry =
-            if (desired === this.desired && offered === this.offered && generation == this.generation) {
+            if (desired === this.desired && offered === this.offered && generation == this.generation && seen === this.seen) {
                 this
             } else {
                 Entry(
                     desired, offered, generation, reviewedLocalAncestor, reviewedLocalSnapshotKnown, preReviewMergeAncestor,
-                    preReviewOffer,
+                    preReviewOffer, seen,
                 )
             }
 
@@ -183,7 +190,7 @@ class SyncJournal private constructor(
             this === other || (
                 other is Entry && generation == other.generation &&
                     reviewedLocalSnapshotKnown == other.reviewedLocalSnapshotKnown &&
-                    offered == other.offered &&
+                    offered == other.offered && seen == other.seen &&
                     equalEnvelopes(desired, other.desired) &&
                     equalEnvelopes(reviewedLocalAncestor, other.reviewedLocalAncestor) &&
                     equalEnvelopes(preReviewMergeAncestor, other.preReviewMergeAncestor) &&
@@ -193,6 +200,17 @@ class SyncJournal private constructor(
         override fun hashCode(): Int = desired.hashCode() * 31 + generation.hashCode()
 
         override fun toString(): String = "Entry(desired=$desired, offered=$offered, generation=$generation)"
+    }
+
+    /**
+     * A fetched [version] that was in the library and that the user has changed or deleted,
+     * while the base still had what [confirmedHash] is the envelope hash of (`null`: nothing).
+     */
+    class Seen(val version: SyncEnvelope, val confirmedHash: String?) {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is Seen && confirmedHash == other.confirmedHash && equalEnvelopes(version, other.version)
+
+        override fun hashCode(): Int = version.hashCode()
     }
 
     /**
@@ -431,8 +449,7 @@ class SyncJournal private constructor(
      *
      * An edit or a deletion is one of the version the user saw, also when [confirmed] does not
      * have it yet: the process may have died after that version was written to the library. The
-     * entry keeps it like a reviewed one ([notingChangedArrivals]) until something later is
-     * confirmed. Swift takes the change for one of the version before: a deleted snippet comes
+     * entry keeps it ([Entry.seen]) until the base has it or something later. Swift takes the change for one of the version before: a deleted snippet comes
      * back on every device, and an edit makes a conflict with what it was made of.
      *
      * @param local what this device has under the id.
@@ -452,13 +469,12 @@ class SyncJournal private constructor(
         // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
         var known = confirmed.envelope(remote.id)
+        if (entry != null) known = entry.knownVersion(known)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
             known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
         }
         if (known == null) return firstVersionOfCopy(remote.id)
-        val agreed = entry?.agreedAtReview
-        if (agreed != null && (sameVersion(agreed, remote) || agreed.hlc > known.hlc)) known = agreed
         if (local == null || local.deleted || sameVersion(remote, known)) return known
         return unansweredOffers(remote.id, confirmed.recordVersion(remote.id)).firstOrNull { offer ->
             !EnvelopeMerge.haveSameBody(local, offer) && (offer.deleted || EnvelopeMerge.haveSameBody(local, known))

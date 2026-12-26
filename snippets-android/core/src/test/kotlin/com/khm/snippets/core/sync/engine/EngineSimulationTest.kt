@@ -157,7 +157,7 @@ abstract class SimulatedHistories internal constructor(
         simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139, 81868))
 
     @Test fun besideADeviceWithoutAVault() =
-        simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40)
+        simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40, known = listOf(40909))
 
     @Test fun besideADeviceWithAnotherVault() =
         simulate("another vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, TestVault.RIVAL)), steps = 15..40)
