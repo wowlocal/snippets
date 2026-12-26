@@ -53,7 +53,16 @@ class MergeAlgebraTest {
     }
 
     private fun attempt(base: SyncEnvelope?, local: SyncEnvelope?, remote: SyncEnvelope?): Result<EnvelopeMerge.Outcome> =
-        runCatching { EnvelopeMerge.merge(base, local, remote) }
+        runCatching { EnvelopeMerge.merge(base, local, remote) }.also { result ->
+            // The engine merges without the wire budget. Within it nothing may differ.
+            val ofAnySize = runCatching { EnvelopeMerge.mergeOfAnySize(base, local, remote) }
+            val outcome = result.getOrNull()
+            if (outcome != null) {
+                assertTrue(MergeFixtures.sameBytes(outcome, ofAnySize.getOrThrow()))
+            } else if (listOfNotNull(base, local, remote).none(ConflictCopies::exceedsWireBudget)) {
+                assertEquals(result.exceptionOrNull()?.javaClass, ofAnySize.exceptionOrNull()?.javaClass)
+            }
+        }
 
     private fun bytes(envelope: SyncEnvelope?): String? = envelope?.let(MergeFixtures::canonical)
 

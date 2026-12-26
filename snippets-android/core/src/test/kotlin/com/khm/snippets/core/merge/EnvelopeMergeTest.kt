@@ -365,6 +365,22 @@ class EnvelopeMergeTest {
         // One byte more is refused as an input.
         val over = maximum.withFields { it.copy(content = it.content + 'x'.code.toByte()) }
         assertFailsWith<MergeFailure.MalformedContentConflict> { merge(null, over, null) }
+
+        // The engine asks for the same merges without the budget, and holds back what is over it.
+        assertEquals(over, EnvelopeMerge.mergeOfAnySize(null, over, null).survivor)
+        val copy = EnvelopeMerge.mergeOfAnySize(null, maximum, record(2, "Winner")).conflictCopies.single()
+        assertTrue(ConflictCopies.exceedsWireBudget(copy) && !ConflictCopies.exceedsWireBudget(maximum))
+        assertTrue(maximum.fields!!.content.contentEquals(copy.fields!!.content))
+        // The limits of what one record may carry stay. Here they are nobody's mistake.
+        val halves = EnvelopeMerge.mergeOfAnySize(null, local, remote).survivor!!
+        assertTrue(ConflictCopies.exceedsWireBudget(halves))
+        ConflictCopies.validateContentConflictExtensions(ConflictCopies.withoutSecureVariants(halves))
+        val losing = secure(1, "b".repeat(ConflictCopies.MAXIMUM_CONTENT_CONFLICT_VARIANT_BYTES), "hash", "kid")
+        assertFailsWith<MergeFailure.ConflictTooLarge> { EnvelopeMerge.mergeOfAnySize(null, local, losing) }
+        // What is malformed is refused at any size.
+        assertFailsWith<MergeFailure.MalformedContentConflict> {
+            EnvelopeMerge.mergeOfAnySize(null, over.with("contentConflict.v1.${"a".repeat(64)}", JsonValue.Null), null)
+        }
     }
 
     @Test fun copyProvenanceIsNotDurabilityProofForAnArbitraryIdentifier() {
