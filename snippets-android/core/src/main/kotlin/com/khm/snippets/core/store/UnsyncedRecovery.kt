@@ -1,6 +1,7 @@
 package com.khm.snippets.core.store
 
 import com.khm.snippets.core.io.StorageLocations
+import com.khm.snippets.core.projection.LibrarySyncFailure
 import com.khm.snippets.core.state.DurableFileIo
 import com.khm.snippets.core.state.HaltUpdateResult
 import com.khm.snippets.core.state.LibraryQuarantineMarker
@@ -24,8 +25,8 @@ import java.io.IOException
  * asks for. The halt goes first and the marker last; a crash in between leaves the library
  * quarantined, and asking again finishes it.
  *
- * With a provider's files present this refuses ([Result.NEEDS_SYNC]): then the engine has to
- * write its fence first.
+ * With a provider's files present this refuses ([Result.NEEDS_SYNC]): then a merge fence has to
+ * be durable first. The engine raises it, or [raiseFences] while no engine runs.
  */
 class UnsyncedRecovery(
     private val store: LibraryStore,
@@ -33,6 +34,11 @@ class UnsyncedRecovery(
     private val io: DurableFileIo = DurableFileIo.Default,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val lockTimeoutMillis: Long = 2_000,
+    /**
+     * Makes sure that nothing the restored library lacks is taken for a deletion by any provider
+     * this device has synced with. Runs before the stop is taken down.
+     */
+    private val raiseFences: (suspend () -> Unit)? = null,
 ) {
     enum class Result {
         /** The library is in use again. */
@@ -50,13 +56,23 @@ class UnsyncedRecovery(
 
     suspend fun checkAgain(): Result = withContext(dispatcher) {
         when {
-            hasSyncHistory() -> Result.NEEDS_SYNC
+            raiseFences == null && hasSyncHistory() -> Result.NEEDS_SYNC
             !store.adoptRecoveredLibrary() -> Result.STILL_UNREADABLE
+            !fenced() -> Result.NOT_FINISHED
             !clearHalt() -> Result.NOT_FINISHED
             !removeMarker() -> Result.NOT_FINISHED
             store.finishRecovery() -> Result.FINISHED
             else -> Result.NOT_FINISHED
         }
+    }
+
+    private suspend fun fenced(): Boolean = try {
+        raiseFences?.invoke()
+        true
+    } catch (_: IOException) {
+        false
+    } catch (_: LibrarySyncFailure) {
+        false
     }
 
     /** What cannot be listed counts as history. */
