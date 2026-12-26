@@ -361,7 +361,7 @@ Not the legacy `Sync/base.json` that Apple devices use for iCloud.
 | `fetchChanges(since)` | one `changes/zone` page. Cursor `ck1:<syncToken>`, kind `LEGACY` |
 | `submit(records, at)` | key probe (§5.6); batches of at most 200 records and 1,500,000 blob bytes, one after another; conflicts looked up |
 | `resetAfterAccountReview`, `resetAfterCheckpointReview`, `resetForLocalFullResync` | check both expected values, forget the in-memory notes of §5.4 and §5.5 |
-| `resetAfterRemoteDataResetReview` | the default: refuse. Only an Apple device may recreate the zone |
+| `resetAfterRemoteDataResetReview` | the same, and refused while there is no zone: only an Apple device may recreate it |
 | `acknowledgeFetched` | default |
 | `shutdown` | stop accepting calls, wait for the running exchange (at most 60 s) |
 | `events` | `AuthenticationRequired` when a call meets a refused sign-in; `CursorInvalidated` with §5.3 |
@@ -411,7 +411,9 @@ accepted yet, the call throws.
 | `NOT_FOUND` for an `update` | cannot happen | `Conflict(null)` for the record (the conformance suite requires it), and the next `fetchChanges` with a cursor throws `RemoteDataReset("icloud_record_removed")`. Without a cursor the first full read may show the record; if the same record is missing again, the next one throws. Otherwise the engine would wait for ever for a value that never comes |
 
 The review offers no "Restore from This Device" on Android: text and button say to use an Apple device.
-After an Apple device recreated the zone, `Check Again` finds it, §5.3 applies, and everything is merged.
+After an Apple device recreated the zone, `Check Again` finds it and the whole library is merged with it. It
+is the engine's `RESTORE_CLOUD_FROM_THIS_DEVICE`, which starts over with an empty base. Clearing the stop alone
+would not do: a record that the Apple device did not have would go on counting as sent and reach nobody.
 
 ### 5.6 The key probe
 

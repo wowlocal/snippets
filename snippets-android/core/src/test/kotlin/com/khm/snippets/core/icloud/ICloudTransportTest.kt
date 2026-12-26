@@ -8,6 +8,7 @@ import com.khm.snippets.core.icloud.testing.sealed
 import com.khm.snippets.core.icloud.testing.sealerOf
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncFetch
+import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncSubmission
 import com.khm.snippets.core.sync.transport.SyncSubmitOutcome
@@ -416,10 +417,14 @@ class ICloudTransportTest {
         val gone = SyncTransportFailure.RemoteDataReset("icloud_zone_missing")
         assertRefused(gone) { transport.fetchChanges(cursor) }
         assertRefused(gone) { transport.submit(listOf(sealed(2)), cursor) }
-        assertRefused(SyncTransportFailure.RemoteDataReset("the selected transport cannot restore a reset remote library")) {
-            transport.resetAfterRemoteDataResetReview(transport.resolveAccountIdentity(), null)
-        }
+        val account = transport.resolveAccountIdentity()
+        assertRefused(gone) { transport.resetAfterRemoteDataResetReview(account, null) }
         assertEquals(emptySet(), fake.zoneNames(), "nothing was created")
+
+        // An Apple device has made it again. Then this device may start over with it.
+        fake.createZone(library)
+        assertRefused(SyncTransportFailure.AccountChanged()) { transport.resetAfterRemoteDataResetReview(SyncAccountIdentity(byteArrayOf(1)), null) }
+        transport.resetAfterRemoteDataResetReview(account, null)
 
         // Gone between the key check and the write.
         fake.createZone(library)
