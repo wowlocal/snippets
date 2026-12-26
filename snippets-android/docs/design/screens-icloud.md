@@ -23,7 +23,7 @@ settings/sync/icloud                 screen               ICLOUD
 snippets://icloud-link?code=…        entry point → settings/sync/icloud, then icloud/link-code prefilled
 ```
 
-Apple’s sign-in page is a system surface (Auth Tab or Custom Tab), not a route.
+Apple’s sign-in page is a system surface (an Auth Tab), not a route.
 
 ---
 
@@ -124,10 +124,8 @@ Full-screen dialog. Opens after step 2 when the library exists. `FLAG_SECURE` wh
 │ │ 3HVN-T7QC-9KXA-M2PD-W6RF-8Y       [paste]│ │  icloud.link-code.field (C§11.4 code field)
 │ └──────────────────────────────────────────┘ │
 │ 22 of 27 characters                          │  icloud.link-code.counter
-│ You can also scan the QR code there with     │  bodySmall, icloud.link-code.how
+│ You can also scan the QR code there with     │  bodySmall
 │ your camera app.                             │
-│ Only use a code you see on your own Apple    │  bodyMedium, icloud.link-code.source
-│ device. …                                    │
 │ ┌──────────────────────────────────────────┐ │
 │ │                   Link                   │ │  icloud.link-code.submit
 │ └──────────────────────────────────────────┘ │
@@ -137,8 +135,7 @@ Full-screen dialog. Opens after step 2 when the library exists. `FLAG_SECURE` wh
 | Element | Behaviour |
 |---|---|
 | Field | As the Git recovery code: upper-cased and grouped as typed, no learning, accepts lower case, spaces and stray hyphens |
-| QR | Opens `snippets://icloud-link?code=…`, which fills the field. It never submits by itself. No camera permission, no bundled scanner (D44). Any app or page can open that link, so it is taken only when the sign-in came through the Auth Tab in this process, or the phone is linked already; never while Apple’s page is open (S§3.4). Otherwise the line reads `Type the code yourself. Snippets can’t be sure that this sign-in came from you, so it doesn’t fill in a scanned code.` |
-| Origin of the code | Always shown: `Only use a code you see on your own Apple device. A code from a message, a website or another person can connect this phone to someone else’s iCloud, and your snippets would go there.` |
+| QR | Opens `snippets://icloud-link?code=…`, which fills the field. It never submits by itself. No camera permission, no bundled scanner (D44). Any app or page can open that link, but in the user’s own account a stranger’s code opens nothing. It is dropped while Apple’s page is open (S§3.4). |
 | `Link` | Enabled when the field is not empty; spinner while it runs |
 | `X`, back | Closes; status line `Not linked. You are still signed in to iCloud.` |
 
@@ -212,7 +209,7 @@ Set-up problems, tagged `icloud.error.<code>`:
 | Code | Title | Message | Actions |
 |---|---|---|---|
 | `sign_in_incomplete` | §4 | | |
-| `no_browser` | `No Browser Available` | `Snippets needs a web browser to open Apple’s sign-in page.` | — |
+| `no_browser` | `You Need a Current Chrome` | `Apple’s sign-in must come back to Snippets and to no other app. Chrome 137 or later can do that, and so can other browsers that support Auth Tab. No browser on this device does. Install or update Chrome, then try again.` | `Get or Update Chrome` (its page in the store), `Use a Git Repository Instead` |
 | `library_missing` | `No Snippets Library in This iCloud` | `Snippets found no library in this Apple Account. On your Mac, iPhone or iPad, turn on iCloud sync in Snippets and let it finish, then try again. An Android phone can’t create the library.` | `Check Again` · `Use Another Apple Account` · `Use a Git Repository Instead` |
 | `key_mismatch` | `The Keys Don’t Match` | `The code opened, but its key doesn’t open the snippets in iCloud. Let your Apple devices finish syncing, then create a new code. Nothing was changed.` | `Enter a New Code` |
 | `different_vault` | `Secure Snippets Use a Different Key` | `This device has %d secure snippet(s) that also sync with %s. Export an encrypted backup, choose Remove Secure Snippets from This Device in Settings, link again, then import the backup.` | `Open Backup` |
