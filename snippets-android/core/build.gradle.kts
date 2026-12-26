@@ -65,9 +65,12 @@ val deviceTestJar by tasks.registering(Jar::class) {
         include("com/khm/snippets/core/crypto/**")
         include("com/khm/snippets/core/canonical/**")
         include("com/khm/snippets/core/text/**")
-        include("com/khm/snippets/core/review/**")
+        include("com/khm/snippets/core/review/crypto/**")
+        include("com/khm/snippets/core/review/foundation/**")
         include("com/khm/snippets/core/json/SwiftVectors*")
         include("fixtures/foundation/**", "fixtures/linux/**", "fixtures/review-*/**", "vectors/swift/**")
+        // Measures CPU time with java.lang.management, which Android does not have.
+        exclude("com/khm/snippets/core/text/ForeignTextGrowthTest*")
         // Starts a second JVM.
         exclude("com/khm/snippets/core/review/foundation/TableStartup*")
         // Millions of cases, minutes on a device. They passed there once (API 35); the smaller
@@ -85,3 +88,16 @@ val deviceTests by configurations.creating {
 }
 
 artifacts.add(deviceTests.name, deviceTestJar)
+
+// The imitation of Apple's web service, for `:app`'s tests of linking a device.
+val iCloudTestJar by tasks.registering(Jar::class) {
+    archiveClassifier = "icloud-tests"
+    from(sourceSets.test.get().output) { include("com/khm/snippets/core/icloud/testing/FakeCloudKit*") }
+}
+
+val iCloudTests by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+artifacts.add(iCloudTests.name, iCloudTestJar)

@@ -32,6 +32,7 @@ import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.settings.OpenSourceNotices
 import com.khm.snippets.android.feature.settings.SettingsPane
 import com.khm.snippets.android.feature.settings.SettingsTags
+import com.khm.snippets.android.feature.sync.SyncTags
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.platform.AuthReason
 import com.khm.snippets.android.ui.components.TestTags
@@ -88,12 +89,12 @@ class SettingsFlowTest {
         app.size = AppHarness.TABLET
         app.start()
         openSettings()
-        app.waitFor("placeholder.settings/sync")
+        app.waitFor(SyncTags.SCREEN)
         row("sync").assertIsSelected()
         row("about").performClick()
         app.waitFor(SettingsTags.ABOUT)
         row("about").assertIsSelected()
-        rule.onAllNodesWithTag("placeholder.settings/sync").assertCountEquals(0)
+        rule.onAllNodesWithTag(SyncTags.SCREEN).assertCountEquals(0)
         row("notices").performClick()
         app.waitFor(SettingsTags.NOTICES)
         // The list still names the pane the notices belong to.
@@ -254,7 +255,7 @@ class SettingsFlowTest {
         app.start()
         openSettings()
         assertNoTextCut("settings")
-        for (pane in SettingsPane.entries.filter { it != SettingsPane.Sync }) {
+        for (pane in SettingsPane.entries) {
             row(pane.key).performScrollTo().performClick()
             app.waitUntilGone(SettingsTags.SCREEN)
             assertNoTextCut(pane.key)

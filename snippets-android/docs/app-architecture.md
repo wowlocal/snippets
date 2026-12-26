@@ -12,6 +12,7 @@ specification (`design/DESIGN.md` and the screen files) says *what* the app does
 | `data.core` | The contracts over `:core`: `CoreLibraryRepository` (`LibraryStore`), `CoreSecureVault` (`SecureSnippetStore`, `VaultSession`), `CoreLibraryBackup` (`EncryptedBackupService`), `LocalSyncController` (no provider; `Check Again` of a quarantined library), `CoreLibraryQueryEngine`, `CoreSnippetResolver`, `CoreKeywordAdvisor`, `ContentMatch`. | `data`, `platform`, `:core` |
 | `data.fake` | **In `src/debug` only.** Deterministic in-memory fakes for tests about screens and for the debug demo (`FakeLibraryRepository` over `FakeLibraryStore`, `FakeSecureVault`, `FakeLibraryBackup` with the real file format, `FakeSyncController`) and of the ones hermetic tests replace (`FakeAppSettings`, `FakeDiagnosticsArchive`), wired together by `FakeBackends`. | `data`, `platform` |
 | `platform` | Android services behind small interfaces: `ClipboardService` (sensitive flag, timed clear, `AlarmManager` backstop), `DeviceAuthenticator` (`BiometricDeviceAuthenticator` behind `AppAuthenticator`, + `FakeDeviceAuthenticator`), `PreferencesAppSettings`, `Documents` (SAF), `TimeFormatter`, `ShareSheet`, `SecureWindowEffect` (`FLAG_SECURE`), `ScreenCaptureState`, `IcuDateRenderer`, keyboard shortcuts. | `data` |
+| `platform.sync` | What sync stands on: `GitServices` (the one connection, SSH key and trusted hosts of the process), the stores of `core.git` and `core.icloud` on `SecretStore` and `DurableMapFile`, `GitFlowStore`. | `:core`, `platform.security` |
 | `platform.security` | The Android Keystore: `KeystoreVaultKeyStore` (`core.vault.VaultKeyStore`), `KeystoreSecretStore` (`SecretStore`). See "Keys and authentication". | `:core` |
 | `app` | The shell: `AppContainer` (manual DI), `SnippetsApp` (root composable), `SnippetsNavHost`, `LaunchOptions`, `IncomingRequests` (links, shares, documents, shortcuts), `Overlays`. Debug-only `LaunchOptionsReader` and `DemoLibrary` and every `@Preview` live in `src/debug`; `src/release` has a reader that ignores every extra. | everything |
 | `nav` | Routes (`NavKey`s named as DESIGN §3), `AppNavigator`, `BackPolicy` (pure), `TwoPaneSceneStrategy`, `WindowLayout`, `PlaceholderScreen`. | `ui` |
@@ -84,7 +85,51 @@ places and must not depend on the screen below:
 
 `LibraryCommands` is how they reach the library screen (clear the query, focus search). Snackbar
 actions are data (`SnackbarAction`), performed by the shell, so they outlive their screen.
+- `SwitchHost` (`feature.sync`): the provider switch. Start one with `container.switcher.request(kind)`.
+- `GitCodeHost` (`feature.git`): a Git recovery code, until the user says that it is saved.
+
 `ProcessTextActivity` is an activity of its own and uses none of this.
+
+## Setting up sync
+
+`GitFlow` and `ICloudFlow` run the setup and live as long as the process; their ViewModels are views
+of them and can be made again at any moment. The reason is the recovery code: after a push may have
+begun, the operation cannot be taken back and hands out the only copy. So the code goes from the
+operation into `GitCodePresenter` without a suspension in between, whatever has become of the
+activity, and `GitFlowStore` notes on the disk that there is one. After process death the Git screen
+says that it could not be shown.
+
+- A flow asks its questions with `GitDecision` / `ICloudDecision` and waits for an answer; the
+  steps in between run in `Overlays.whileWorking`.
+- `GitLibrarySetup` is `core.git.GitSyncSetup` as an interface. `FakeGitLibrarySetup` stands in for
+  it in tests about screens; `LiveGitTest` has the real one against a real server.
+- `GitFailureText` has the words, place and buttons of every `GitSetupFailure` and runtime code.
+  Its `when` has no `else`, and a test finds the cases by reflection.
+- iCloud exists only with an API token in `local.properties` (`snippets.icloud.apiToken.development`
+  for debug builds, `.production` for release). Without one `container.iCloud` is null, the
+  `ICloudLinks` alias in the manifest is off and no screen mentions it. `AppleSignInTab` opens
+  Apple's page; tests call `ICloudFlow.onCallback` instead.
+- `ProviderBuild` decides what a build offers, `SyncOffer` tells the screens.
+
+### What the coordinator has to provide
+
+It replaces `SyncSeams.None`. Its `SyncController` is the whole contract with the screens:
+
+| Member | What the screens rely on |
+|---|---|
+| `status` | `provider` is the selected one, else the connected one; `connections` has all of them; `offersChoice` is `SyncProviders.offer.hasChoice`. "Local only" is `isEnabled = false` |
+| `status.state` | One to one from `SyncEngineState`; codes go through unchanged. `git_http_5xx`, `git_network*` and the like are `Offline`, never an attention state |
+| `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop |
+| `VaultWait` | `SecureConflict` when the key is here; else `GitVaultNotSetUp` or `ICloudVaultNotLinked` |
+| `syncNow` | One round now, not paced, returns when it has ended |
+| `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)` |
+| `connectionsChanged` | Read `SyncProviders.connections()` again and build a new transport if the active one changed |
+| `gitCoordination` | `GitSyncCoordination`, see its KDoc. Git is active only while it is selected **and** sync is on. The setup calls it while it holds the vault's turn (`CoreSecureVault.withOwnerOnce`): a round must not wait for a `SecureVault` function |
+
+Transports are built from `SyncProviders.git` (`connection`, `ssh.connector`, `timeSource`) and, for
+iCloud, from the key `CoreICloudLinking.keyName` in the `SecretStore`. The `VaultProviderPolicy` has
+to say `libraryOwnsVault` for Git and for iCloud. `LiveSync` in the instrumented tests is the
+smallest implementation that works against a server.
 
 ## Settings
 
@@ -174,6 +219,9 @@ look at the privacy notice (`diagnostics_privacy`) and `docs/diagnostics.md` of 
   authenticator, settings and diagnostics in memory. `platform.security` and the biometric tests
   use the real Keystore and set and clear a screen lock through the shell.
 
+- **Git on a device** (`LiveGitTest`): through `tools/git-host/run.sh`, which starts a real
+  `git http-backend` and `sshd` on the development machine and `adb reverse`. Skipped without it.
+
 ## Fakes and how tests control them
 
 `AppContainer.fakes` (`FakeBackends`) wires one `FakeLibraryStore` behind the repository and
@@ -187,6 +235,9 @@ the vault, plus:
 | `fakes.authenticator.answer`, `holdNext()`, `requests`, `isDeviceSecure` | Prompt outcome, keep a prompt "on screen", recorded prompts, no screen lock |
 | `fakes.vault.setVault(…)`, `setUnreadable`, `gitVaultSetupRequired`, `syncIsOn`, `nextRecoveryKey` | Vault states and setup |
 | `fakes.sync.connect(provider)`, `setStatus(…)`, `nextRoundState`, `manualRounds` | Any sync state, the result of the next round, counters |
+| `fakes.sync.nextSwitchState`, `reportsPhases`, `isBusy`, `failNextRecovery` | How a switch or a recovery ends |
+| `fakes.git.branches`, `fail(call, failure)`, `before`, `hostKey`, `secureSnippets` | What a repository holds, and what goes wrong |
+| `fakes.iCloud.code`, `hasLibrary`, `next…Error`, `secureToMove` | Linking with iCloud (`AppContainer(offer = SyncOffer(…))`) |
 | `fakes.store.setAvailability(…)` | Loading or quarantined library |
 | `clipboard.secureClipLifetimeMillis` | Shorter secure-clip lifetime |
 
@@ -230,8 +281,8 @@ one `EncryptedBackupService` on one storage root, `noBackupFilesDir/Library`, la
 
 **Seams for sync** are in `SyncSeams`: the `VaultProviderPolicy`, the `SecureSyncBookkeeping`, the
 `StoreSyncDelegate` (set before the first change), the `SyncController`, a hook after opening and
-the push on leaving. The coordinator implements it; `SyncSeams.None` is a device without a
-provider.
+the push on leaving. The coordinator implements it; `SyncSeams.None` is an app that can be connected
+to a library and never syncs with it.
 
 `BuildVariant` is the one difference between build types. Debug builds run StrictMode and read the
 launch extras; release builds have neither, and no fake.

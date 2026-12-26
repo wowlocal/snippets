@@ -66,6 +66,7 @@ enum class SettingsRowKind {
  * @param working An action row shows a 16 dp spinner and ignores taps while it runs.
  * @param highlighted Turning true flashes the container in `primaryContainer` (a settings
  *   search result): held 400 ms, faded over 300 ms.
+ * @param tag For rows outside the Settings panes, which have an area of their own.
  * @param startInset How far the caller has inset the row from the pane's edges (a selected row).
  */
 @Composable
@@ -80,11 +81,11 @@ fun SettingsRow(
     working: Boolean = false,
     highlighted: Boolean = false,
     startInset: Dp = 0.dp,
+    tag: String = TestTags.settingsRow(key),
     onClick: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val warning = SnippetsTheme.colors.warning
-    val tag = TestTags.settingsRow(key)
     val headlineColor = when (kind) {
         SettingsRowKind.Navigation, SettingsRowKind.Value -> colors.onSurface
         SettingsRowKind.Action, SettingsRowKind.Link -> colors.primary

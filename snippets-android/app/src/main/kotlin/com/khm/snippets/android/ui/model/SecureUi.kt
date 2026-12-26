@@ -77,6 +77,7 @@ enum class SecretVariant {
  * @param groupSize Symbols per displayed group.
  * @param copiedMessage The line under Copy once the secret was copied, or null before that.
  * @param note Optional warning or note under the copy line.
+ * @param warning Why keeping the secret matters even more now: a box above the primary button.
  * @param canClose Shows the close button (only where cancelling is allowed).
  * @param closeDescription Content description of the close button, `Cancel` by default.
  * @param isHidden The app is not resumed: everything below the top bar is replaced.
@@ -93,6 +94,7 @@ class SecretScreenUi(
     val groupSize: Int = 4,
     val copiedMessage: String? = null,
     val note: String? = null,
+    val warning: String? = null,
     val canClose: Boolean = false,
     val closeDescription: String? = null,
     val isHidden: Boolean = false,

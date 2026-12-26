@@ -72,6 +72,33 @@
             </intent-filter>
         </activity>
 
+        <!--
+            iCloud (builds with an Apple API token): Apple's sign-in page returns to the container's
+            own scheme, for browsers without Auth Tabs, and an Apple device shows icloud-link as a QR code.
+        -->
+        <activity-alias
+            android:name=".ICloudLinks"
+            android:enabled="${hasICloud}"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="${iCloudCallbackHost}"
+                    android:scheme="cloudkit-icloud.com.khm.snippets" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="icloud-link"
+                    android:scheme="snippets" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".ProcessTextActivity"
             android:excludeFromRecents="true"

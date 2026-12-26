@@ -366,6 +366,7 @@ fun ProblemCard(
     modifier: Modifier = Modifier,
     onPrimaryAction: () -> Unit = {},
     onSecondaryAction: () -> Unit = {},
+    onTertiaryAction: () -> Unit = {},
 ) {
     val accent = when (problem.severity) {
         ProblemSeverity.Error -> MaterialTheme.colorScheme.error
@@ -432,6 +433,14 @@ fun ProblemCard(
                             label = title,
                             onClick = onSecondaryAction,
                             modifier = Modifier.testTag(tag + TestTags.Problem.ACTION_2),
+                            level = ButtonLevel.Tertiary,
+                        )
+                    }
+                    problem.tertiaryAction?.let { title ->
+                        SnippetsButton(
+                            label = title,
+                            onClick = onTertiaryAction,
+                            modifier = Modifier.testTag(tag + TestTags.Problem.ACTION_3),
                             level = ButtonLevel.Tertiary,
                         )
                     }

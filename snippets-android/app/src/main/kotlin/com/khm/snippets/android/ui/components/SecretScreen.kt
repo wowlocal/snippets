@@ -1,9 +1,12 @@
 package com.khm.snippets.android.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -131,6 +134,10 @@ private fun SecretScreenContent(
             onCopy = onCopy,
             copiedMessage = ui.copiedMessage,
         )
+        if (ui.warning != null) {
+            Spacer(Modifier.height(Spacing.l))
+            WarningBox(ui.warning, ui.routeTag + TestTags.SECRET_WARNING_SUFFIX)
+        }
         if (ui.note != null) {
             Spacer(Modifier.height(Spacing.l))
             Text(
@@ -140,5 +147,23 @@ private fun SecretScreenContent(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+    }
+}
+
+/** Scrolls with the content: at a large font size it must not push the primary button away. */
+@Composable
+private fun WarningBox(text: String, tag: String) {
+    val colors = SnippetsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.warningContainer, MaterialTheme.shapes.medium)
+            .padding(Dimens.cardPadding)
+            .semantics(mergeDescendants = true) { }
+            .testTag(tag),
+    ) {
+        Glyph(SnippetsIcon.Warning, contentDescription = null, tint = colors.onWarningContainer)
+        Spacer(Modifier.width(Spacing.s))
+        Text(text = text, color = colors.onWarningContainer, style = MaterialTheme.typography.bodyMedium)
     }
 }

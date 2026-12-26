@@ -1,6 +1,8 @@
 package com.khm.snippets.android.feature.settings
 
 import com.khm.snippets.android.R
+import com.khm.snippets.android.data.SyncOffer
+import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.nav.SettingsAboutRoute
 import com.khm.snippets.android.nav.SettingsAppearanceRoute
 import com.khm.snippets.android.nav.SettingsBackupRoute
@@ -38,6 +40,7 @@ object SettingsRows {
     const val SYNC_STATUS = "status"
     const val SYNC_NOW = "sync-now"
     const val SYNC_RECOVERY = "recovery"
+    const val BACKGROUND_SYNC = "background"
     const val VAULT_STATUS = "vault-status"
     const val KEY_STORAGE = "key-storage"
     const val GIT_SETUP = "git-setup"
@@ -107,8 +110,11 @@ class SettingsPaneTitle(val pane: SettingsPane, override val title: String) : Se
 object AndroidSettingsCatalog {
     private class Row(val titleRes: Int, val pane: SettingsPane, val keywords: String, val target: SettingsRowTarget)
 
-    /** @param hasDynamicColor Android 12+: the wallpaper row exists. */
-    fun create(hasDynamicColor: Boolean, title: (Int) -> String): SettingsCatalog<SettingsRowTarget, SettingsPaneTitle> {
+    /**
+     * @param hasDynamicColor Android 12+: the wallpaper row exists.
+     * @param offer A provider this build does not have is not found either.
+     */
+    fun create(hasDynamicColor: Boolean, offer: SyncOffer, title: (Int) -> String): SettingsCatalog<SettingsRowTarget, SettingsPaneTitle> {
         val screens = SettingsPane.entries.associateWith { SettingsPaneTitle(it, title(it.titleRes)) }
         val rows = ROWS.filter { hasDynamicColor || it.target.rowKey != SettingsRows.DYNAMIC_COLOR }
         return SettingsCatalog(
@@ -117,9 +123,15 @@ object AndroidSettingsCatalog {
             },
             entries = rows.map { row ->
                 val screen = screens.getValue(row.pane)
-                SettingsSearchEntry(row.target, title(row.titleRes), screen.title, screen, row.keywords.split(", "))
+                val providers = if (row.titleRes == R.string.settings_search_provider) providerKeywords(offer) else emptyList()
+                SettingsSearchEntry(row.target, title(row.titleRes), screen.title, screen, row.keywords.split(", ") + providers)
             },
         )
+    }
+
+    private fun providerKeywords(offer: SyncOffer): List<String> = buildList {
+        if (SyncProviderKind.ICloud in offer) addAll(listOf("icloud", "apple"))
+        if (SyncProviderKind.SnippetsCloud in offer) add("snippets cloud")
     }
 
     private val ROWS = listOf(

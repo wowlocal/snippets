@@ -42,10 +42,29 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
 
+    /** The iCloud screen, from wherever: with Settings and Sync below it, as if the user had gone there. */
+    fun openICloud() {
+        if (backStack.lastOrNull() == SettingsSyncICloudRoute) return
+        returnToLibrary()
+        listOf(SettingsRoute, SettingsSyncRoute, SettingsSyncICloudRoute).forEach(::navigate)
+    }
+
     /** Leaves the editor of [id], if it is on top. */
     fun closeEditor(id: String) {
         val top = backStack.lastOrNull()
         if (top is EditorRoute && top.id == id) backStack.removeAt(backStack.lastIndex)
+    }
+
+    /** Removes [route] if it is still on top: a screen that closes itself may be late. */
+    fun close(route: Route) {
+        if (backStack.lastOrNull() == route) pop()
+    }
+
+    /** Back to [route] if it is below, else on to it. */
+    fun closeTo(route: Route) {
+        val index = backStack.lastIndexOf(route)
+        if (index < 0) return navigate(route)
+        while (backStack.size > index + 1) backStack.removeAt(backStack.lastIndex)
     }
 
     fun navigate(route: Route) {

@@ -23,11 +23,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.khm.snippets.android.data.AppSettings
 import com.khm.snippets.android.data.ThemePreference
+import com.khm.snippets.android.feature.git.GitCodeHost
 import com.khm.snippets.android.feature.incoming.IncomingHost
 import com.khm.snippets.android.feature.secure.RecoveryKeyHost
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.rememberAppSnackbars
+import com.khm.snippets.android.feature.sync.SwitchHost
 import com.khm.snippets.android.feature.transfer.TransferHost
 import com.khm.snippets.android.feature.unsaved.UnsavedHost
 import com.khm.snippets.android.nav.AppNavigator
@@ -67,7 +69,9 @@ fun SnippetsApp(container: AppContainer) {
                 TransferHost(container)
                 UnsavedHost(container)
                 IncomingHost(container, navigator)
+                SwitchHost(container)
                 RecoveryKeyHost(container.recoveryKeys, container.clipboard)
+                GitCodeHost(container.gitCodes, container.clipboard)
             }
         }
     }

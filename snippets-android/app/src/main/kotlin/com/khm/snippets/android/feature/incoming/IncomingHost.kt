@@ -53,6 +53,7 @@ fun IncomingHost(container: AppContainer, navigator: AppNavigator) {
         when (effect) {
             is IncomingEffect.OpenEditor -> navigator.openFromOutside(effect.id, effect.focusBody)
             IncomingEffect.ShowLibrary -> navigator.returnToLibrary()
+            IncomingEffect.OpenICloud -> navigator.openICloud()
             is IncomingEffect.ShowSnackbar -> snackbars.show(effect.request)
         }
     }

@@ -15,6 +15,7 @@ import com.khm.snippets.android.data.VaultWait
 import com.khm.snippets.android.platform.TimeFormatter
 import com.khm.snippets.android.ui.model.SyncGlyph
 import com.khm.snippets.android.ui.model.SyncReviewKind
+import com.khm.snippets.core.icloud.ICloudFailureCode
 
 /** What the button of a Review card does. */
 @Immutable
@@ -73,6 +74,7 @@ sealed interface SyncMenuAction {
 object SyncPresentation {
     fun providerName(provider: SyncProvider?): UiText = when (provider) {
         is SyncProvider.SnippetsCloud -> uiText(R.string.sync_provider_cloud)
+        SyncProvider.ICloud -> uiText(R.string.sync_provider_icloud)
         is SyncProvider.Git, null -> uiText(R.string.sync_provider_git)
     }
 
@@ -80,6 +82,7 @@ object SyncPresentation {
     fun providerLine(provider: SyncProvider?): UiText = when (provider) {
         is SyncProvider.Git -> uiText(R.string.sync_sheet_provider_git, provider.location, provider.branch)
         is SyncProvider.SnippetsCloud -> uiText(R.string.sync_sheet_provider_cloud, provider.libraryId)
+        SyncProvider.ICloud -> uiText(R.string.sync_provider_icloud)
         null -> uiText(R.string.sync_sheet_provider_none)
     }
 
@@ -87,6 +90,7 @@ object SyncPresentation {
     fun destination(provider: SyncProvider): UiText = when (provider) {
         is SyncProvider.Git -> uiText(R.string.sync_destination_git, provider.location, provider.branch)
         is SyncProvider.SnippetsCloud -> uiText(R.string.sync_destination_cloud, provider.libraryId)
+        SyncProvider.ICloud -> uiText(R.string.sync_provider_icloud)
     }
 
     @StringRes
@@ -118,7 +122,7 @@ object SyncPresentation {
         if (!status.isEnabled && status.recoveryAction == null) return uiText(R.string.sync_sentence_off)
         return when (val state = status.state) {
             SyncState.Off -> uiText(R.string.sync_sentence_off)
-            is SyncState.CannotStart -> uiText(R.string.sync_sentence_cannot_start, uiText(startIssue(state.issue)))
+            is SyncState.CannotStart -> uiText(R.string.sync_sentence_cannot_start, uiText(startIssue(state.issue, status.offersChoice)))
             SyncState.Starting -> uiText(R.string.sync_sentence_starting)
             is SyncState.Idle -> {
                 val last = state.lastSyncedAt
@@ -131,11 +135,13 @@ object SyncPresentation {
             SyncState.Syncing -> uiText(R.string.sync_sentence_syncing)
             is SyncState.Offline -> state.retryAt?.let { uiText(R.string.sync_sentence_offline, provider, time.shortTime(it)) }
                 ?: uiText(R.string.sync_sentence_offline_no_retry, provider)
-            is SyncState.NeedsAuthentication -> uiText(R.string.sync_sentence_needs_authentication, provider, uiText(authenticationDetail(state.code)))
-            is SyncState.NeedsAttention -> attentionSentence(state.code, status.provider)
+            is SyncState.NeedsAuthentication ->
+                uiText(R.string.sync_sentence_needs_authentication, provider, authenticationDetail(state.code, status.offersChoice))
+            is SyncState.NeedsAttention -> attentionSentence(state.code, status)
             is SyncState.WaitingForVault -> when (state.wait) {
                 VaultWait.SecureConflict -> uiText(R.string.sync_sentence_waiting_conflict)
                 VaultWait.GitVaultNotSetUp -> uiText(R.string.sync_sentence_waiting_git_vault)
+                VaultWait.ICloudVaultNotLinked -> uiText(R.string.sync_sentence_waiting_icloud_vault)
                 VaultWait.Other -> uiText(R.string.sync_sentence_waiting_other)
             }
             is SyncState.Halted -> haltSentence(state, status.provider)
@@ -177,14 +183,18 @@ object SyncPresentation {
                 SyncGlyph.Offline,
                 if (firstFetch) uiText(R.string.sync_row_first_paused) else uiText(R.string.sync_row_unavailable, provider),
             )
-            is SyncState.NeedsAuthentication ->
+            is SyncState.NeedsAuthentication -> if (status.provider == SyncProvider.ICloud) {
+                // It happens at least every two weeks and nothing is wrong (D48).
+                LibrarySyncUi.Quiet(SyncGlyph.NeedsAuthentication, uiText(R.string.sync_row_icloud_sign_in))
+            } else {
                 card(SyncReviewKind.NeedsAttention, SyncGlyph.NeedsAuthentication, sentence(status, time), status)
+            }
             is SyncState.NeedsAttention -> card(
                 SyncReviewKind.NeedsAttention,
                 SyncGlyph.NeedsAttention,
                 sentence(status, time),
                 status,
-                hasButton = state.code.value != CODE_INCOMPATIBLE_VERSION,
+                hasButton = state.code.value !in CODES_ANSWERED_BY_AN_UPDATE,
             )
             is SyncState.CannotStart -> card(SyncReviewKind.NeedsAttention, SyncGlyph.NeedsAttention, sentence(status, time), status)
             is SyncState.WaitingForVault -> card(SyncReviewKind.WaitingForVault, SyncGlyph.WaitingForVault, sentence(status, time), status)
@@ -227,17 +237,25 @@ object SyncPresentation {
     private fun dateAndTime(appleSeconds: Double, time: TimeFormatter): UiText =
         uiText(R.string.time_date_and_time, time.mediumDate(appleSeconds), time.shortTime(appleSeconds))
 
-    private fun attentionSentence(code: SyncFailureCode, provider: SyncProvider?): UiText {
-        val detail = uiText(R.string.sync_sentence_needs_attention, uiText(attentionDetail(code, provider)))
+    private fun attentionSentence(code: SyncFailureCode, status: SyncStatus): UiText {
+        val detail = attentionDetail(code, status.provider, status.offersChoice)
+        if (code.value == ICloudFailureCode.BLOCKED) {
+            return uiText(R.string.sync_sentence_needs_authentication, providerName(status.provider), detail)
+        }
+        val sentence = uiText(R.string.sync_sentence_needs_attention, detail)
         // Git details already say what to do; the others get the generic next step.
-        return if (code.value.startsWith(GIT_CODE_PREFIX)) detail else UiText.Sentences(listOf(detail, uiText(R.string.sync_sentence_fix_condition)))
+        return if (code.value.startsWith(GIT_CODE_PREFIX)) sentence else UiText.Sentences(listOf(sentence, uiText(R.string.sync_sentence_fix_condition)))
     }
 
     private fun haltSentence(state: SyncState.Halted, provider: SyncProvider?): UiText {
+        // Only an Apple device can put this library back, so nothing here speaks of restoring it.
+        if (state.reason == SyncHaltReason.RemoteDataReset && provider == SyncProvider.ICloud) return uiText(R.string.sync_icloud_reset_happened)
         val isGit = provider is SyncProvider.Git
         val reason = uiText(haltReason(state.reason, isGit))
         val stopped = state.deletion?.let { uiText(R.string.sync_sentence_halted_detail, reason, deletionDetail(it, isGit)) }
             ?: uiText(R.string.sync_sentence_halted, reason)
+        // Without exact numbers there is nothing to review yet; the action fetches them first.
+        if (state.reason == SyncHaltReason.MassDeletion && state.deletion == null) return stopped
         val guidance = haltGuidance(state.reason) ?: return stopped
         return UiText.Sentences(listOf(stopped, uiText(guidance)))
     }
@@ -251,65 +269,89 @@ object SyncPresentation {
     )
 
     @StringRes
-    private fun startIssue(issue: SyncStartIssue): Int = when (issue) {
+    private fun startIssue(issue: SyncStartIssue, offersChoice: Boolean): Int = when (issue) {
         SyncStartIssue.NewerLocalState -> R.string.sync_start_newer_state
         SyncStartIssue.CheckpointUnreadable -> R.string.sync_start_checkpoint_unreadable
         SyncStartIssue.GitKeyRequired -> R.string.sync_start_git_key_required
         SyncStartIssue.GitTokenMissing -> R.string.sync_start_git_token_missing
-        SyncStartIssue.GitNotConnected -> R.string.sync_start_git_not_connected
+        SyncStartIssue.GitNotConnected ->
+            if (offersChoice) R.string.sync_start_git_not_connected_choice else R.string.sync_start_git_not_connected
         SyncStartIssue.GitKeyUnverified -> R.string.sync_start_git_key_unverified
     }
 
-    @StringRes
-    private fun authenticationDetail(code: SyncFailureCode): Int = gitDetail(code) ?: when (code.value) {
-        "sign_in_required" -> R.string.sync_auth_sign_in
-        "sign_in_expired" -> R.string.sync_auth_expired
-        else -> R.string.sync_auth_sign_in_again
-    }
-
-    @StringRes
-    private fun attentionDetail(code: SyncFailureCode, provider: SyncProvider?): Int = gitDetail(code) ?: when (code.value) {
-        // Git's limit is its own record size; the cloud names no number.
-        "record_too_large" -> if (provider is SyncProvider.Git) R.string.sync_git_record_too_large else R.string.sync_attention_too_large
-        "payload_too_large" -> R.string.sync_attention_too_large
-        "quota_exceeded" -> R.string.sync_attention_quota
-        "forbidden" -> R.string.sync_attention_forbidden
-        CODE_INCOMPATIBLE_VERSION -> R.string.sync_attention_incompatible
-        "startup_prerequisite_unavailable" -> R.string.sync_attention_prerequisite
-        "cloud_key_required" -> R.string.sync_attention_cloud_key
-        "sync_key_unreadable" -> R.string.sync_attention_key_unreadable
-        "not_found" -> R.string.sync_attention_not_found
-        "internal_error" -> R.string.sync_attention_internal
-        else -> R.string.sync_attention_rejected
-    }
-
-    /** The detail of a Git failure code (screens-git.md §10), or null for a non-Git code. */
-    @StringRes
-    private fun gitDetail(code: SyncFailureCode): Int? {
-        val value = code.value
-        if (!value.startsWith(GIT_CODE_PREFIX)) return null
-        return when (value) {
-            "git_http_401", "git_http_403" -> R.string.sync_git_token_refused
-            "git_credential_required" -> R.string.sync_git_token_missing
-            "git_ssh_host_key_unknown" -> R.string.sync_git_host_key_unknown
-            "git_ssh_host_key_changed" -> R.string.sync_git_host_key_changed
-            "git_ssh_permission_denied" -> R.string.sync_git_permission_denied
-            "git_repository_not_found" -> R.string.sync_git_not_found
-            "git_key_required" -> R.string.sync_git_key_required
-            "git_configuration_required" -> R.string.sync_git_configuration_required
-            "git_library_replaced" -> R.string.sync_git_library_replaced
-            "git_repository_not_initialized" -> R.string.sync_git_not_initialized
-            "git_branch_not_snippets_library" -> R.string.sync_git_foreign_branch
-            "git_sync_schema_unsupported" -> R.string.sync_git_schema_unsupported
-            "git_push_rejected" -> R.string.sync_git_push_rejected
-            "git_response_too_large" -> R.string.sync_git_response_too_large
-            "git_library_mode_changed" -> R.string.sync_git_mode_changed
-            "git_push_too_large" -> R.string.sync_git_push_too_large
-            "git_unsupported_ssh_algorithms", "git_unsupported_ssh_handshake" -> R.string.sync_git_ssh_algorithms
-            "git_unsupported_ssh_no_git", "git_unsupported_ssh_exec" -> R.string.sync_git_ssh_no_git
-            "git_unsupported_ssh_unavailable", "git_unsupported_ssh" -> R.string.sync_git_ssh_unavailable
-            else -> if (value.startsWith(GIT_UNSUPPORTED_PREFIX)) R.string.sync_git_not_usable else R.string.sync_git_rejected
+    private fun authenticationDetail(code: SyncFailureCode, offersChoice: Boolean): UiText =
+        if (code.value.startsWith(GIT_CODE_PREFIX)) {
+            gitDetail(code, offersChoice)
+        } else {
+            uiText(
+                when (code.value) {
+                    ICloudFailureCode.SIGN_IN -> R.string.sync_icloud_sign_in_ended
+                    ICloudFailureCode.BLOCKED -> R.string.sync_icloud_blocked
+                    "sign_in_required" -> R.string.sync_auth_sign_in
+                    "sign_in_expired" -> R.string.sync_auth_expired
+                    else -> R.string.sync_auth_sign_in_again
+                },
+            )
         }
+
+    /** What a failure code says while sync needs attention: the fragment the status sentence embeds. */
+    fun attentionDetail(code: SyncFailureCode, provider: SyncProvider?, offersChoice: Boolean): UiText {
+        // Git's limit is its own record size; the cloud names no number.
+        if (code.value.startsWith(GIT_CODE_PREFIX) || provider is SyncProvider.Git && code.value == CODE_RECORD_TOO_LARGE) {
+            return gitDetail(code, offersChoice)
+        }
+        val isICloud = provider == SyncProvider.ICloud
+        return uiText(
+            when (code.value) {
+                CODE_RECORD_TOO_LARGE -> if (isICloud) R.string.sync_icloud_record_too_large else R.string.sync_attention_too_large
+                "payload_too_large" -> R.string.sync_attention_too_large
+                ICloudFailureCode.QUOTA_EXCEEDED -> if (isICloud) R.string.sync_icloud_quota else R.string.sync_attention_quota
+                ICloudFailureCode.BLOCKED -> R.string.sync_icloud_blocked
+                ICloudFailureCode.KEY_CHANGED, ICloudFailureCode.KEY_MISMATCH -> R.string.sync_icloud_key_changed
+                ICloudFailureCode.UNKNOWN_RECORD -> R.string.sync_icloud_unknown_record
+                ICloudFailureCode.APP_TOKEN -> R.string.sync_icloud_app_token
+                ICloudFailureCode.LIBRARY_MISSING -> R.string.sync_icloud_library_missing
+                "forbidden" -> R.string.sync_attention_forbidden
+                CODE_INCOMPATIBLE_VERSION -> R.string.sync_attention_incompatible
+                "startup_prerequisite_unavailable" -> R.string.sync_attention_prerequisite
+                "cloud_key_required" -> R.string.sync_attention_cloud_key
+                "sync_key_unreadable" -> R.string.sync_attention_key_unreadable
+                "not_found" -> R.string.sync_attention_not_found
+                "internal_error" -> R.string.sync_attention_internal
+                else -> R.string.sync_attention_rejected
+            },
+        )
+    }
+
+    /** The detail of a failure while Git is the provider (screens-git.md §10). */
+    fun gitDetail(code: SyncFailureCode, offersChoice: Boolean = false): UiText {
+        val value = code.value
+        return uiText(
+            when (value) {
+                "git_http_401", "git_http_403" -> R.string.sync_git_token_refused
+                "git_credential_required" -> R.string.sync_git_token_missing
+                "git_ssh_host_key_unknown" -> R.string.sync_git_host_key_unknown
+                "git_ssh_host_key_changed" -> R.string.sync_git_host_key_changed
+                "git_ssh_permission_denied" -> R.string.sync_git_permission_denied
+                "git_repository_not_found" -> R.string.sync_git_not_found
+                "git_key_required" -> R.string.sync_git_key_required
+                "git_configuration_required" ->
+                    if (offersChoice) R.string.sync_git_configuration_required_choice else R.string.sync_git_configuration_required
+                "git_library_replaced" -> R.string.sync_git_library_replaced
+                "git_repository_not_initialized" -> R.string.sync_git_not_initialized
+                "git_branch_not_snippets_library" -> R.string.sync_git_foreign_branch
+                "git_sync_schema_unsupported" -> R.string.sync_git_schema_unsupported
+                "git_push_rejected" -> R.string.sync_git_push_rejected
+                "git_response_too_large" -> R.string.sync_git_response_too_large
+                "git_library_mode_changed" -> R.string.sync_git_mode_changed
+                "git_push_too_large" -> R.string.sync_git_push_too_large
+                "git_unsupported_ssh_algorithms", "git_unsupported_ssh_handshake" -> R.string.sync_git_ssh_algorithms
+                "git_unsupported_ssh_no_git", "git_unsupported_ssh_exec" -> R.string.sync_git_ssh_no_git
+                "git_unsupported_ssh_unavailable", "git_unsupported_ssh" -> R.string.sync_git_ssh_unavailable
+                CODE_RECORD_TOO_LARGE -> R.string.sync_git_record_too_large
+                else -> if (value.startsWith(GIT_UNSUPPORTED_PREFIX)) R.string.sync_git_not_usable else R.string.sync_git_rejected
+            },
+        )
     }
 
     @StringRes
@@ -341,4 +383,9 @@ object SyncPresentation {
     private const val GIT_CODE_PREFIX = "git_"
     private const val GIT_UNSUPPORTED_PREFIX = "git_unsupported_"
     private const val CODE_INCOMPATIBLE_VERSION = "incompatible_version"
+    private const val CODE_RECORD_TOO_LARGE = "record_too_large"
+
+    /** Only an update helps: a button would lead to a screen with nothing to do. */
+    private val CODES_ANSWERED_BY_AN_UPDATE =
+        setOf(CODE_INCOMPATIBLE_VERSION, ICloudFailureCode.UNKNOWN_RECORD, ICloudFailureCode.APP_TOKEN)
 }

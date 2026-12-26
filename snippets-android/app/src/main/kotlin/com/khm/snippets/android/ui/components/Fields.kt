@@ -576,6 +576,7 @@ private fun KeywordFieldFrame(
  * @param isNewPassword Autofill content type: a new password, or an existing one.
  * @param selectAll Selects the whole text whenever it changes (a refused password), so typing
  *   replaces it.
+ * @param showDescription What the visibility button is called while the value is hidden.
  */
 @Composable
 fun PasswordField(
@@ -595,6 +596,8 @@ fun PasswordField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     onPasteClick: (() -> Unit)? = null,
     selectAll: Int = 0,
+    showDescription: String = stringResource(R.string.field_password_show),
+    hideDescription: String = stringResource(R.string.field_password_hide),
 ) {
     var selection by remember { mutableStateOf(TextRange(value.length)) }
     LaunchedEffect(selectAll) { if (selectAll > 0) selection = TextRange(0, value.length) }
@@ -633,9 +636,7 @@ fun PasswordField(
                 }
                 SnippetsIconButton(
                     icon = if (passwordVisible) SnippetsIcon.VisibilityOff else SnippetsIcon.Visibility,
-                    contentDescription = stringResource(
-                        if (passwordVisible) R.string.field_password_hide else R.string.field_password_show,
-                    ),
+                    contentDescription = if (passwordVisible) hideDescription else showDescription,
                     onClick = { onPasswordVisibleChange(!passwordVisible) },
                     tag = tag?.let { it + TestTags.Field.VISIBILITY },
                 )
