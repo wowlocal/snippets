@@ -17,7 +17,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 
@@ -51,7 +50,6 @@ class ShownInReviewTest {
     }
 
     /** Another editor opens, and the first asks for its body again before the vault has answered. */
-    @Ignore("Open: the refused older text goes over the newer one of the same editor")
     @Test
     fun anEditorThatRevealsAgainDuringTheWriteHasItsNewestText() = runTest {
         val h = harness()

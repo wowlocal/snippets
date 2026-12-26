@@ -446,7 +446,9 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
             bodyEditingSince = null
             val isStored = store(Writing(text, isLeft = false)) {
                 when {
-                    typing !== shownIn && editor != null -> if (leftBodies.isEmpty()) leftBodies += text
+                    // The list was empty when this write began: what is there now was typed later.
+                    leftBodies.isNotEmpty() -> Unit
+                    typing !== shownIn && editor != null -> leftBodies += text
                     body == null -> body = text
                 }
             }
