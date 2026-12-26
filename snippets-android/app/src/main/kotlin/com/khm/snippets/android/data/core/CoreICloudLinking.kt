@@ -23,6 +23,7 @@ import com.khm.snippets.core.icloud.ICloudKeyCheck
 import com.khm.snippets.core.icloud.ICloudLinkFile
 import com.khm.snippets.core.icloud.ICloudLinkMailbox
 import com.khm.snippets.core.icloud.ICloudTransport
+import com.khm.snippets.core.state.DurableFileIo
 import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
@@ -62,8 +63,9 @@ class CoreICloudLinking(
     private val prompt: DeviceVaultAuthenticator,
     private val movePromptTitle: () -> String,
     private val io: CoroutineDispatcher,
+    files: DurableFileIo = DurableFileIo.Default,
 ) : ICloudLinking {
-    private val record = DurableMapFile(File(stateFolder, RECORD))
+    private val record = DurableMapFile(File(stateFolder, RECORD), files)
     private val opened = CompletableDeferred<SecureSnippetStore>()
     private val turn = Mutex()
     private val current = MutableStateFlow<ICloudState>(ICloudState.NotLinked())
