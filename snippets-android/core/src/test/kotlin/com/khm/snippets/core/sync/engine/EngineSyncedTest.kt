@@ -147,6 +147,27 @@ class EngineSyncedTest {
         assertFalse(engine.hasUnsentChanges())
     }
 
+    /**
+     * Another device has sent the copy of a losing version first, and deleted it and its source since. Both
+     * deletions arrive here at once, where the user has just deleted the source as well.
+     */
+    @Test fun theDeletionsOfACopyAndItsSourceArriveTogether() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val (source, copy) = conflict.survivor.id to conflict.variant.copyId
+        val device = fileDevice(a, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.survivor)))
+        device.engine().sync()
+        assertFalse(copy in backend.held(), "this device has not sent its copy yet")
+        device.library.delete(source)
+        backend.seed(listOf(source, copy).map { seal(tombstone(it, 1_900_000_000_000, b)) })
+        val engine = device.relaunched(followUpRounds = follows)
+        engine.noteUserDeletions(setOf(source))
+        assertIdle(engine.sync())
+        assertEquals(emptyMap(), live(backend.held()))
+        assertTrue(device.library.liveIds.isEmpty() && device.journal.isEmpty)
+    }
+
     /** The winner of a conflict has become too large to go out, and the user is told so. The deletion of the copy waits behind it. */
     @Test fun whatWaitsBehindATooLargeRecordIsNotLeftOver() = engineTest {
         val backend = InMemoryTransport()

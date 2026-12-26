@@ -107,7 +107,7 @@ internal class RemoteMerge private constructor(
                         EnvelopeMerge.Outcome(remote, emptyList())
                     } else {
                         val isDeletion = remote.deleted || here?.deleted == true
-                        if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed) else mergeOfAnySize(ancestor, here, remote)
+                        if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed, fetched.keys) else mergeOfAnySize(ancestor, here, remote)
                     }
                 }
                 val survivor = outcome?.survivor?.let { if (isWaitingCopyWithOtherDate(here, it, ancestor, remote, journal)) here else it }
@@ -273,8 +273,9 @@ internal class RemoteMerge private constructor(
             remote: SyncEnvelope,
             journal: SyncJournal,
             confirmed: SyncBase,
+            fetched: Set<UUID>,
         ): EnvelopeMerge.Outcome {
-            fun SyncEnvelope.settled() = withoutPreserved(this, journal, confirmed)
+            fun SyncEnvelope.settled() = withoutPreserved(this, journal, confirmed, fetched)
             return EnvelopeMerge.mergeOfAnySize(ancestor?.settled(), here?.settled(), remote.settled())
         }
 
