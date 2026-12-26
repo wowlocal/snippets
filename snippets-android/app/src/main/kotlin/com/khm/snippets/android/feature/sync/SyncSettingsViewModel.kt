@@ -71,9 +71,14 @@ class SyncSettingsViewModel(
     fun onEnabledChange(enabled: Boolean) {
         val provider = sync.status.value.provider
         when {
-            !enabled -> {
-                effectChannel.send(SyncSettingsEffect.Haptic(SnippetsHaptic.ToggledOff))
-                viewModelScope.launch { sync.setEnabled(false) }
+            !enabled -> viewModelScope.launch {
+                effectChannel.send(
+                    if (switcher.turnOff()) {
+                        SyncSettingsEffect.Haptic(SnippetsHaptic.ToggledOff)
+                    } else {
+                        SyncSettingsEffect.ShowSnackbar(SnackbarRequest(uiText(R.string.sync_turn_off_failed)))
+                    },
+                )
             }
             // The switch moves when the switch-over has succeeded, not now.
             provider != null -> switcher.request(provider.kind)
@@ -148,7 +153,8 @@ class SyncSettingsViewModel(
             statusNeedsAttention = status.needsAttention,
             action = when {
                 recovery != null -> SyncActionRow.Recovery(
-                    recovery, uiText(SyncPresentation.recoveryTitle(recovery)), SyncReviewContent.explanation(recovery, status.provider),
+                    recovery, uiText(SyncPresentation.recoveryTitle(recovery)),
+                    SyncReviewContent.explanation(recovery, status.provider, (status.state as? SyncState.Halted)?.reason),
                 )
                 status.canSyncManually -> SyncActionRow.SyncNow
                 else -> SyncActionRow.None

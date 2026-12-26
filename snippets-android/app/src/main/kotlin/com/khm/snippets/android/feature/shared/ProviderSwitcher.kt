@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 
 /** The dialogs of a provider switch (screens-settings-data.md §5). */
 sealed interface SwitchState {
@@ -44,11 +46,15 @@ class ProviderSwitcher(
 ) {
     private val current = MutableStateFlow<SwitchState?>(null)
     private val completed = MutableSharedFlow<SyncProvider>(extraBufferCapacity = 1)
+    private val refused = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     val state: StateFlow<SwitchState?> = current.asStateFlow()
 
     /** A switch ended in sync: to be announced, nothing more. */
     val finished: SharedFlow<SyncProvider> = completed.asSharedFlow()
+
+    /** Sync could not be turned off, and whoever asked for it is no longer there to say so. */
+    val turnOffRefused: SharedFlow<Unit> = refused.asSharedFlow()
 
     init {
         scope.launch { overlays.dismissals.collect { dismiss() } }
@@ -81,6 +87,21 @@ class ProviderSwitcher(
             } else {
                 current.value = SwitchState.NeedsAttention(provider)
             }
+        }
+    }
+
+    /**
+     * Turns sync off, also when the caller is cancelled while a running change is waited for.
+     *
+     * @return false when it is still on. The caller says so.
+     */
+    suspend fun turnOff(): Boolean {
+        val result = scope.async { sync.setEnabled(false) is Outcome.Success }
+        try {
+            return result.await()
+        } catch (cancellation: CancellationException) {
+            scope.launch { if (!result.await()) refused.tryEmit(Unit) }
+            throw cancellation
         }
     }
 

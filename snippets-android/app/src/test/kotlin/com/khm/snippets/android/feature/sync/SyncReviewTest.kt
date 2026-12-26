@@ -27,7 +27,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 
@@ -41,8 +40,9 @@ class SyncReviewTest {
         val fakes = FakeBackends(app, scope.testScheduler.monotonicClock(), offer = offer).apply { sync.connect(provider) }
         private val sync = syncOf(fakes.sync)
         private val overlays = Overlays()
+        val switcher = ProviderSwitcher(sync, fakes.library, overlays, app)
         val viewModel = SyncSettingsViewModel(
-            sync, offer, fakes.iCloud.state, fakes.library, ProviderSwitcher(sync, fakes.library, overlays, app), FakeTimeFormatter(), overlays,
+            sync, offer, fakes.iCloud.state, fakes.library, switcher, FakeTimeFormatter(), overlays,
         )
         val effects = mutableListOf<SyncSettingsEffect>()
 
@@ -53,7 +53,6 @@ class SyncReviewTest {
     }
 
     @Test
-    @Ignore("Review: 'Sync This Library' that could not be turned off jumps back with the haptic of success and no word")
     fun aSwitchThatCouldNotBeTurnedOffSaysSo() = runTest {
         val h = Harness(this) { real ->
             object : SyncController by real {
@@ -68,7 +67,6 @@ class SyncReviewTest {
 
     /** The coordinator waits for a running change before it turns sync off, and that wait can be cancelled. */
     @Test
-    @Ignore("Review: leaving the pane right after turning sync off cancels it; the library keeps syncing")
     fun turningSyncOffSurvivesLeavingThePane() = runTest {
         val otherChange = CompletableDeferred<Unit>()
         val h = Harness(this) { real ->
@@ -88,9 +86,31 @@ class SyncReviewTest {
         assertFalse(h.fakes.sync.status.value.isEnabled)
     }
 
+    /** The pane has gone, so its snackbar is not there to say it. */
+    @Test
+    fun aRefusalAfterLeavingThePaneIsStillTold() = runTest {
+        val otherChange = CompletableDeferred<Unit>()
+        val h = Harness(this) { real ->
+            object : SyncController by real {
+                override suspend fun setEnabled(enabled: Boolean): Outcome<Unit, SyncError> {
+                    otherChange.await()
+                    return Outcome.Failure(SyncError.Busy)
+                }
+            }
+        }
+        var refusals = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { h.switcher.turnOffRefused.collect { refusals++ } }
+        val store = ViewModelStore().apply { put("sync", h.viewModel) }
+        h.viewModel.onEnabledChange(false)
+        advanceUntilIdle()
+        store.clear()
+        otherChange.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, refusals)
+    }
+
     /** The Review screen has the right words (screens-icloud.md §8); the row in front of it does not get the reason. */
     @Test
-    @Ignore("Review: for a library gone from iCloud the row says 'Check the local files again', which is not what is wrong")
     fun theRowExplainsALibraryThatHasGoneFromICloud() = runTest {
         val h = Harness(this, SyncProvider.ICloud)
         h.fakes.sync.setStatus(
