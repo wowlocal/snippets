@@ -16,6 +16,7 @@ import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.SyncController
 import com.khm.snippets.android.data.SyncProvider
+import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.VaultDetails
 import com.khm.snippets.android.data.VaultError
@@ -26,7 +27,6 @@ import com.khm.snippets.android.data.VaultState
 import com.khm.snippets.android.data.VaultUnavailableCause
 import com.khm.snippets.android.feature.shared.AppDialog
 import com.khm.snippets.android.feature.shared.EffectChannel
-import com.khm.snippets.android.feature.shared.ErrorRecovery
 import com.khm.snippets.android.feature.shared.Feedback
 import com.khm.snippets.android.feature.shared.RecoveryKeyMode
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
@@ -37,6 +37,7 @@ import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.feature.shared.vaultErrorText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
 import com.khm.snippets.android.nav.SettingsSyncGitRoute
+import com.khm.snippets.android.nav.SettingsSyncICloudRoute
 import com.khm.snippets.android.ui.components.SnippetsHaptic
 import com.khm.snippets.android.ui.model.CodeFormat
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
@@ -207,13 +208,15 @@ class SecureSettingsViewModel(
 
     fun onOpenGit() = effectChannel.send(SecureSettingsEffect.OpenSettings(SettingsSyncGitRoute))
 
+    fun onOpenICloud() = effectChannel.send(SecureSettingsEffect.OpenSettings(SettingsSyncICloudRoute))
+
     fun onDismissDialog() = state.update { it.copy(dialog = null) }
 
     fun onConfirmDialog(dialog: AppDialog) {
         onDismissDialog()
         when {
             dialog == AppDialog.ScreenLockRequired -> effectChannel.send(SecureSettingsEffect.OpenSecuritySettings)
-            dialog is AppDialog.Error && dialog.recovery == ErrorRecovery.OpenGitRepository -> onOpenGit()
+            dialog is AppDialog.Error -> dialog.recovery?.let { effectChannel.send(SecureSettingsEffect.OpenSettings(it.pane)) }
         }
     }
 
@@ -244,25 +247,27 @@ class SecureSettingsViewModel(
         /** The rows of §7.1 for a vault and a sync state. */
         fun rows(vault: VaultState, sync: SyncStatus): SecureSettingsUiState {
             val gitIsActive = sync.isEnabled && sync.provider is SyncProvider.Git
+            val iCloudIsActive = sync.isActive(SyncProviderKind.ICloud)
             val removeBlocked = sync.isEnabled
             fun held(details: VaultDetails, status: Int, unlocked: Boolean): SecureSettingsUiState {
-                val isLocal = details.owner == VaultOwner.Device
                 return SecureSettingsUiState(
                     status = uiText(status),
-                    keyStorage = uiText(if (isLocal) R.string.vault_key_storage_local else R.string.vault_key_storage_git),
+                    keyStorage = uiText(keyStorage(details.owner)),
                     lockNow = unlocked,
-                    showGitRecovery = !isLocal,
-                    showAddRecoveryKey = isLocal && !details.hasRecoveryKey,
-                    showRestore = isLocal,
+                    showGitRecovery = details.owner == VaultOwner.GitLibrary,
+                    // One that is added here would not reach the Apple devices.
+                    showAddRecoveryKey = details.owner == VaultOwner.Device && !details.hasRecoveryKey,
+                    showRestore = details.owner != VaultOwner.GitLibrary,
                     showRemove = true,
                     removeBlockedBySync = removeBlocked,
                 )
             }
             return when (vault) {
                 VaultState.NoVault -> SecureSettingsUiState(
-                    status = uiText(R.string.vault_status_none),
+                    status = uiText(if (iCloudIsActive) R.string.vault_status_none_icloud else R.string.vault_status_none),
                     keyStorage = uiText(R.string.vault_key_storage_none),
                     showGitSetup = gitIsActive,
+                    showICloudSetup = iCloudIsActive,
                 )
                 is VaultState.Locked -> held(vault.details, R.string.vault_status_locked, unlocked = false)
                 is VaultState.Unlocked -> held(vault.details, R.string.vault_status_unlocked, unlocked = true)
@@ -271,7 +276,8 @@ class SecureSettingsViewModel(
                     keyStorage = uiText(R.string.vault_key_storage_none),
                     lockNow = false,
                     showGitSetup = vault.owner == VaultOwner.GitLibrary,
-                    showRestore = vault.owner == VaultOwner.Device,
+                    showICloudSetup = vault.owner == VaultOwner.ICloudLibrary,
+                    showRestore = vault.owner != VaultOwner.GitLibrary,
                     showRemove = true,
                     removeBlockedBySync = removeBlocked,
                 )
@@ -290,6 +296,12 @@ class SecureSettingsViewModel(
                     removeBlockedBySync = removeBlocked,
                 )
             }
+        }
+
+        private fun keyStorage(owner: VaultOwner): Int = when (owner) {
+            VaultOwner.Device -> R.string.vault_key_storage_local
+            VaultOwner.GitLibrary -> R.string.vault_key_storage_git
+            VaultOwner.ICloudLibrary -> R.string.vault_key_storage_icloud
         }
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {

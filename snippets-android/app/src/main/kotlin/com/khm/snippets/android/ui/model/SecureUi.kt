@@ -9,7 +9,7 @@ enum class LockReason { IdleTimeout, SessionExpired, LeftApp }
 enum class ProtectedCause { ScreenRecording, UnprotectedDisplay }
 
 /** Why this device cannot open the secure body at all. */
-enum class UnavailableCause { NoScreenLock, GitVaultNotSetUp, VaultKeyMissing }
+enum class UnavailableCause { NoScreenLock, GitVaultNotSetUp, ICloudVaultNotLinked, VaultKeyMissing }
 
 /**
  * State of the secure body panel (components.md §8). The plaintext exists only in [Revealed].

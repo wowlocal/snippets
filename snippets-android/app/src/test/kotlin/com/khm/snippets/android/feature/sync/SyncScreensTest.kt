@@ -2,13 +2,16 @@ package com.khm.snippets.android.feature.sync
 
 import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.DeletionReview
+import com.khm.snippets.android.data.HeldSnippet
 import com.khm.snippets.android.data.LibraryCounts
+import com.khm.snippets.android.data.SyncError
 import com.khm.snippets.android.data.SyncFailureCode
 import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.SyncRecoveryAction
+import com.khm.snippets.android.data.SyncStartIssue
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.SyncSwitchPhase
@@ -28,6 +31,8 @@ import com.khm.snippets.android.testing.monotonicClock
 import com.khm.snippets.android.testing.seed
 import com.khm.snippets.android.testing.snippet
 import com.khm.snippets.core.icloud.ICloudFailureCode
+import com.khm.snippets.core.sync.engine.SyncHoldReason
+import java.util.UUID
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -103,6 +108,44 @@ class SyncScreensTest {
         h.viewModel.onEnabledChange(false)
         advanceUntilIdle()
         assertEquals("Off. Your snippets stay on this device.", SourceStrings.resolve(h.state.status))
+    }
+
+    @Test
+    fun aSnippetThatCannotSyncIsNamedAndCanBeOpened() = runTest {
+        val h = Harness(this)
+        val own = h.fakes.library.snapshot.value.entries.first()
+        h.sync.setStatus(
+            SyncStatus(
+                isEnabled = true, provider = git, state = SyncState.Idle(5.0), hasFetchedLibrary = true,
+                heldSnippets = listOf(HeldSnippet(own.id, SyncHoldReason.RECORD_TOO_LARGE), HeldSnippet(UUID(1, 1), SyncHoldReason.CONFLICT_TOO_LARGE)),
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue("sync_sentence_held(2)" in SourceStrings.resolve(h.state.status))
+        assertEquals(listOf(own.displayName, "A snippet from another device"), h.state.held.map { SourceStrings.resolve(it.name) })
+        assertEquals("nothing to open that is not here", listOf(own.id.toString(), null), h.state.held.map { it.snippetId })
+        h.viewModel.onHeldSnippet(own.id.toString())
+        assertEquals(SyncSettingsEffect.OpenSnippet(own.id.toString()), h.effects.last())
+        val row = SyncPresentation.libraryRow(h.sync.status.value, libraryIsEmpty = false, time) as LibrarySyncUi.Quiet
+        assertEquals("sync_row_held(2)", SourceStrings.resolve(row.text))
+    }
+
+    @Test
+    fun aRefusedSwitchSpeaksOfTheProviderThatRefused() = runTest {
+        val h = Harness(this)
+        val now = SyncStatus(isEnabled = true, provider = git, state = SyncState.Idle(null))
+        fun text(error: SyncError) = SourceStrings.resolve(SyncPresentation.switchFailure(error, SyncProvider.ICloud, now, time))
+        assertEquals("Cannot reach iCloud.", text(SyncError.DestinationRefused(SyncState.Offline(null))))
+        assertTrue("link it again with a new code" in text(SyncError.DestinationRefused(SyncState.CannotStart(SyncStartIssue.ICloudKeyRequired))))
+        assertTrue("nothing has changed" in text(SyncError.NotSaved))
+        assertEquals("On. Nothing synced yet.", text(SyncError.RoundFailed))
+    }
+
+    @Test
+    fun aChoiceThatCannotBeReadIsNotJustOff() {
+        val status = SyncStatus(isEnabled = false, provider = git, state = SyncState.CannotStart(SyncStartIssue.SelectionUnreadable))
+        assertTrue("Choose the provider again" in SourceStrings.resolve(SyncPresentation.sentence(status, FakeTimeFormatter())))
+        assertTrue(SyncPresentation.libraryRow(status, libraryIsEmpty = false, FakeTimeFormatter()) is LibrarySyncUi.Card)
     }
 
     @Test
@@ -195,7 +238,7 @@ class SyncScreensTest {
         h.switcher.request(SyncProviderKind.Git)
         h.switcher.confirm()
         advanceUntilIdle()
-        assertEquals(SwitchState.NeedsAttention(git), h.switcher.state.value)
+        assertEquals(SwitchState.NeedsAttention(git, SyncError.RoundFailed), h.switcher.state.value)
         h.switcher.dismiss()
         assertNull(h.switcher.state.value)
         // What syncs already is not switched to.
@@ -223,6 +266,7 @@ class SyncScreensTest {
             ),
             Triple(SyncHaltReason.BackendRefused, SyncRecoveryAction.RetrySync, "Try Again" to "Try Again"),
             Triple(SyncHaltReason.LocalLibraryQuarantined, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
+            Triple(SyncHaltReason.LocalLibraryMissing, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
             Triple(SyncHaltReason.VaultUnreadable, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
             Triple(SyncHaltReason.ManifestIntegrityFailed, SyncRecoveryAction.CheckAgain, "Check Again" to "Check Again"),
             Triple(SyncHaltReason.SchemaTooNew, null, "Update Snippets" to null),

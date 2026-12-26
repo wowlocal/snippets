@@ -26,6 +26,7 @@ import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SyncController
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncRecoveryAction
+import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.UndoToken
@@ -34,7 +35,6 @@ import com.khm.snippets.android.feature.shared.AppDialog
 import com.khm.snippets.android.feature.shared.ConversionResult
 import com.khm.snippets.android.feature.shared.CopyResult
 import com.khm.snippets.android.feature.shared.EffectChannel
-import com.khm.snippets.android.feature.shared.ErrorRecovery
 import com.khm.snippets.android.feature.shared.Feedback
 import com.khm.snippets.android.feature.shared.LibraryCommand
 import com.khm.snippets.android.feature.shared.LibrarySyncUi
@@ -54,7 +54,6 @@ import com.khm.snippets.android.feature.shared.saveProblemText
 import com.khm.snippets.android.feature.shared.toUuidOrNull
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
-import com.khm.snippets.android.nav.SettingsSyncGitRoute
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.platform.ClipboardService
@@ -449,7 +448,7 @@ class LibraryViewModel(
                 StalledAction.OpenSyncSettings -> openSyncSettings()
                 StalledAction.TryAgain -> viewModelScope.launch { sync.syncNow() }
             }
-            is LibraryEmptyUi.Quarantined -> onImport()
+            is LibraryEmptyUi.Quarantined -> if (index == 0) onImport() else showStartEmpty()
             is LibraryEmptyUi.NoResults, LibraryEmptyUi.NoFilterMatch -> onClearFilters()
             is LibraryEmptyUi.SyncedEmpty, is LibraryEmptyUi.FirstFetchRunning, null -> Unit
         }
@@ -469,6 +468,39 @@ class LibraryViewModel(
             ),
         )
     }
+
+    private fun showStartEmpty() {
+        val status = sync.status.value
+        showDialog(AppDialog.StartEmpty(status.provider?.let { SyncPresentation.providerName(it) }, turnsSyncOn = !status.isEnabled))
+    }
+
+    /** The other way out for a library file that is gone. With sync, what was synced is fetched again. */
+    private fun startEmpty(fetches: Boolean) {
+        if (state.value.isSyncActionRunning) return
+        viewModelScope.launch {
+            state.update { it.copy(isSyncActionRunning = true) }
+            try {
+                val started = library.recoverWith(emptyList())
+                if (started is Outcome.Failure) {
+                    showDialog(errorDialog(R.string.error_title_recovery_required, libraryErrorText(started.error)))
+                    return@launch
+                }
+                val checked = sync.performRecovery(SyncRecoveryAction.CheckAgain)
+                val status = sync.status.value
+                when {
+                    checked is Outcome.Failure && status.isLibraryStopped -> effectChannel.send(snackbar(uiText(R.string.snackbar_start_empty_failed)))
+                    fetches && !status.isEnabled -> sync.setEnabled(true)
+                }
+            } finally {
+                state.update { it.copy(isSyncActionRunning = false) }
+                publish()
+            }
+        }
+    }
+
+    /** The library waits for its review still. What else failed is a matter of sync, which tells it. */
+    private val SyncStatus.isLibraryStopped: Boolean
+        get() = (state as? SyncState.Halted)?.reason.let { it == SyncHaltReason.LocalLibraryMissing || it == SyncHaltReason.LocalLibraryQuarantined }
 
     /** An action that needs confirmation opens the Review screen; the others run at once. */
     private fun runRecovery(action: SyncRecoveryAction) {
@@ -515,10 +547,9 @@ class LibraryViewModel(
             }
             is AppDialog.SyncOptInPrompt -> if (dialog.variant == SyncOptIn.NothingSetUp) openSyncSettings() else turnSyncOn()
             is AppDialog.StartSync -> turnSyncOn()
+            is AppDialog.StartEmpty -> startEmpty(fetches = dialog.provider != null)
             AppDialog.ScreenLockRequired -> effectChannel.send(LibraryEffect.OpenSecuritySettings)
-            is AppDialog.Error -> if (dialog.recovery == ErrorRecovery.OpenGitRepository) {
-                effectChannel.send(LibraryEffect.OpenSettings(SettingsSyncGitRoute))
-            }
+            is AppDialog.Error -> dialog.recovery?.let { effectChannel.send(LibraryEffect.OpenSettings(it.pane)) }
             AppDialog.ClipboardEmpty -> Unit
         }
     }
@@ -622,7 +653,12 @@ class LibraryViewModel(
 
     private fun emptyReason(listing: Listing, status: SyncStatus): LibraryEmptyUi? {
         if (listing.snapshot.availability == LibraryAvailability.Quarantined) {
-            return LibraryEmptyUi.Quarantined(SyncPresentation.sentence(status, time))
+            return LibraryEmptyUi.Quarantined(
+                SyncPresentation.sentence(status, time),
+                if (!listing.snapshot.isMissing) null else MissingLibrary(
+                    canStartEmpty = listing.snapshot.entries.all { it.isSecure }, canFetch = status.provider != null,
+                ),
+            )
         }
         if (listing.rows.isNotEmpty()) return null
         val query = listing.result.query

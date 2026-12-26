@@ -1,7 +1,8 @@
 package com.khm.snippets.android.data
 
-import com.khm.snippets.core.git.GitSyncCoordination
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
 
 /** The providers this app knows. Which of them a build offers is [SyncOffer]. */
 enum class SyncProviderKind { ICloud, Git, SnippetsCloud }
@@ -62,6 +63,17 @@ enum class SyncStartIssue {
     GitTokenMissing,
     GitNotConnected,
     GitKeyUnverified,
+    ICloudNotLinked,
+    ICloudKeyRequired,
+
+    /** The key store did not answer. */
+    ICloudKeyUnverified,
+
+    /** Which provider was chosen cannot be read. It has to be chosen again. */
+    SelectionUnreadable,
+
+    /** A file could not be read or written. Sync tries again by itself. */
+    Temporary,
 }
 
 /** Why sync waits for the vault. */
@@ -85,6 +97,9 @@ enum class SyncHaltReason(val code: String) {
     RemoteDataReset("remote_data_reset"),
     BackendRefused("backend_refused"),
     LocalLibraryQuarantined("local_library_quarantined"),
+
+    /** There is no library file although this device has synced one. */
+    LocalLibraryMissing("local_library_missing"),
     VaultUnreadable("vault_unreadable"),
     ManifestIntegrityFailed("manifest_integrity_failed"),
     SchemaTooNew("schema_too_new"),
@@ -110,6 +125,13 @@ sealed interface SyncState {
     data class Halted(val reason: SyncHaltReason, val deletion: DeletionReview? = null) : SyncState
 }
 
+/**
+ * A record that stays where it is while everything else is synced.
+ *
+ * @param id Usually a snippet of this library; not when the provider has one that is too large.
+ */
+data class HeldSnippet(val id: UUID, val reason: SyncHoldReason)
+
 /** What the user can do about a stopped sync. */
 enum class SyncRecoveryAction(val needsConfirmation: Boolean) {
     ApplyRemoteDeletions(true),
@@ -134,6 +156,7 @@ enum class SyncRecoveryAction(val needsConfirmation: Boolean) {
  * @param hasFetchedLibrary True once one round ended idle with a sync date; until then an empty
  *   library shows the first-fetch state instead of the empty state.
  * @param recoveryAction The action a halt or start issue offers, or null.
+ * @param heldSnippets What could not be synced although [state] says that sync is fine.
  */
 data class SyncStatus(
     val isEnabled: Boolean = false,
@@ -143,6 +166,7 @@ data class SyncStatus(
     val recoveryAction: SyncRecoveryAction? = null,
     val connections: SyncConnections = SyncConnections(),
     val offersChoice: Boolean = false,
+    val heldSnippets: List<HeldSnippet> = emptyList(),
 ) {
     /** Sync runs with [kind] now. Everything that must not change under a running sync asks this. */
     fun isActive(kind: SyncProviderKind): Boolean = isEnabled && provider?.kind == kind
@@ -169,6 +193,17 @@ sealed interface SyncError {
 
     /** Another switch, or another change of the account, is running. */
     data object Busy : SyncError
+
+    /** The choice could not be saved on this device. Everything is as before. */
+    data object NotSaved : SyncError
+
+    /**
+     * The provider to switch to could not be opened or reached. Everything is as before, and sync
+     * goes on with the provider before.
+     *
+     * @param state What [SyncStatus.state] would say of that provider.
+     */
+    data class DestinationRefused(val state: SyncState) : SyncError
 }
 
 /** What a provider switch is doing, in this order (`dialog/switch-progress`). */
@@ -186,7 +221,8 @@ interface SyncController {
 
     /**
      * The opt-in: turns `Sync This Library` on (merging the local library with the provider's)
-     * or off. Turning it on needs a provider.
+     * or off. Turning it on needs a provider. Once it is off, nothing uses the provider's key or
+     * session any more; after a failure to turn it off it is still on.
      */
     suspend fun setEnabled(enabled: Boolean): Outcome<Unit, SyncError>
 
@@ -194,7 +230,8 @@ interface SyncController {
      * `Switch and Sync`: merges this device's library with the one [kind] is connected to, then
      * syncs only with it. Also starts sync that was off. The provider before keeps its copy and
      * its connection. Succeeds only when the first round with the new provider ended in sync;
-     * after a failure [status] says where things stand, and nothing was deleted.
+     * after [SyncError.RoundFailed] [status] says where things stand; after any other failure
+     * nothing has changed. Nothing is ever deleted.
      *
      * @param onPhase Called when a phase begins, on any thread; never for an implementation that
      *   does not know its phases.
@@ -206,7 +243,4 @@ interface SyncController {
      * so that [status] shows them. Returns when it does.
      */
     suspend fun connectionsChanged()
-
-    /** What the setup of a Git library asks of whoever runs sync. */
-    val gitCoordination: GitSyncCoordination
 }

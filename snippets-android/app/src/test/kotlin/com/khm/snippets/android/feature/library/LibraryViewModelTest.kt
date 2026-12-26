@@ -186,6 +186,45 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun aLibraryThatIsGoneCanStartEmpty() = runTest {
+        val h = harness()
+        h.fakes.store.setAvailability(LibraryAvailability.Quarantined, isMissing = true)
+        val library = h.library()
+        assertEquals(MissingLibrary(canStartEmpty = true, canFetch = false), (library.empty() as LibraryEmptyUi.Quarantined).missing)
+        library.onEmptyAction(1)
+        assertEquals(AppDialog.StartEmpty(provider = null, turnsSyncOn = true), library.uiState.value.dialog)
+        assertEquals("nothing happens before the answer", LibraryAvailability.Quarantined, h.fakes.library.snapshot.value.availability)
+        library.onConfirmDialog(library.uiState.value.dialog!!)
+        runCurrent()
+        assertEquals(LibraryAvailability.Ready, h.fakes.library.snapshot.value.availability)
+        assertFalse(h.fakes.sync.status.value.isEnabled)
+    }
+
+    @Test
+    fun aConnectedLibraryThatIsGoneIsFetchedAgainAlsoWhenSyncWasOff() = runTest {
+        val h = harness()
+        h.fakes.sync.connect(git)
+        h.fakes.sync.setEnabled(false)
+        h.fakes.store.setAvailability(LibraryAvailability.Quarantined, isMissing = true)
+        val library = h.library()
+        assertEquals(MissingLibrary(canStartEmpty = true, canFetch = true), (library.empty() as LibraryEmptyUi.Quarantined).missing)
+        library.onEmptyAction(1)
+        val dialog = library.uiState.value.dialog as AppDialog.StartEmpty
+        assertTrue(dialog.provider != null && dialog.turnsSyncOn)
+        library.onConfirmDialog(dialog)
+        runCurrent()
+        assertTrue(h.fakes.sync.status.value.isEnabled)
+    }
+
+    /** What was imported waits for its review: starting empty would throw it away. */
+    @Test
+    fun anImportThatWaitsIsNotReplacedByAnEmptyLibrary() = runTest {
+        val h = harness(mail)
+        h.fakes.store.setAvailability(LibraryAvailability.Quarantined, isMissing = true)
+        assertFalse((h.library().empty() as LibraryEmptyUi.Quarantined).missing!!.canStartEmpty)
+    }
+
+    @Test
     fun noResultsWithAndWithoutFilters() = runTest {
         val library = harness(mail, notes).library()
         library.onQueryChange("zzz")

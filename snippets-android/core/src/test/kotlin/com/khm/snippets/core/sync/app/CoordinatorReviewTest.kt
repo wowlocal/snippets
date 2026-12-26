@@ -5,6 +5,7 @@ import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.codec.SnippetLibraryCodec
 import com.khm.snippets.core.git.testing.SetupDevice
 import com.khm.snippets.core.git.testing.withGitFixture
+import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
@@ -440,7 +441,13 @@ class CoordinatorReviewTest {
             settle()
             assertEquals(LibraryPhase.QUARANTINED, next.store.state.value.phase)
             assertEquals(SyncRecoveryAction.CHECK_AGAIN, next.sync.status.value.recoveryAction)
+            fun assertSaysMissing() {
+                assertTrue(next.store.state.value.isMissing)
+                assertEquals(LibraryQuarantine.MISSING_CODE, (next.engineState as SyncEngineState.Halted).detail.code)
+            }
+            assertSaysMissing()
             assertEquals(SyncActionResult.NotSynced, next.sync.performRecovery(SyncRecoveryAction.CHECK_AGAIN), "there is no library yet")
+            assertSaysMissing()
             if (isPutBack) phone.disk.put(phone.storage.snippetsFile, library) else next.store.replaceQuarantinedLibrary(emptyList()).value()
             assertEquals(SyncActionResult.Done, next.sync.performRecovery(SyncRecoveryAction.CHECK_AGAIN), "${next.state}")
             val all = (0..3).mapTo(HashSet()) { "text $it" }

@@ -84,6 +84,7 @@ private fun SecureSettingsScreen(
         add(SettingsRows.VAULT_STATUS)
         add(SettingsRows.KEY_STORAGE)
         if (state.showGitSetup) add(SettingsRows.GIT_SETUP)
+        if (state.showICloudSetup) add(SettingsRows.ICLOUD_SETUP)
         if (state.lockNow != null) add(SettingsRows.LOCK_NOW)
         if (state.showAddRecoveryKey) add(SettingsRows.ADD_RECOVERY_KEY)
         if (state.showRestore) add(SettingsRows.RESTORE)
@@ -118,6 +119,12 @@ private fun SecureSettingsScreen(
             Row(
                 SettingsRows.GIT_SETUP, R.string.vault_git_setup, stringResource(R.string.vault_git_setup_detail),
                 SettingsRowKind.Navigation, onClick = actions::onOpenGit,
+            )
+        }
+        if (state.showICloudSetup) {
+            Row(
+                SettingsRows.ICLOUD_SETUP, R.string.secure_panel_open_icloud, stringResource(R.string.vault_icloud_setup_detail),
+                SettingsRowKind.Navigation, onClick = actions::onOpenICloud,
             )
         }
         state.lockNow?.let { canLock ->

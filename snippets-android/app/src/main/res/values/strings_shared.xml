@@ -28,7 +28,7 @@
     <!-- Error sentences (screens-secure.md §9, D16) -->
     <string name="error_generic">Something went wrong. Nothing was changed. Try again.</string>
     <string name="error_snippet_missing">The snippet no longer exists.</string>
-    <string name="error_library_recovery_required">The ordinary snippet library could not be read and remains preserved. Import a complete Snippets JSON export to recover it.</string>
+    <string name="error_library_recovery_required">The ordinary snippet library is missing or could not be read. Whatever is left of it remains preserved. Import a complete Snippets JSON export to recover it.</string>
     <string name="error_library_write_failed">Your changes are still open in Snippets, but they could not be saved yet. Snippets keeps trying.</string>
     <string name="error_library_storage">This device’s storage is full or not available. Your changes are still open in Snippets, which keeps trying. Free some space before you close it.</string>
     <string name="error_library_file_damaged">The library file can’t be read any more, so nothing is written over it. Your changes are still open in Snippets. Export them before you close it.</string>
@@ -37,6 +37,7 @@
     <string name="error_vault_no_key">No vault key is available on this device.</string>
     <string name="error_vault_key_not_on_device">The key for your secure snippets is not on this device yet. Restore it with your recovery key under Secure Snippets, or, for a Git library, choose Set Up Secure Snippets in the Git repository screen.</string>
     <string name="error_vault_git_setup_required">Secure snippets are not set up for your Git library on this device yet. Open Sync settings, then the Git repository, and choose Set Up Secure Snippets. If it isn’t offered there, finish connecting the repository first.</string>
+    <string name="error_vault_icloud_setup_required">Secure snippets have to be set up on your Apple device first. Then link this device again with a new code.</string>
     <string name="error_vault_newer_metadata">This secure snippet contains metadata from a newer version. Update Snippets before making it ordinary.</string>
     <string name="error_vault_keyword_exists">That keyword already exists.</string>
     <string name="error_vault_invalid_text">The secure snippet does not contain valid text.</string>
@@ -55,6 +56,13 @@
     <string name="dialog_delete_secure_message">This permanently removes the encrypted snippet from this device and, when sync is on, from your other devices.</string>
     <string name="dialog_clipboard_empty_title">Clipboard Is Empty</string>
     <string name="dialog_clipboard_empty_message">Copy some text, then try again.</string>
+    <string name="dialog_start_empty_fetch_title">Start Empty and Fetch from Sync?</string>
+    <string name="dialog_start_empty_fetch_message">This device starts with an empty library and fetches your snippets from %1$s again. Ordinary snippets and changes that were not synced yet are gone with the file.</string>
+    <string name="dialog_start_empty_turns_on">%1$s sync will turn on.</string>
+    <string name="dialog_start_empty_fetch_confirm">Start Empty and Fetch</string>
+    <string name="dialog_start_empty_title">Start with an Empty Library?</string>
+    <string name="dialog_start_empty_message">The ordinary snippets that were on this device are gone with the file. If you have an export or a backup of them, import it instead. Secure snippets stay as they are.</string>
+    <string name="dialog_start_empty_confirm">Start Empty</string>
     <string name="dialog_screen_lock_title">Set a Screen Lock First</string>
     <string name="dialog_screen_lock_message">Secure snippets use this device’s screen lock: fingerprint, face, PIN, pattern or password. Set one in system settings, then try again.</string>
     <string name="dialog_make_ordinary_title">Make This Snippet Ordinary?</string>
@@ -79,6 +87,7 @@
     <string name="snackbar_secure_deleted">Secure snippet deleted.</string>
     <string name="snackbar_deleted_elsewhere">“%1$s” was deleted on another device.</string>
     <string name="snackbar_syncing">Syncing…</string>
+    <string name="snackbar_start_empty_failed">The new library could not be checked. Review Sync, then choose Check Again.</string>
     <string name="snackbar_still_unreadable">The library still can’t be read. Import a complete export first.</string>
     <string name="snackbar_connecting">Connecting to %1$s…</string>
     <string name="snackbar_copied_share_link">Copied share link.</string>

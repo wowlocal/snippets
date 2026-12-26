@@ -10,6 +10,9 @@ enum class VaultOwner {
 
     /** The vault of a Git library: opened with the library's recovery code, managed in Sync. */
     GitLibrary,
+
+    /** The vault of the Apple devices this one is linked to: linked again with a new code. */
+    ICloudLibrary,
 }
 
 /** Why the session locked. Only the automatic causes are explained to the user. */
@@ -20,7 +23,7 @@ data class VaultDetails(val owner: VaultOwner = VaultOwner.Device, val hasRecove
 
 /** The vault as the UI observes it. */
 sealed interface VaultState {
-    /** No vault yet. Making a snippet secure creates one (not while Git is the provider). */
+    /** No vault yet. Making a snippet secure creates one (not while Git or iCloud is the provider). */
     data object NoVault : VaultState
 
     /** A vault exists and its key is on this device; bodies stay encrypted until authentication. */
@@ -57,6 +60,9 @@ sealed interface VaultError {
 
     /** Git is the provider and its library vault is not set up on this device. */
     data object GitVaultSetupRequired : VaultError
+
+    /** iCloud is the provider and this device was linked without a vault. */
+    data object ICloudVaultSetupRequired : VaultError
     data object ScreenLockRequired : VaultError
 
     /** The prompt ended without approval (not a cancellation). */

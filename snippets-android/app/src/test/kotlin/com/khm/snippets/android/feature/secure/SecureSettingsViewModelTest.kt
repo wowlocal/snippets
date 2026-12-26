@@ -72,6 +72,13 @@ class SecureSettingsViewModelTest {
         }
         rows(VaultState.KeyMissing(VaultOwner.Device)).run { assertTrue(showRestore && !showGitSetup) }
         rows(VaultState.KeyMissing(VaultOwner.GitLibrary), git).run { assertTrue(!showRestore && showGitSetup) }
+        val iCloud = SyncStatus(isEnabled = true, provider = SyncProvider.ICloud)
+        rows(VaultState.NoVault, iCloud).run { assertTrue(showICloudSetup && !showGitSetup && !showRestore) }
+        rows(VaultState.KeyMissing(VaultOwner.ICloudLibrary), iCloud).run { assertTrue(showICloudSetup && showRestore) }
+        rows(VaultState.Locked(VaultDetails(VaultOwner.ICloudLibrary, hasRecoveryKey = false)), iCloud).run {
+            assertTrue(!showAddRecoveryKey && showRestore && !showGitRecovery && showRemove)
+            assertEquals(uiText(R.string.vault_key_storage_icloud), keyStorage)
+        }
         assertEquals(uiText(R.string.vault_status_no_screen_lock), rows(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock)).status)
         assertTrue(!rows(VaultState.Unavailable(VaultUnavailableCause.Unreadable)).showRemove)
     }

@@ -557,6 +557,7 @@ private fun SecureSection(events: GalleryEvents) {
         "Protected: display" to SecurePanelState.Protected(ProtectedCause.UnprotectedDisplay),
         "Unavailable: no screen lock" to SecurePanelState.Unavailable(UnavailableCause.NoScreenLock),
         "Unavailable: Git vault not set up" to SecurePanelState.Unavailable(UnavailableCause.GitVaultNotSetUp),
+        "Unavailable: iCloud vault not linked" to SecurePanelState.Unavailable(UnavailableCause.ICloudVaultNotLinked),
         "Unavailable: vault key missing" to SecurePanelState.Unavailable(UnavailableCause.VaultKeyMissing),
     )
     states.forEach { (label, state) ->

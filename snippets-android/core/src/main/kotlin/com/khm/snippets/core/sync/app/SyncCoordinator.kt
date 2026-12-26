@@ -11,8 +11,10 @@ import com.khm.snippets.core.diagnostics.Diagnostics
 import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.ProtocolLocations
 import com.khm.snippets.core.io.StorageLocations
+import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.projection.LibrarySyncFailure
 import com.khm.snippets.core.state.DurableFileIo
+import com.khm.snippets.core.state.HaltDetail
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.RecoveryClaimOwners
 import com.khm.snippets.core.state.SyncRecoveryAction
@@ -132,7 +134,9 @@ class SyncCoordinator(
     /** What a switch that has not been committed yet is going to. */
     @Volatile private var switchingTo: SyncProviderId? = null
 
-    private val mutableStatus = MutableStateFlow(SyncCoordinatorStatus(selection.current))
+    private val mutableStatus = MutableStateFlow(
+        SyncCoordinatorStatus(selection.current, if (selection.current.isEnabled) SyncRunState.Starting else SyncRunState.Off),
+    )
     val status: StateFlow<SyncCoordinatorStatus> = mutableStatus.asStateFlow()
 
     // Status
@@ -142,8 +146,11 @@ class SyncCoordinator(
         val selected = selection.current
         val halted = unsavedHalt ?: selected.switchedOffBy
         val state = when {
+            // A failed Check Again leaves its engine, which only knows that there is no readable library.
+            engine != null && isLibraryMissing(engine.state.value) -> SyncRunState.Engine(LIBRARY_MISSING)
             engine != null -> SyncRunState.Engine(engine.state.value)
-            store.state.value.phase == LibraryPhase.QUARANTINED -> SyncRunState.Engine(LIBRARY_QUARANTINED)
+            store.state.value.phase == LibraryPhase.QUARANTINED ->
+                SyncRunState.Engine(if (store.state.value.isMissing) LIBRARY_MISSING else LIBRARY_QUARANTINED)
             halted != null -> SyncRunState.Engine(halted)
             isStarting -> SyncRunState.Starting
             issue != null -> SyncRunState.CannotStart(issue!!)
@@ -157,6 +164,9 @@ class SyncCoordinator(
         if (event != lastRecorded) diagnostics.record(event)
         lastRecorded = event
     }
+
+    private fun isLibraryMissing(state: SyncEngineState): Boolean =
+        store.state.value.isMissing && state is SyncEngineState.Halted && state.reason == HaltReason.LOCAL_LIBRARY_QUARANTINED
 
     private fun diagnosticState(state: SyncRunState): DiagnosticSyncState = when (state) {
         is SyncRunState.Off -> DiagnosticSyncState.DISABLED
@@ -179,7 +189,7 @@ class SyncCoordinator(
     private fun recoveryAction(state: SyncRunState): SyncRecoveryAction? = session?.engine.let { engine ->
         when {
             engine != null -> engine.recoveryAction
-            state == SyncRunState.Engine(LIBRARY_QUARANTINED) -> SyncRecoveryAction.CHECK_AGAIN
+            state == SyncRunState.Engine(LIBRARY_QUARANTINED) || state == SyncRunState.Engine(LIBRARY_MISSING) -> SyncRecoveryAction.CHECK_AGAIN
             state is SyncRunState.CannotStart -> when (state.issue) {
                 SyncStartIssue.CHECKPOINT_UNREADABLE -> SyncRecoveryAction.REPAIR_CHECKPOINT
                 SyncStartIssue.KEY_UNREADABLE -> SyncRecoveryAction.CHECK_AGAIN
@@ -302,7 +312,7 @@ class SyncCoordinator(
         ledger.attach(engine)
         running.launch { engine.state.collect { publish() } }
         running.launch { engine.heldRecords.collect { publish() } }
-        running.launch { transport.events.collect { opened.poll() } }
+        running.launch { transport.events.collect(opened::hear) }
         opened.setPolling(isInForeground)
     }
 
@@ -405,7 +415,7 @@ class SyncCoordinator(
         return isSaved
     }
 
-    /** The user goes on after a stop nobody could save. What caused it stops the next round again. */
+    /** The stop is saved, or the user goes on after one nobody could save. What caused it stops the next round again. */
     private fun passUnsavedHalt() {
         unsavedHalt = null
         savingOff?.cancel()
@@ -568,7 +578,14 @@ class SyncCoordinator(
     suspend fun syncByHand(): SyncActionResult = withContext(dispatchers.confined) {
         if (session == null) startIfNeeded()
         val round = session?.request(bypassesBackoff = true) ?: return@withContext SyncActionResult.NotRunning
-        resultOf(round.await())
+        answer(round)
+    }
+
+    /** What [round] ends with, once [status] says so too. */
+    private suspend fun answer(round: Deferred<SyncSession.RoundEnd>): SyncActionResult {
+        val end = round.await()
+        publish()
+        return resultOf(end)
     }
 
     private fun resultOf(end: SyncSession.RoundEnd): SyncActionResult =
@@ -584,17 +601,23 @@ class SyncCoordinator(
             !save {
                 it.copy(
                     isEnabled = isEnabled, unfinishedSwitch = it.unfinishedSwitch.takeIf { isEnabled },
-                    switchedOffBy = it.switchedOffBy.takeUnless { isEnabled },
+                    switchedOffBy = (unsavedHalt?.copy(problem = null) ?: it.switchedOffBy).takeUnless { isEnabled },
                 )
             } -> SyncActionResult.NotSaved
             else -> {
-                if (isEnabled) passUnsavedHalt()
+                passUnsavedHalt()
                 close()
                 openAndSync()
                 SyncActionResult.Done
             }
         }
     } ?: SyncActionResult.Busy
+
+    /**
+     * Returns when nothing of a sync that was stopped runs any more. [setEnabled] waits for that only
+     * so long; whoever takes the key or the session away afterwards has to wait to the end.
+     */
+    suspend fun awaitStopped(): Unit = withContext(dispatchers.confined) { closing?.join() }
 
     /**
      * Syncs with [target] from now on, and with nothing else. Also starts sync that was off.
@@ -619,7 +642,7 @@ class SyncCoordinator(
             var round: Deferred<SyncSession.RoundEnd>? = null
             val refused = change(target, phases) { round = session?.request(bypassesBackoff = true) }
             if (refused != null) return@withContext refused
-            resultOf(round?.await() ?: return@withContext SyncActionResult.NotRunning)
+            answer(round ?: return@withContext SyncActionResult.NotRunning)
         } finally {
             phases.isOver = true
         }
@@ -678,8 +701,9 @@ class SyncCoordinator(
         if (current != null) {
             current.engine.performRecovery(action)
             // A stop that is still there, or another one, is what the user sees next.
+            publish()
             if (current.engine.state.value.isHalted) return@withContext SyncActionResult.NotSynced
-            return@withContext resultOf(current.request(bypassesBackoff = true).await())
+            return@withContext answer(current.request(bypassesBackoff = true))
         }
         var round: Deferred<SyncSession.RoundEnd>? = null
         val result = exclusively {
@@ -699,7 +723,7 @@ class SyncCoordinator(
             if (isDone) SyncActionResult.Done else SyncActionResult.NotSynced
         } ?: SyncActionResult.Busy
         if (result != SyncActionResult.Done || !selection.current.isEnabled) return@withContext result
-        resultOf(round?.await() ?: return@withContext SyncActionResult.NotRunning)
+        answer(round ?: return@withContext SyncActionResult.NotRunning)
     }
 
     /** Check Again without an engine: sync is off, or cannot start. */
@@ -821,5 +845,9 @@ class SyncCoordinator(
 
         val LIBRARY_QUARANTINED =
             SyncEngineState.Halted(HaltReason.LOCAL_LIBRARY_QUARANTINED, SyncHaltCode.LIBRARY_QUARANTINED.detail())
+
+        /** The same when there was no file: the code its halt has on the disk, too. */
+        val LIBRARY_MISSING =
+            SyncEngineState.Halted(HaltReason.LOCAL_LIBRARY_QUARANTINED, HaltDetail.of(LibraryQuarantine.MISSING_CODE))
     }
 }

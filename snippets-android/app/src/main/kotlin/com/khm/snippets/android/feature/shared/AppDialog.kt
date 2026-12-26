@@ -1,15 +1,22 @@
 package com.khm.snippets.android.feature.shared
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.khm.snippets.android.R
+import com.khm.snippets.android.nav.SettingsDestination
+import com.khm.snippets.android.nav.SettingsSyncGitRoute
+import com.khm.snippets.android.nav.SettingsSyncICloudRoute
 import com.khm.snippets.android.ui.components.ConfirmDialog
 import com.khm.snippets.android.ui.components.ErrorDialog
 
 /** A follow-up an error dialog can offer next to `OK`. */
-enum class ErrorRecovery { OpenGitRepository }
+enum class ErrorRecovery(@StringRes val label: Int, val pane: SettingsDestination) {
+    OpenGitRepository(R.string.secure_panel_open_git, SettingsSyncGitRoute),
+    OpenICloudSettings(R.string.secure_panel_open_icloud, SettingsSyncICloudRoute),
+}
 
 /** Which sync opt-in dialog pull to refresh raises (screens-library-editor.md §7.3). */
 @Immutable
@@ -46,6 +53,14 @@ sealed interface AppDialog {
     /** `dialog/switch`, "sync currently off" variant: start syncing with the provider set up. */
     @Immutable
     data class StartSync(val provider: UiText, val destination: UiText, val snippetCount: Int, val plainText: Boolean) : AppDialog
+
+    /**
+     * The library file is gone, and the user starts with an empty one.
+     *
+     * @param provider Where the synced snippets are fetched from again; null without one.
+     */
+    @Immutable
+    data class StartEmpty(val provider: UiText?, val turnsSyncOn: Boolean) : AppDialog
 
     @Immutable
     data object ScreenLockRequired : AppDialog
@@ -109,6 +124,22 @@ fun AppDialogHost(
                 onConfirm = { onConfirm(dialog) },
             )
         }
+        is AppDialog.StartEmpty -> {
+            val provider = dialog.provider?.resolve()
+            ConfirmDialog(
+                tag = "dialog.start-empty",
+                title = stringResource(if (provider != null) R.string.dialog_start_empty_fetch_title else R.string.dialog_start_empty_title),
+                paragraphs = listOfNotNull(
+                    if (provider != null) stringResource(R.string.dialog_start_empty_fetch_message, provider) else null,
+                    if (provider != null && dialog.turnsSyncOn) stringResource(R.string.dialog_start_empty_turns_on, provider) else null,
+                    if (provider == null) stringResource(R.string.dialog_start_empty_message) else null,
+                ),
+                dismissLabel = stringResource(R.string.action_cancel),
+                onDismiss = onDismiss,
+                confirmLabel = stringResource(if (provider != null) R.string.dialog_start_empty_fetch_confirm else R.string.dialog_start_empty_confirm),
+                onConfirm = { onConfirm(dialog) },
+            )
+        }
         AppDialog.ScreenLockRequired -> ConfirmDialog(
             tag = "dialog.screen-lock-required",
             title = stringResource(R.string.dialog_screen_lock_title),
@@ -135,7 +166,7 @@ fun AppDialogHost(
             title = dialog.title.resolve(),
             message = dialog.message.resolve(),
             onDismiss = onDismiss,
-            recoveryLabel = dialog.recovery?.let { stringResource(R.string.secure_panel_open_git) },
+            recoveryLabel = dialog.recovery?.let { stringResource(it.label) },
             onRecovery = { onConfirm(dialog) },
         )
     }

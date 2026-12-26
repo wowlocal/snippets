@@ -3,20 +3,33 @@ package com.khm.snippets.android.data.core
 import com.khm.snippets.android.data.ICloudError
 import com.khm.snippets.android.data.ICloudLinkStep
 import com.khm.snippets.android.data.ICloudState
+import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.Outcome
+import com.khm.snippets.android.data.SnippetEdit
+import com.khm.snippets.android.data.SyncConnections
+import com.khm.snippets.android.data.SyncFailureCode
+import com.khm.snippets.android.data.SyncProvider
+import com.khm.snippets.android.data.SyncProviderKind
+import com.khm.snippets.android.data.SyncState
+import com.khm.snippets.android.data.VaultOwner
 import com.khm.snippets.android.platform.DeviceVaultAuthenticator
+import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.android.platform.security.SecretRead
 import com.khm.snippets.android.platform.sync.AppICloudSessionStore
 import com.khm.snippets.android.testing.MemorySecretStore
 import com.khm.snippets.android.testing.RealLibrary
+import com.khm.snippets.android.testing.value
 import com.khm.snippets.core.crypto.Base64Std
 import com.khm.snippets.core.crypto.Bytes
 import com.khm.snippets.core.crypto.RecoveryKey
 import com.khm.snippets.core.icloud.CloudKitEnvironment
 import com.khm.snippets.core.icloud.CloudKitSchema
 import com.khm.snippets.core.icloud.CloudKitWebClient
+import com.khm.snippets.core.icloud.ICloudFailureCode
 import com.khm.snippets.core.icloud.testing.FakeCloudKit
+import com.khm.snippets.core.wire.SyncEnvelope
 import com.khm.snippets.core.wire.SyncKeyMaterial
+import com.khm.snippets.core.wire.WireCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -26,23 +39,34 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
+import java.util.UUID
 import com.khm.snippets.core.vault.VaultKeyStoreException
 import com.khm.snippets.android.testing.AppleSide
 
 /** Linking against an imitation of Apple's web service, with a real vault and a link file sealed as Swift seals it. */
 class CoreICloudLinkingTest {
-    private val library = RealLibrary().open()
+    private val root = Files.createTempDirectory("library").toFile()
+    private val owner = FakeDeviceAuthenticator()
     private val secrets = MemorySecretStore()
     private val side = AppleSide(secrets)
     private val apple = side.cloud
     private val material = side.material
 
-    private fun linking() = CoreICloudLinking(
+    private fun unopened() = CoreICloudLinking(
         CloudKitWebClient(CloudKitEnvironment.PRODUCTION, FakeCloudKit.API_TOKEN, AppICloudSessionStore(secrets), side.engine),
-        secrets, File(library.root, "ICloud"), DeviceVaultAuthenticator(library.owner), { "Move" }, Dispatchers.IO,
-    ).also { it.open(library.secure) }
+        secrets, File(root, "ICloud"), DeviceVaultAuthenticator(owner), { "Move" }, Dispatchers.IO,
+    )
 
-    private val linking = linking()
+    private val linking = unopened()
+    private val library = RealLibrary(root, backends = listOf(linking.backend), owner = owner).open()
+
+    init {
+        linking.open(library.secure)
+    }
+
+    /** Another process on the same files. */
+    private fun linking() = unopened().also { it.open(library.secure) }
     private val steps = ArrayList<ICloudLinkStep>()
 
     @After
@@ -62,6 +86,55 @@ class CoreICloudLinkingTest {
     private fun addRecord(key: ByteArray) = side.addRecord(key)
 
     private suspend fun link(code: String, moves: Boolean = false) = linking.link(code, moves) { steps += it }
+
+    /** What another device with the same key reads. */
+    private suspend fun recordsAtApple(): Map<UUID, SyncEnvelope> {
+        val key = checkNotNull(linking.backend.locationKey())
+        val connection = linking.backend.open(library.locations.protocolLocations(key)!!)
+        return connection.transport.fetchChanges(null).records.associate { it.id to WireCodec.open(it, connection.sealer) }
+    }
+
+    /** The whole way: a phone is linked, syncs both kinds of snippets, loses its sign-in and is unlinked. */
+    @Test
+    fun aLinkedPhoneSyncsOrdinaryAndSecureSnippets() = runBlocking {
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        library.connections = SyncConnections(iCloud = SyncProvider.ICloud)
+        library.sync.connectionsChanged()
+        val ordinary = library.library.create(NewSnippet(name = "Greeting", content = "hello")).value()
+        assertEquals(Outcome.Success(Unit), library.sync.switchTo(SyncProviderKind.ICloud))
+        assertEquals("the vault is the Apple devices' own", VaultOwner.ICloudLibrary, library.sync.vaultOwner.value)
+        val secure = library.library.create(NewSnippet(name = "Token", content = "s3cret")).value()
+        library.vault.makeSecure(secure).value()
+        assertEquals(Outcome.Success(Unit), library.sync.syncNow())
+        val records = recordsAtApple()
+        assertEquals("hello", String(records.getValue(ordinary).fields!!.content, Charsets.UTF_8))
+        assertTrue(records.getValue(secure).secure)
+        assertFalse("s3cret" in String(records.getValue(secure).fields!!.content, Charsets.ISO_8859_1))
+
+        // Apple ends the sign-in: nothing is lost, and the same account goes on.
+        apple.endSessions()
+        library.library.update(ordinary, SnippetEdit(content = "hello again")).value()
+        assertTrue(library.sync.syncNow() is Outcome.Failure)
+        assertEquals(SyncState.NeedsAuthentication(SyncFailureCode(ICloudFailureCode.SIGN_IN)), library.sync.status.value.state)
+        assertTrue(signIn() is Outcome.Success)
+        library.sync.connectionsChanged()
+        assertEquals(Outcome.Success(Unit), library.sync.syncNow())
+        assertEquals("hello again", String(recordsAtApple().getValue(ordinary).fields!!.content, Charsets.UTF_8))
+
+        // Off, then unlinked: sync cannot be turned on with the key that may still be here.
+        library.sync.setEnabled(false).value()
+        secrets.isAvailable = false
+        assertTrue(linking.unlink() is Outcome.Failure)
+        secrets.isAvailable = true
+        assertTrue("the key is still here", linking.keyName in secrets.names)
+        library.connections = SyncConnections()
+        library.sync.connectionsChanged()
+        assertEquals(null, library.sync.status.value.provider)
+        assertTrue(library.sync.switchTo(SyncProviderKind.ICloud) is Outcome.Failure)
+        assertFalse(library.sync.status.value.isEnabled)
+        assertEquals(2, library.library.snapshot.value.entries.size)
+    }
 
     private fun error(outcome: Outcome<Unit, ICloudError>) = (outcome as Outcome.Failure).error
 
@@ -193,7 +266,7 @@ class CoreICloudLinkingTest {
         library.vault.session.lock()
         signIn()
         val code = leaveLink()
-        library.owner.answer = com.khm.snippets.android.platform.AuthResult.Cancelled
+        owner.answer = com.khm.snippets.android.platform.AuthResult.Cancelled
         assertTrue(link(code, moves = true) is Outcome.Failure)
         assertEquals(SecretRead.Absent, secrets.read(linking.keyName))
     }

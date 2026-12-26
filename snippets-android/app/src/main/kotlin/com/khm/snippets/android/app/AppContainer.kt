@@ -54,6 +54,7 @@ import com.khm.snippets.android.platform.security.KeystoreSecretStore
 import com.khm.snippets.android.platform.security.KeystoreVaultKeyStore
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.android.platform.sync.GitFlowStore
+import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.diagnostics.DiagnosticLifecycle
 import com.khm.snippets.core.diagnostics.Diagnostics
@@ -183,13 +184,16 @@ class AppContainer(
     val iCloudFlow: ICloudFlow? = iCloud?.let { ICloudFlow(it, sync, switcher, overlays, clock, appScope) }
 
     init {
-        diagnostics.record(DiagnosticEvent.AppStarted(app.forDiagnostics(), syncEnabled = sync.status.value.isEnabled))
+        appScope.launch { diagnostics.record(DiagnosticEvent.AppStarted(app.forDiagnostics(), syncEnabled = backends.isSyncLeftOn())) }
         if (diagnosticsLog != null) appScope.launch(dispatchers.io) { diagnosticsLog.refreshSummary() }
         appScope.launch { DiagnosticsObserver(diagnostics).observe(vault.state, sync.status) }
     }
 
     /** Starts loading the library. Once, right after the container is built. */
     fun open() = backends.open()
+
+    /** See [AppBackends.runSyncTask]. */
+    suspend fun runSyncTask(task: SyncTask): Boolean = backends.runSyncTask(task)
 
     private var wasLaunched = false
 
@@ -210,6 +214,7 @@ class AppContainer(
      */
     fun onAppBackgrounded() {
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.ENTERED_BACKGROUND))
+        backends.onBackgrounded()
         // API 28-29: the screen-lock step of a prompt stops our activity, and nobody left.
         val hasLeft = !authenticator.isPromptAnActivity
         appScope.launch {

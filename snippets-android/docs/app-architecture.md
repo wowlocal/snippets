@@ -9,10 +9,10 @@ specification (`design/DESIGN.md` and the screen files) says *what* the app does
 | Package | Holds | May depend on |
 |---|---|---|
 | `data` | Contracts: interfaces and immutable models (`LibraryRepository`, `SecureVault`, `SyncController`, `LibraryQueryEngine`, `SnippetResolver`, `KeywordAdvisor`, `AppSettings`, `Outcome`, typed errors). No Android UI types, no strings. | `:core` (`core.model`, `core.search`, `core.text`, `core.clock`) |
-| `data.core` | The contracts over `:core`: `CoreLibraryRepository` (`LibraryStore`), `CoreSecureVault` (`SecureSnippetStore`, `VaultSession`), `CoreLibraryBackup` (`EncryptedBackupService`), `LocalSyncController` (no provider; `Check Again` of a quarantined library), `CoreLibraryQueryEngine`, `CoreSnippetResolver`, `CoreKeywordAdvisor`, `ContentMatch`. | `data`, `platform`, `:core` |
+| `data.core` | The contracts over `:core`: `CoreLibraryRepository` (`LibraryStore`), `CoreSecureVault` (`SecureSnippetStore`, `VaultSession`), `CoreLibraryBackup` (`EncryptedBackupService`), `CoreSync` (`SyncCoordinator` as the `SyncController`; `SyncStates` maps its states), `CoreLibraryQueryEngine`, `CoreSnippetResolver`, `CoreKeywordAdvisor`, `ContentMatch`. | `data`, `platform`, `:core` |
 | `data.fake` | **In `src/debug` only.** Deterministic in-memory fakes for tests about screens and for the debug demo (`FakeLibraryRepository` over `FakeLibraryStore`, `FakeSecureVault`, `FakeLibraryBackup` with the real file format, `FakeSyncController`) and of the ones hermetic tests replace (`FakeAppSettings`, `FakeDiagnosticsArchive`), wired together by `FakeBackends`. | `data`, `platform` |
 | `platform` | Android services behind small interfaces: `ClipboardService` (sensitive flag, timed clear, `AlarmManager` backstop), `DeviceAuthenticator` (`BiometricDeviceAuthenticator` behind `AppAuthenticator`, + `FakeDeviceAuthenticator`), `PreferencesAppSettings`, `Documents` (SAF), `TimeFormatter`, `ShareSheet`, `SecureWindowEffect` (`FLAG_SECURE`), `ScreenCaptureState`, `IcuDateRenderer`, keyboard shortcuts. | `data` |
-| `platform.sync` | What sync stands on: `GitServices` (the one connection, SSH key and trusted hosts of the process), the stores of `core.git` and `core.icloud` on `SecretStore` and `DurableMapFile`, `GitFlowStore`. | `:core`, `platform.security` |
+| `platform.sync` | What sync stands on: `SyncSchedule` with `SyncWorker` (WorkManager), `GitServices` (the one connection, SSH key and trusted hosts of the process), the stores of `core.git` and `core.icloud` on `SecretStore` and `DurableMapFile`, `GitFlowStore`. | `:core`, `platform.security` |
 | `platform.security` | The Android Keystore: `KeystoreVaultKeyStore` (`core.vault.VaultKeyStore`), `KeystoreSecretStore` (`SecretStore`). See "Keys and authentication". | `:core` |
 | `app` | The shell: `AppContainer` (manual DI), `SnippetsApp` (root composable), `SnippetsNavHost`, `LaunchOptions`, `IncomingRequests` (links, shares, documents, shortcuts), `Overlays`. Debug-only `LaunchOptionsReader` and `DemoLibrary` and every `@Preview` live in `src/debug`; `src/release` has a reader that ignores every extra. | everything |
 | `nav` | Routes (`NavKey`s named as DESIGN §3), `AppNavigator`, `BackPolicy` (pure), `TwoPaneSceneStrategy`, `WindowLayout`, `PlaceholderScreen`. | `ui` |
@@ -119,25 +119,39 @@ says that it could not be shown.
   `CoreBackends` calls it once the library is open, before `connectionsChanged`.
 - `ProviderBuild` decides what a build offers, `SyncOffer` tells the screens.
 
-### What the coordinator has to provide
+### The coordinator behind the screens
 
-It replaces `SyncSeams.None`. Its `SyncController` is the whole contract with the screens:
+`CoreSync` puts `core.sync.app.SyncCoordinator` behind `SyncController`, the whole contract with the
+screens:
 
 | Member | What the screens rely on |
 |---|---|
-| `status` | `provider` is the selected one, else the connected one; `connections` has all of them; `offersChoice` is `SyncProviders.offer.hasChoice`. "Local only" is `isEnabled = false` |
+| `status` | `provider` is the selected one, else the connected one; `connections` has all of them. "Local only" is `isEnabled = false`. A choice that cannot be read is `CannotStart(SelectionUnreadable)` with sync off, and is shown |
 | `status.state` | One to one from `SyncEngineState`; codes go through unchanged. `git_http_5xx`, `git_network*` and the like are `Offline`, never an attention state |
 | `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop |
+| `status.heldSnippets` | What is too large to go out while everything else is synced. The Sync pane names the snippets and opens them |
 | `VaultWait` | `SecureConflict` when the key is here; else `GitVaultNotSetUp` or `ICloudVaultNotLinked` |
 | `syncNow` | One round now, not paced, returns when it has ended |
-| `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)` |
-| `connectionsChanged` | Read `SyncProviders.connections()` again and build a new transport if the active one changed |
-| `gitCoordination` | `GitSyncCoordination`, see its KDoc. Git is active only while it is selected **and** sync is on. The setup calls it while it holds the vault's turn (`CoreSecureVault.withOwnerOnce`): a round must not wait for a `SecureVault` function |
+| `setEnabled(false)` | Succeeds when nothing uses the provider's key or session any more; after a failure sync is still on |
+| `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)`. `DestinationRefused` left everything as it was and says what the refused provider would show |
+| `connectionsChanged` | Reads the connections again and opens a new transport if the active one changed |
 
-Transports are built from `SyncProviders.git` (`connection`, `ssh.connector`, `timeSource`) and, for
-iCloud, from the key `CoreICloudLinking.keyName` in the `SecretStore`. The `VaultProviderPolicy` has
-to say `libraryOwnsVault` for Git and for iCloud. `LiveSync` in the instrumented tests is the
-smallest implementation that works against a server.
+What the setup of a Git library asks of sync (`GitSyncCoordination`) is the coordinator itself, which
+`CoreSync.open` returns. The setup calls it while it holds the vault's turn
+(`CoreSecureVault.withOwnerOnce`): **a round must not wait for a `SecureVault` function**, or it would
+wait for itself. `CoreSyncTest` has the test.
+
+Each provider is a `SyncBackend`: `GitServices.backend` and `CoreICloudLinking.backend`. A session and
+a key belong to whoever made them; the coordinator only gets connections made of them.
+
+The opening order in `CoreBackends.openOnce` matters. The coordinator exists before the vault opens
+(the vault asks it who owns the library's vault), `GitSyncSetup` gets it, and `start()` comes last: the
+first round finds everything there. A new process shows sync as it was left from its first frame on.
+
+In the background, `SyncWorker` has the work. `pushSoon` is called when the app has been left and the
+library is saved: a one-time request with a network constraint, which keeps the process alive until the
+round has ended and does nothing when nothing waits. A check runs every six hours while sync is on.
+Both run in the process's own `AppContainer`, never beside it, and wait until the library is open.
 
 ## Settings
 
@@ -277,20 +291,15 @@ one `EncryptedBackupService` on one storage root, `noBackupFilesDir/Library`, la
   set while accepted changes cannot be written: both screens show a banner until it is over.
 - **Leaving the foreground** (`AppContainer.onAppBackgrounded`): every open editor saves
   (`PendingEdits`), the store flushes, the vault locks (after 2 s even if the disk does not answer),
-  then `SyncSeams.pushWaitingChange`.
+  then `SyncSchedule.pushSoon` for a change that waits. Sync itself hears of it first and stops polling.
 - **The vault.** Nothing touches the session on the main thread; it blocks on files and on the
   Keystore. `CoreSecureVault.lock` runs the editors' hooks, waits for saves under way, then closes
   the session, so its timer is here and not in `VaultSession`. An operation that may prompt waits
   its turn; `lock` does not. After a promote or demote that failed, the half-finished move is
   repaired at once.
 - **What an earlier run could not save** is offered by `UnsavedHost` (`feature.unsaved`).
-- **A quarantined library** stays quarantined until `Check Again` (`UnsyncedRecovery`), which
-  refuses once a provider's files exist: then only the engine may end it.
-
-**Seams for sync** are in `SyncSeams`: the `VaultProviderPolicy`, the `SecureSyncBookkeeping`, the
-`StoreSyncDelegate` (set before the first change), the `SyncController`, a hook after opening and
-the push on leaving. The coordinator implements it; `SyncSeams.None` is an app that can be connected
-to a library and never syncs with it.
+- **A quarantined library** stays quarantined until `Check Again`, which only the
+  coordinator does: the engine's when a provider's files exist, its own otherwise.
 
 `BuildVariant` is the one difference between build types. Debug builds run StrictMode and read the
 launch extras; release builds have neither, and no fake.

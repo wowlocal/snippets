@@ -32,6 +32,7 @@ class FakeLibraryStore(
     private val ordinary = ArrayList<Snippet>()
     private val secure = LinkedHashMap<UUID, FakeSecureRecord>()
     private var availability = LibraryAvailability.Ready
+    private var isMissing = false
     private var revision = 0L
     private val published = MutableStateFlow(LibrarySnapshot.build(emptyList(), emptyList(), revision = 0, tagOrder = tagOrder))
 
@@ -53,7 +54,11 @@ class FakeLibraryStore(
         }
     }
 
-    fun setAvailability(value: LibraryAvailability) = mutate { availability = value }
+    /** @param isMissing the file of a quarantined library is gone. */
+    fun setAvailability(value: LibraryAvailability, isMissing: Boolean = false) = mutate {
+        availability = value
+        this@FakeLibraryStore.isMissing = isMissing
+    }
 
     val hasSecureRecords: Boolean get() = synchronized(lock) { secure.isNotEmpty() }
 
@@ -69,6 +74,7 @@ class FakeLibraryStore(
             revision = revision,
             availability = availability,
             tagOrder = tagOrder,
+            isMissing = isMissing && availability == LibraryAvailability.Quarantined,
         )
         result
     }

@@ -50,8 +50,8 @@
     <string name="transfer_recover_json_confirm">Use Complete Export</string>
     <string name="transfer_recover_backup_title">Restore the Quarantined Library from This Backup?</string>
     <plurals name="transfer_recover_backup_message">
-        <item quantity="one">The authenticated backup contains %1$d ordinary and %2$d secure snippet. Its ordinary library will completely replace the quarantined recovery candidate; compatible secure snippets will be restored in the same transaction. The unreadable original remains preserved, and Sync stays paused until you choose Check Again.</item>
-        <item quantity="other">The authenticated backup contains %1$d ordinary and %2$d secure snippets. Its ordinary library will completely replace the quarantined recovery candidate; compatible secure snippets will be restored in the same transaction. The unreadable original remains preserved, and Sync stays paused until you choose Check Again.</item>
+        <item quantity="one">The authenticated backup contains %1$d ordinary and %2$d secure snippet. Its ordinary library will completely replace the quarantined recovery candidate; compatible secure snippets will be restored in the same transaction. Whatever is left of the original remains preserved, and Sync stays paused until you choose Check Again.</item>
+        <item quantity="other">The authenticated backup contains %1$d ordinary and %2$d secure snippets. Its ordinary library will completely replace the quarantined recovery candidate; compatible secure snippets will be restored in the same transaction. Whatever is left of the original remains preserved, and Sync stays paused until you choose Check Again.</item>
     </plurals>
     <string name="transfer_recover_backup_confirm">Restore Encrypted Backup</string>
 
@@ -87,7 +87,7 @@
     <string name="transfer_error_damaged">The backup is damaged or has been modified. Nothing was imported.</string>
     <string name="transfer_error_other_vault">This backup belongs to a different secure-snippet vault. Import it into a fresh Snippets library or a device already using the same vault.</string>
     <string name="transfer_error_other_keys">The backup and this device have different keys for the same secure-snippet vault. Nothing was imported.</string>
-    <string name="transfer_error_backup_quarantined">A new all-library backup cannot be created while the ordinary snippet library is unreadable. You can still restore an existing encrypted backup, or use a complete Snippets JSON export.</string>
+    <string name="transfer_error_backup_quarantined">A new all-library backup cannot be created while the ordinary snippet library is missing or unreadable. You can still restore an existing encrypted backup, or use a complete Snippets JSON export.</string>
 
     <!-- Import conflicts (SnippetStore.swift, BackupMerge) -->
     <string name="error_import_empty">The selected file does not contain any snippets.</string>

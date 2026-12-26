@@ -16,7 +16,10 @@ import com.khm.snippets.core.sync.engine.ProcessDeath
 import com.khm.snippets.core.sync.engine.RemoteBatch
 import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.sync.engine.SyncHoldReason
+import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncRoundPacing
+import com.khm.snippets.core.sync.transport.SyncTransportEvent
+import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.vault.SecureSnippetStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -129,6 +132,31 @@ class CoordinatorGuardTest {
             }
         }
         assertTrue(step > 5, "only $step steps")
+    }
+
+    /** The iCloud transport tells its events that the sign-in is refused, in every round again. */
+    @Test fun aRefusedSignInIsNotTriedAgainAndAgain() = phoneTest {
+        val phone = git(Cloud())
+        val app = phone.launchSynced()
+        val backend = phone.backend(SyncProviderId.GIT)
+        var refusals = 0
+        backend.beforeCall = {
+            refusals += 1
+            if (refusals < 50) backend.transport.notify(SyncTransportEvent.AuthenticationRequired)
+            throw SyncTransportFailure.Rejected(SyncRejection.AuthenticationRequired("signed_out"))
+        }
+        app.add("text")
+        assertEquals(SyncActionResult.NotSynced, app.sync.syncByHand())
+        assertEquals<Any>(SyncRunState.Engine(SyncEngineState.NeedsAuthentication("signed_out")), app.sync.status.value.state)
+        settle()
+        assertEquals(1, refusals)
+        // Also when only the transport knows it.
+        backend.beforeCall = {}
+        assertEquals(SyncActionResult.Done, app.sync.syncByHand())
+        val before = backend.transport.fetches
+        backend.transport.notify(SyncTransportEvent.AuthenticationRequired)
+        settle()
+        assertTrue(backend.transport.fetches > before)
     }
 
     /**
@@ -251,6 +279,10 @@ class CoordinatorGuardTest {
         assertTrue(app.sync.isGitActive)
         assertFalse(app.sync.mayRemoveGit())
         assertFailsWith<SecureSnippetStore.Failure.ForgetWaitForSync> { app.vault.forgetEverything() }
+        // Who wants to take its key or session away waits for the end.
+        val stopped = app.scope.launch { app.sync.awaitStopped() }
+        wait(3_600.0)
+        assertFalse(stopped.isCompleted)
         app.sync.setEnabled(true)
         assertNull((app.state as? SyncRunState.Engine)?.state, "no second engine: ${app.state}")
         assertEquals(1, phone.connections.live)
@@ -258,6 +290,7 @@ class CoordinatorGuardTest {
         gate.complete(Unit)
         phone.git.beforeCall = {}
         settle()
+        assertTrue(stopped.isCompleted)
         assertEquals(SyncActionResult.Done, app.sync.switchTo(SyncProviderId.ICLOUD), "${app.state}")
         assertEquals(location, phone.git.key)
         assertEquals(1, phone.connections.live)

@@ -30,7 +30,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.UUID
 
 /**
  * The Git screens on the real setup, storage and Keystore, against a real `git http-backend` and a
@@ -43,108 +42,7 @@ class LiveGitTest {
     @Before
     fun host() = GitHost.assumeReachable()
 
-    // region Hands
-
-    private fun installation(): LiveApp {
-        lateinit var app: LiveApp
-        app = LiveApp(rule) { LiveSync(java.io.File(app.root, "SyncCache")) }
-        return app
-    }
-
-    private fun LiveApp.openGit() {
-        waitUntil("the shortcut is heard") { container.shortcuts.dispatchOnMain(this) }
-        waitFor(SettingsTags.SCREEN)
-        tap(TestTags.settingsRow("sync"))
-        waitFor(SyncTags.SCREEN)
-        tap(TestTags.settingsRow("provider"))
-        waitFor(GitTags.SCREEN)
-        waitUntil("the saved connection is read") {
-            rule.onAllNodes(hasTestTag(GitTags.REPOSITORY), true).fetchSemanticsNodes().isNotEmpty() ||
-                rule.onAllNodes(hasTestTag(GitTags.SUMMARY), true).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun com.khm.snippets.android.platform.ShortcutRouter.dispatchOnMain(app: LiveApp): Boolean {
-        var heard = false
-        app.instrumentation.runOnMainSync { heard = dispatch(AppShortcut.Settings) }
-        return heard
-    }
-
-    private fun LiveApp.fill(tag: String, text: String) {
-        waitFor(tag)
-        rule.onNode(hasTestTag(tag)).performScrollTo().performTextReplacement(text)
-    }
-
-    private fun LiveApp.press(tag: String) {
-        waitFor(tag)
-        val node = rule.onNode(hasTestTag(tag), useUnmergedTree = true)
-        try {
-            node.performScrollTo()
-        } catch (_: AssertionError) {
-            // Not in a scrolling container.
-        }
-        node.performClick()
-    }
-
-    private fun LiveApp.connect(repository: GitHost.Repository, token: String = repository.token) {
-        fill(GitTags.REPOSITORY, repository.url)
-        fill(GitTags.USERNAME, repository.username)
-        fill(GitTags.TOKEN, token)
-        press(GitTags.CONNECT)
-    }
-
-    /** The code on the screen; says that it is saved. */
-    private fun LiveApp.takeCode(): String {
-        waitFor(GitTags.CODE_SHOW)
-        waitFor(TestTags.SECRET_CODE)
-        val code = shownCode()
-        press(TestTags.SECRET_DONE)
-        return code
-    }
-
-    /** The device's public key below it is a secret block, too. */
-    private fun LiveApp.shownCode(): String = rule.onNode(
-        hasTestTag(TestTags.SECRET_CODE) and hasAnyAncestor(hasTestTag(GitTags.CODE_SHOW)), useUnmergedTree = true,
-    ).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)!!.single().text
-
-    private fun LiveApp.textOf(tag: String): String =
-        rule.onNode(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)!!.joinToString { it.text }
-
-    private fun LiveApp.enterCode(code: String) {
-        fill(GitTags.CODE_ENTRY_FIELD, code)
-        press(GitTags.CODE_ENTRY_SUBMIT)
-    }
-
-    private fun LiveApp.create(repository: GitHost.Repository): String {
-        connect(repository)
-        waitFor(GitTags.DIALOG_MODE)
-        press(TestTags.DIALOG_CONFIRM)
-        return takeCode()
-    }
-
-    private fun LiveApp.switchNow() {
-        waitFor(SyncTags.DIALOG_SWITCH)
-        press(TestTags.DIALOG_CONFIRM)
-        waitUntil("Git syncs") { container.sync.status.value.isActive(SyncProviderKind.Git) }
-        waitFor(GitTags.ROW_SYNC)
-    }
-
-    private fun LiveApp.status(text: String) = waitFor(hasTestTag(GitTags.STATUS) and hasText(text))
-
-    private fun LiveApp.problem(code: String) = waitFor(TestTags.problem(GitTags.AREA, code))
-
-    /** The code opens the library's envelope: what a new device would do with it. */
-    private fun opens(repository: GitHost.Repository, code: String): Boolean {
-        val dataset = Regex("\"datasetID\"\\s*:\\s*\"([^\"]+)\"").find(repository.git("show", "main:snippets-sync.json"))!!.groupValues[1]
-        val envelope = repository.git("show", "main:keys/recovery.json").toByteArray()
-        return try {
-            GitSyncRecovery.Kit.fromCode(code, UUID.fromString(dataset)).use { GitSyncRecovery.open(envelope, it).isNotEmpty() }
-        } catch (_: GitSyncRecovery.Failure) {
-            false
-        }
-    }
-
-    // endregion
+    private fun installation() = LiveApp(rule)
 
     @Test
     fun aLibraryIsCreatedHereAndJoinedByASecondInstallationThatFollowsItsNewKeys() {
@@ -171,8 +69,7 @@ class LiveGitTest {
                 // The first installation, which has been running all along, replaces the keys.
                 second.leave()
                 first.launch().openGit()
-                first.press(GitTags.ROW_SWITCH)
-                first.switchNow()
+                first.waitFor(GitTags.ROW_SYNC)
                 first.press(GitTags.ROW_REPLACE_KEYS)
                 first.waitFor(GitTags.DIALOG_REPLACE_KEYS)
                 first.press(TestTags.DIALOG_CONFIRM)
@@ -183,11 +80,7 @@ class LiveGitTest {
 
                 first.leave()
                 second.launch().openGit()
-                second.press(GitTags.ROW_SWITCH)
-                second.waitFor(SyncTags.DIALOG_SWITCH)
-                second.press(TestTags.DIALOG_CONFIRM)
-                second.waitFor(SyncTags.DIALOG_SWITCH_ATTENTION)
-                second.press(TestTags.DIALOG_DISMISS)
+                // Its first round finds out.
                 second.problem("git_library_replaced")
                 second.press(GitTags.ROW_RECONNECT)
                 second.waitFor(GitTags.DIALOG_REPLACEMENT)
@@ -294,8 +187,6 @@ class LiveGitTest {
             assertTrue("$kind was tried at $request requests", request >= 3)
         }
     }
-
-    private fun LiveApp.isShown(tag: String): Boolean = rule.onAllNodes(hasTestTag(tag), true).fetchSemanticsNodes().isNotEmpty()
 
     /** The push is on its way when the device is turned, the app left and its activity destroyed. */
     @Test

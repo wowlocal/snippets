@@ -179,6 +179,18 @@ class LibraryQuarantine(
         }
     }
 
+    /**
+     * Whether a quarantined library ([isQuarantined]) was not there when it was found, so nothing
+     * of it is preserved. Also while a restored one waits for its review.
+     */
+    fun wasMissing(): Boolean {
+        val halt = (stateFile.load() as? SyncStateLoad.Loaded)?.state?.halt
+        // A file that cannot be read is moved only once this halt is durable: without it, one that
+        // is gone was never moved.
+        if (halt?.recoveryContext != RecoveryContext.LocalLibraryQuarantine) return !io.exists(libraryFile)
+        return halt.detail.code == MISSING_CODE
+    }
+
     private fun preservedFile(now: Double, zone: TimeZone): File {
         val format = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
         format.timeZone = zone

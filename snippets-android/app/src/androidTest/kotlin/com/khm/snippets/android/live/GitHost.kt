@@ -63,6 +63,7 @@ internal object GitHost {
             call("heal", "name" to JsonPrimitive(name))
         }
 
+        /** Those since the last call. */
         fun requests(): List<String> = call("log", "name" to JsonPrimitive(name)).getValue("requests").jsonArray.map { it.jsonPrimitive.content }
     }
 

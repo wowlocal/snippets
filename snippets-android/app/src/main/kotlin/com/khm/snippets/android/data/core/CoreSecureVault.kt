@@ -72,6 +72,7 @@ class CoreSecureVault(
     private val main: CoroutineDispatcher,
     private val io: CoroutineDispatcher,
     private val policy: VaultProviderPolicy = VaultProviderPolicy.LocalOnly,
+    private val owner: StateFlow<VaultOwner> = MutableStateFlow(VaultOwner.Device),
     private val diagnostics: Diagnostics = Diagnostics.None,
     idleWindowMillis: Long = VaultSession.DEFAULT_IDLE_WINDOW_MILLIS,
     private val showLibrary: suspend () -> Unit = {},
@@ -118,6 +119,7 @@ class CoreSecureVault(
         opened.complete(secureStore)
         // The vault can appear, change its key or become readable through any path of the store.
         scope.launch(io) { secureStore.revision.collect { publish() } }
+        scope.launch(io) { owner.collect { publish() } }
     }
 
     /** Asks the device again: the screen lock may have been set or removed, and the key with it. */
@@ -188,7 +190,7 @@ class CoreSecureVault(
         if (secureStore.isUnreadable) return VaultState.Unavailable(VaultUnavailableCause.Unreadable)
         if (!secureStore.hasVault) return VaultState.NoVault
         if (!isDeviceSecure) return VaultState.Unavailable(VaultUnavailableCause.NoScreenLock)
-        val owner = if (policy.libraryOwnsVault) VaultOwner.GitLibrary else VaultOwner.Device
+        val owner = owner.value
         val details = VaultDetails(owner, hasRecoveryKey = secureStore.hasRecoveryKey)
         if (session.state.value == VaultSession.State.NO_KEY) return VaultState.KeyMissing(owner)
         val deadline = if (isOneUse) null else session.deadlineMillis
@@ -252,7 +254,7 @@ class CoreSecureVault(
     override suspend fun makeSecure(id: UUID): VaultResult<Unit> = operation { secureStore ->
         unusable(secureStore)?.let { return@operation VaultResult.Failure(it) }
         if (!secureStore.hasVault) {
-            return@operation VaultResult.Failure(if (policy.libraryOwnsVault) VaultError.GitVaultSetupRequired else VaultError.NoKey)
+            return@operation VaultResult.Failure(setupMissing() ?: VaultError.NoKey)
         }
         if (store.state.value.ordinary.none { it.id == id }) return@operation VaultResult.Failure(VaultError.SnippetMissing)
         session.unlock(VaultAuthenticationReason.MakeSecure).fill(0)
@@ -466,7 +468,14 @@ class CoreSecureVault(
         else -> null
     }
 
-    private fun keyMissing(): VaultError = if (policy.libraryOwnsVault) VaultError.GitVaultSetupRequired else VaultError.KeyNotOnDevice
+    private fun keyMissing(): VaultError = setupMissing() ?: VaultError.KeyNotOnDevice
+
+    /** The vault is a library's, and only its setup can bring it here. Null for a local one. */
+    private fun setupMissing(): VaultError? = when (owner.value) {
+        VaultOwner.Device -> null
+        VaultOwner.GitLibrary -> VaultError.GitVaultSetupRequired
+        VaultOwner.ICloudLibrary -> VaultError.ICloudVaultSetupRequired
+    }
 
     // endregion
 }

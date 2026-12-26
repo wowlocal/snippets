@@ -233,6 +233,7 @@ private fun UnavailableContent(
                 when (cause) {
                     UnavailableCause.NoScreenLock -> R.string.secure_panel_no_screen_lock
                     UnavailableCause.GitVaultNotSetUp -> R.string.secure_panel_git_vault_missing
+                    UnavailableCause.ICloudVaultNotLinked -> R.string.secure_panel_icloud_vault_missing
                     UnavailableCause.VaultKeyMissing -> R.string.secure_panel_vault_key_missing
                 },
             ),
@@ -242,6 +243,7 @@ private fun UnavailableContent(
                 when (cause) {
                     UnavailableCause.NoScreenLock -> R.string.secure_panel_open_settings
                     UnavailableCause.GitVaultNotSetUp -> R.string.secure_panel_open_git
+                    UnavailableCause.ICloudVaultNotLinked -> R.string.secure_panel_open_icloud
                     UnavailableCause.VaultKeyMissing -> R.string.secure_panel_open_secure
                 },
             ),

@@ -138,11 +138,25 @@ class ICloudTransport internal constructor(
         expectedDatasetIdentity: SyncDatasetIdentity?,
     ) = reset(expectedIdentity, expectedDatasetIdentity)
 
-    // `resetAfterRemoteDataResetReview` keeps the refusing default: only an Apple device may recreate the zone.
+    /**
+     * Only an Apple device may recreate the zone. Once one has, the core may merge this device's
+     * library into it as a whole: what the core knew of the zone before says nothing about this one.
+     */
+    override suspend fun resetAfterRemoteDataResetReview(
+        expectedIdentity: SyncAccountIdentity?,
+        expectedDatasetIdentity: SyncDatasetIdentity?,
+    ) = reset(expectedIdentity, expectedDatasetIdentity) {
+        if (CloudKitSchema.LIBRARY_ZONE !in client.zoneNames()) throw SyncTransportFailure.RemoteDataReset(ICloudFailureCode.ZONE_MISSING)
+    }
 
-    private suspend fun reset(expectedIdentity: SyncAccountIdentity?, expectedDatasetIdentity: SyncDatasetIdentity?) = serialized {
+    private suspend fun reset(
+        expectedIdentity: SyncAccountIdentity?,
+        expectedDatasetIdentity: SyncDatasetIdentity?,
+        check: suspend () -> Unit = {},
+    ) = serialized {
         if (expectedDatasetIdentity != null) throw SyncTransportFailure.RemoteDataReset("unexpected dataset scope")
         if (identity() != expectedIdentity) throw SyncTransportFailure.AccountChanged()
+        check()
         generations.clear()
         vanished.clear()
         vanishedBefore.clear()

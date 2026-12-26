@@ -3,6 +3,7 @@ package com.khm.snippets.android.live
 import android.content.Intent
 import android.os.StrictMode
 import android.os.strictmode.Violation
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
@@ -13,11 +14,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import com.khm.snippets.android.app.SyncSeams
 import com.khm.snippets.android.platform.security.KeystoreKeys
 import com.khm.snippets.android.platform.security.KeystoreSecretStore
 import com.khm.snippets.android.platform.security.KeystoreSshSigner
 import com.khm.snippets.android.platform.sync.GitServices
+import com.khm.snippets.android.platform.sync.SyncSchedule
+import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
 import com.khm.snippets.android.MainActivity
 import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.app.AppContainer
@@ -47,17 +49,23 @@ internal class FullDisk : DurableFileIo by DurableFileIo.Default {
     }
 }
 
+/** Work that outlives a test would run in the next one. */
+internal object NoSchedule : SyncSchedule {
+    override fun setOn(isOn: Boolean) = Unit
+    override fun pushSoon() = Unit
+}
+
 /**
  * The real activity on the real library, in a storage root of its own. [launch] again is a new
  * process on the same files: a fresh container, nothing carried over in memory.
  *
  * @param keys Null: the Android Keystore.
- * @param sync Runs the rounds; a test about a provider passes its own.
+ * @param schedule Null: WorkManager, whose work runs in the container that is the application's then.
  */
 internal class LiveApp(
-    private val rule: ComposeTestRule,
+    val rule: ComposeTestRule,
     private val keys: VaultKeyStore? = InMemoryVaultKeyStore(),
-    private val sync: () -> SyncSeams = { SyncSeams.None },
+    private val schedule: SyncSchedule? = NoSchedule,
 ) : AutoCloseable {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val application = instrumentation.targetContext.applicationContext as SnippetsApplication
@@ -88,7 +96,8 @@ internal class LiveApp(
                 // Real keys in the Android Keystore, in a folder and under a name of this app only.
                 val secrets = KeystoreSecretStore(File(root, "Secrets"), diagnostics, KeystoreKeys(), "snippets.test.secrets")
                 CoreBackends(
-                    services, root = root, vaultKeys = keys, settings = FakeAppSettings(), seams = sync(), io = disk, backupIterations = 1_000,
+                    services, root = root, vaultKeys = keys, settings = FakeAppSettings(), io = disk, backupIterations = 1_000,
+                    schedule = schedule ?: WorkManagerSyncSchedule(services.context),
                     git = GitServices(secrets, File(root, "Git"), File(root, "GitScratch"), allowsLoopback = true, signer = sshKey),
                 )
             }
@@ -127,7 +136,11 @@ internal class LiveApp(
 
     fun waitForText(tag: String, text: String) = waitFor(hasTestTag(tag) and hasText(text))
 
-    fun waitUntil(what: String, condition: () -> Boolean) = rule.waitUntil(what, TIMEOUT, condition)
+    fun waitUntil(what: String, timeoutMillis: Long = TIMEOUT, condition: () -> Boolean) = try {
+        rule.waitUntil(what, timeoutMillis, condition)
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("$what: ${container.sync.status.value.state}, ${entries().size} snippets", timeout)
+    }
 
     fun tap(tag: String) {
         waitFor(tag)

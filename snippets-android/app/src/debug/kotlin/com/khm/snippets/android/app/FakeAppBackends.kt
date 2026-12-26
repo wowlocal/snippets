@@ -15,6 +15,7 @@ import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.android.platform.PreferencesAppSettings
 import com.khm.snippets.android.platform.sync.GitFlowStore
+import com.khm.snippets.android.platform.sync.SyncTask
 import java.io.File
 
 /** The library in memory, for the debug demo and for tests that are about screens. Debug builds only. */
@@ -42,7 +43,10 @@ class FakeAppBackends(
 
     override suspend fun onForegrounded() = fakes.vault.refresh()
 
+    override fun onBackgrounded() = Unit
     override suspend fun onLibrarySaved() = Unit
+    override suspend fun isSyncLeftOn(): Boolean = sync.status.value.isEnabled
+    override suspend fun runSyncTask(task: SyncTask): Boolean = true
 }
 
 /** The fakes behind this container, or null when it has a real library. */

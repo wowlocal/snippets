@@ -190,7 +190,7 @@ class ProcessTextViewModel(
         record(entry, DiagnosticDeliveryOutcome.FAILED)
         when (error) {
             VaultError.ScreenLockRequired -> showDialog(AppDialog.ScreenLockRequired)
-            VaultError.NoKey, VaultError.KeyNotOnDevice, VaultError.GitVaultSetupRequired ->
+            VaultError.NoKey, VaultError.KeyNotOnDevice, VaultError.GitVaultSetupRequired, VaultError.ICloudVaultSetupRequired ->
                 effectChannel.send(ProcessTextEffect.ShowSnackbar(uiText(R.string.process_text_cannot_open)))
             is VaultError.AuthenticationBlocked -> effectChannel.send(ProcessTextEffect.ShowSnackbar(UiText.Raw(error.systemMessage)))
             else -> showDialog(errorDialog(R.string.error_title_copy, vaultErrorText(error)))

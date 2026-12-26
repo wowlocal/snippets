@@ -24,6 +24,11 @@ import com.khm.snippets.core.icloud.ICloudLinkFile
 import com.khm.snippets.core.icloud.ICloudLinkMailbox
 import com.khm.snippets.core.icloud.ICloudTransport
 import com.khm.snippets.core.state.DurableFileIo
+import com.khm.snippets.core.sync.app.ICloudBackend
+import com.khm.snippets.core.sync.app.SyncBackend
+import com.khm.snippets.core.sync.app.SyncConnection
+import com.khm.snippets.core.sync.app.SyncStartFailure
+import com.khm.snippets.core.sync.app.SyncStartIssue
 import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
@@ -74,6 +79,33 @@ class CoreICloudLinking(
     val keyName: String = "icloud-v1-${client.environment.rawValue}"
 
     override val state: StateFlow<ICloudState> = current.asStateFlow()
+
+    /** What rounds with this library are made of: this device's session, key and state folder. */
+    val backend: SyncBackend = ICloudBackend(
+        CloudKitSchema.CONTAINER, client.environment.rawValue,
+        // Throws while the disk does not answer: that is no reason to give the link up.
+        isLinked = { withContext(io) { stored().isLinked } },
+        connect = { withContext(io) { connect() } },
+    )
+
+    private fun connect(): SyncConnection {
+        // The key may still be here while an unlink is unfinished.
+        if (!stored().isLinked) throw SyncStartFailure(SyncStartIssue.NOT_CONNECTED)
+        val material = when (val read = secrets.read(keyName)) {
+            is SecretRead.Found -> read.value
+            SecretRead.Absent, SecretRead.Damaged -> throw SyncStartFailure(SyncStartIssue.KEY_REQUIRED)
+            SecretRead.Unavailable -> throw SyncStartFailure(SyncStartIssue.KEY_UNREADABLE)
+        }
+        try {
+            val sealer = SyncKeyMaterial.sealer(material)
+            stateFolder.mkdirs()
+            return SyncConnection(
+                ICloudTransport(client, ICloudKeyCheck.of(sealer), stateFolder, stateFolder, io), sealer, SyncConnection.fingerprintOf(material),
+            )
+        } finally {
+            material.fill(0)
+        }
+    }
 
     fun open(vault: SecureSnippetStore) {
         opened.complete(vault)
@@ -203,7 +235,9 @@ class CoreICloudLinking(
     }
 
     /** What the record says. @param identity Whose library this device is linked with; null when it is not. */
-    private class Stored(val identity: SyncAccountIdentity?, val hadVault: Boolean, val isUnlinking: Boolean)
+    private class Stored(val identity: SyncAccountIdentity?, val hadVault: Boolean, val isUnlinking: Boolean) {
+        val isLinked: Boolean get() = identity != null && !isUnlinking
+    }
 
     /** A damaged record links with nothing: a new link replaces it, and [publish] finds what else was left. */
     private fun stored(): Stored {
@@ -232,7 +266,7 @@ class CoreICloudLinking(
         } catch (_: CloudKitFailure) {
             null
         }
-        current.value = if (stored.identity != null && !stored.isUnlinking) {
+        current.value = if (stored.isLinked) {
             ICloudState.Linked(needsSignIn = isSignedIn == false, hasVault = stored.hadVault && opensVault())
         } else {
             ICloudState.NotLinked(isSignedIn = isSignedIn == true, needsReset = stored.isUnlinking || hasKey())

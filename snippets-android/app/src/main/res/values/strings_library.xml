@@ -21,7 +21,10 @@
     <string name="library_stalled_title">Library Hasn’t Been Fetched</string>
     <string name="library_stalled_message">The first fetch has not finished. %1$s</string>
     <string name="library_quarantined_title">Library Recovery Required</string>
-    <string name="library_quarantined_message">The ordinary snippet library could not be read and remains preserved. Import a complete Snippets JSON export, then review Sync and choose Check Again. %1$s</string>
+    <string name="library_quarantined_message">The file with your ordinary snippets could not be read. It stays as it is. Import a complete Snippets JSON export, then review Sync and choose Check Again. %1$s</string>
+    <string name="library_missing_message">The file with your ordinary snippets is gone from this device. Nothing is deleted from your other devices. Import a complete Snippets JSON export, or start with an empty library. %1$s</string>
+    <string name="library_start_empty_fetch">Start Empty and Fetch from Sync</string>
+    <string name="library_start_empty">Start with an Empty Library</string>
     <string name="library_no_results_title">No Results</string>
     <string name="library_no_results_message">Try a different search.</string>
     <string name="library_no_results_filtered_message">Try changing the search or clearing a tag filter.</string>

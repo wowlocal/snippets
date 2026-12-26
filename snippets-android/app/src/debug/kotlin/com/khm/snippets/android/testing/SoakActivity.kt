@@ -12,18 +12,30 @@ import com.khm.snippets.android.data.LibraryEntry
 import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SnippetEdit
+import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.VaultResult
 import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
+import com.khm.snippets.android.platform.security.KeystoreKeys
+import com.khm.snippets.android.platform.security.KeystoreSecretStore
+import com.khm.snippets.android.platform.sync.GitServices
+import com.khm.snippets.android.platform.sync.SyncSchedule
+import com.khm.snippets.core.git.GitInspection
+import com.khm.snippets.core.git.GitLibraryMode
+import com.khm.snippets.core.git.GitSetupForm
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
 import com.khm.snippets.core.vault.VaultKeyStore
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.random.Random
+import org.json.JSONObject
 
 /**
  * Debug builds: edits a library of its own as fast as it can, until `scripts/kill-soak.sh` ends the
@@ -34,7 +46,10 @@ import kotlin.random.Random
  * after a successful flush). The library has to be what the acknowledged steps made, with or
  * without the one step that was under way.
  *
- * Extras: `crash-after-ms` ends the process with an exception instead; `restart` starts over.
+ * Extras: `crash-after-ms` ends the process with an exception instead; `restart` starts over. With
+ * `sync` the library also syncs all the time, with a Git library on the development machine
+ * (`tools/git-host/run.sh`), so most kills hit a round. `verify` edits nothing: a second installation
+ * joins that library and has to find what is here.
  */
 class SoakActivity : Activity() {
     private class Row(val body: String, val isSecure: Boolean) {
@@ -55,17 +70,38 @@ class SoakActivity : Activity() {
         folder.mkdirs()
         val crashAfter = intent.getIntExtra("crash-after-ms", 0)
         val diagnostics = FakeDiagnosticsArchive()
-        container = AppContainer(this, memoryDiagnostics = AppDiagnostics(diagnostics, diagnostics)) { services ->
-            CoreBackends(services, root = File(folder, "Library"), vaultKeys = FileKeys(File(folder, "keys")))
+        fun installation(name: String) = AppContainer(this, memoryDiagnostics = AppDiagnostics(diagnostics, diagnostics)) { services ->
+            val own = File(folder, name)
+            val secrets = KeystoreSecretStore(File(own, "Secrets"), diagnostics, KeystoreKeys(), "snippets.soak.secrets")
+            CoreBackends(
+                services, root = File(own, "Library"), vaultKeys = FileKeys(File(own, "keys")), schedule = NoSchedule,
+                git = GitServices(secrets, File(own, "Git"), File(own, "GitScratch"), allowsLoopback = true),
+            )
+        }.also {
+            it.authenticator.scripted = FakeDeviceAuthenticator()
+            it.open()
         }
-        container.authenticator.scripted = FakeDeviceAuthenticator()
-        container.open()
+        container = installation("First")
+        val syncs = intent.getBooleanExtra("sync", false)
+        val verifies = intent.getBooleanExtra("verify", false)
         container.appScope.launch(Dispatchers.Default) {
             ledger = RandomAccessFile(File(folder, "ledger"), "rw")
-            val report = check()
+            var report = check()
+            if (syncs && report.startsWith("OK")) {
+                connect(folder)
+                if (verifies) report = verify(folder, withContext(Dispatchers.Main) { installation("Second") })
+            }
             Log.i(TAG, report)
             runOnUiThread { text.text = report }
-            if (!report.startsWith("OK")) return@launch
+            if (!report.startsWith("OK") || verifies) return@launch
+            if (syncs) {
+                launch {
+                    while (true) {
+                        container.sync.syncNow()
+                        delay(Random.nextLong(SYNC_PAUSE_MILLIS))
+                    }
+                }
+            }
             if (crashAfter > 0) {
                 launch {
                     delay(crashAfter.toLong())
@@ -75,6 +111,44 @@ class SoakActivity : Activity() {
             edit()
         }
     }
+
+    /** A Git library of its own, the first time. */
+    private suspend fun connect(folder: File) {
+        val code = File(folder, "code")
+        if (code.exists()) return
+        val url = URL("http://127.0.0.1:18480/control/repository").openConnection() as HttpURLConnection
+        url.requestMethod = "POST"
+        url.doOutput = true
+        url.outputStream.use { it.write("{}".toByteArray()) }
+        val repository = JSONObject(url.inputStream.readBytes().decodeToString())
+        File(folder, "repository").writeText(repository.toString())
+        val made = container.gitSetup.createLibrary(formOf(repository), GitLibraryMode.ENCRYPTED, confirmedPrivate = true)
+        container.sync.connectionsChanged()
+        check(container.sync.switchTo(SyncProviderKind.Git) is Outcome.Success) { "the first round failed" }
+        code.writeText(made.text)
+    }
+
+    private fun formOf(repository: JSONObject) =
+        GitSetupForm(repository.getString("url"), username = repository.getString("username"), token = repository.getString("token"))
+
+    private suspend fun verify(folder: File, second: AppContainer): String {
+        repeat(SETTLING_ROUNDS) { if (container.sync.syncNow() !is Outcome.Success) delay(SYNC_PAUSE_MILLIS) }
+        if (container.sync.syncNow() !is Outcome.Success) return "FAIL not in sync: ${container.sync.status.value.state}"
+        second.library.snapshot.first { it.availability != LibraryAvailability.Loading }
+        val form = formOf(JSONObject(File(folder, "repository").readText()))
+        val found = second.gitSetup.inspect(form) as? GitInspection.Library ?: return "FAIL there is no library"
+        second.gitSetup.connect(form, found.datasetId, found.mode, File(folder, "code").readText())
+        second.sync.connectionsChanged()
+        if (second.sync.switchTo(SyncProviderKind.Git) !is Outcome.Success) return "FAIL the second installation does not sync"
+        val here = rowsOf(container) ?: return "FAIL a body cannot be opened"
+        val there = rowsOf(second) ?: return "FAIL a body cannot be opened by the second installation"
+        return if (here == there) "OK both have ${here.size} snippets" else "FAIL here $here, there $there"
+    }
+
+    private suspend fun rowsOf(installation: AppContainer): List<String>? = installation.library.snapshot.value.entries.map { entry ->
+        val body = if (entry.isSecure) (installation.vault.reveal(entry.id) as? VaultResult.Success)?.value ?: return null else entry.snippet.content
+        "${entry.id} ${entry.snippet.name} ${entry.isSecure} $body"
+    }.sorted()
 
     private suspend fun check(): String {
         val snapshot = container.library.snapshot.first { it.availability != LibraryAvailability.Loading }
@@ -160,6 +234,12 @@ class SoakActivity : Activity() {
         }
     }
 
+    /** Work of the system would run in the app's own library. */
+    private object NoSchedule : SyncSchedule {
+        override fun setOn(isOn: Boolean) = Unit
+        override fun pushSoon() = Unit
+    }
+
     /** The vault key in a file: this library has nothing to hide, and has to open after a kill. */
     private class FileKeys(private val folder: File, private val memory: InMemoryVaultKeyStore = InMemoryVaultKeyStore(read(folder))) : VaultKeyStore by memory {
         override fun store(key: ByteArray, keyId: String) {
@@ -175,5 +255,7 @@ class SoakActivity : Activity() {
 
     private companion object {
         const val TAG = "SnippetsSoak"
+        const val SYNC_PAUSE_MILLIS = 300L
+        const val SETTLING_ROUNDS = 5
     }
 }

@@ -68,6 +68,22 @@ class LibraryQuarantineTest {
     }
 
     @Test
+    fun itIsRememberedWhetherThereWasAFile() = sandbox("was-missing") { s ->
+        fun rule() = s.quarantine().quarantineUnreadable(1_000, TEST_DEVICE, now, zone = utc)
+        // The process ended between the marker and the halt.
+        s.marker().write()
+        assertTrue(s.quarantine().wasMissing())
+        assertIs<LibraryQuarantine.Outcome.Quarantined>(rule())
+        assertTrue(s.quarantine().wasMissing())
+        Files.write(s.library.toPath(), SnippetLibraryCodec.encode(listOf(testSnippet(1))))
+        assertTrue(s.quarantine().wasMissing(), "put back, and not reviewed yet")
+
+        Files.write(s.library.toPath(), damaged)
+        assertIs<LibraryQuarantine.Outcome.Quarantined>(rule())
+        assertTrue(!s.library.exists() && !s.quarantine().wasMissing(), "it was moved aside")
+    }
+
+    @Test
     fun aRepairedFileIsAdoptedAndNothingIsWritten() = sandbox("repaired") { s ->
         val snippets = listOf(testSnippet(1))
         Files.write(s.library.toPath(), SnippetLibraryCodec.encode(snippets))
