@@ -18,7 +18,8 @@ import kotlin.coroutines.ContinuationInterceptor
  *
  * `./gradlew :core:test --tests '*EngineSimulationTest*' -Pengine.simulations=20000
  * -Pengine.threads=8` runs that many histories of every kind instead of the short default.
- * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it.
+ * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it, and
+ * `-Pengine.first=18` begins after it.
  */
 class EngineSimulationTest : SimulatedHistories({ device, _ -> fileLibrary(device) })
 
@@ -28,6 +29,7 @@ abstract class SimulatedHistories internal constructor(
 ) {
 
     private val count = System.getProperty("engine.simulations")?.toLong() ?: 60
+    private val first = System.getProperty("engine.first")?.toLong() ?: 1
     private val threads = System.getProperty("engine.threads")?.toInt() ?: 1
     private val replayed = System.getProperty("engine.seed")?.toLong()
 
@@ -42,7 +44,7 @@ abstract class SimulatedHistories internal constructor(
     ) {
         val count = maxOf(count / cost, minOf(count, 5))
         if (replayed != null) return println(play(name, replayed, devices, options, steps, converges).joinToString("\n"))
-        val next = AtomicLong(1)
+        val next = AtomicLong(first)
         val failure = AtomicReference<Throwable>()
         val workers = List(threads) {
             thread(name = "$name $it") {
