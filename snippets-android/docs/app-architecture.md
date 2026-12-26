@@ -128,7 +128,7 @@ screens:
 |---|---|
 | `status` | `provider` is the selected one, else the connected one; `connections` has all of them. "Local only" is `isEnabled = false`. A choice that cannot be read is `CannotStart(SelectionUnreadable)` with sync off, and is shown |
 | `status.state` | One to one from `SyncEngineState`; codes go through unchanged. `git_http_5xx`, `git_network*` and the like are `Offline`, never an attention state. `Idle` with a date is "synced", and only when every local change is confirmed or named as held: what a provider put off (`RateLimited`) or left out is `Offline`, tried again by itself at the time it asked for |
-| `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop |
+| `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop. A reviewed deletion is over once it is saved here, whatever fails after that. When the user has to sign in before it can begin, `status.state` says that, and the question comes back afterwards |
 | `status.heldSnippets` | What is too large to go out while everything else is synced. The Sync pane names the snippets and opens them |
 | `VaultWait` | `SecureConflict` when the key is here; else `GitVaultNotSetUp` or `ICloudVaultNotLinked` |
 | `syncNow` | One round now, not paced, returns when it has ended |

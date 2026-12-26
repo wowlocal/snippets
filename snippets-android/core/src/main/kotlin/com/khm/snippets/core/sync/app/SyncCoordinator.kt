@@ -769,14 +769,17 @@ class SyncCoordinator(
     /**
      * A connection was made, renewed, changed or removed while sync ran, was off, or could not
      * start. An open one is opened again also at the same location: it has the old credentials.
-     * That begins with a round. While something else has the session for long, it is done afterwards.
+     * That begins with a round. While something else has the session for long, it is done afterwards,
+     * and also when the caller is cancelled while it waits: a screen may be gone by then.
      */
     suspend fun connectionsChanged(): Unit = withContext(dispatchers.confined) {
         hasNewConnection = true
-        if (useNewConnection() || reconnecting?.isActive == true) return@withContext
-        reconnecting = scope.launch(dispatchers.confined) {
-            while (hasNewConnection) useNewConnection()
-        }
+        scope.launch(dispatchers.confined) {
+            if (useNewConnection() || reconnecting?.isActive == true) return@launch
+            reconnecting = scope.launch(dispatchers.confined) {
+                while (hasNewConnection) useNewConnection()
+            }
+        }.join()
     }
 
     /** @return `false` when something else had the session all the time. */

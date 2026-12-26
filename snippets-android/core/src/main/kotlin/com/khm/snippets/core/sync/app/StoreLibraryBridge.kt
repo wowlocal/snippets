@@ -239,7 +239,8 @@ class StoreLibraryBridge(
         // A keyword that came with it turned another snippet off. Nobody typed that, and it has to be sent.
         val shown = store.state.value.ordinary.associateBy { it.id }
         val turnedOff = applied.library.snippets.filter { it.isEnabled && shown[it.id]?.isEnabled == false }.map { it.id }
-        ApplyOutcome(applied.changedIds.union(turnedOff).toList(), applied.deferredIds, applied.incompatibleVaultIds, applied.retryIds)
+        val changed = applied.changedIds.union(applied.installedIds).union(turnedOff).toList()
+        ApplyOutcome(changed, applied.deferredIds, applied.incompatibleVaultIds, applied.retryIds)
     }
 
     override suspend fun resolveConflictCarriers(resolutions: List<SyncJournal.ConflictCarrierResolution>): ApplyOutcome = change {

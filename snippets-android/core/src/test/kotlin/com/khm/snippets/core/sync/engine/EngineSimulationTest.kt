@@ -18,7 +18,8 @@ import kotlin.coroutines.ContinuationInterceptor
  *
  * `./gradlew :core:test --tests '*EngineSimulationTest*' -Pengine.simulations=20000
  * -Pengine.threads=8` runs that many histories of every kind instead of the short default.
- * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it.
+ * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it, and
+ * `-Pengine.first=18` begins after it.
  */
 class EngineSimulationTest : SimulatedHistories({ device, _ -> fileLibrary(device) })
 
@@ -28,6 +29,7 @@ abstract class SimulatedHistories internal constructor(
 ) {
 
     private val count = System.getProperty("engine.simulations")?.toLong() ?: 60
+    private val first = System.getProperty("engine.first")?.toLong() ?: 1
     private val threads = System.getProperty("engine.threads")?.toInt() ?: 1
     private val replayed = System.getProperty("engine.seed")?.toLong()
 
@@ -39,10 +41,13 @@ abstract class SimulatedHistories internal constructor(
         converges: Boolean = true,
         /** One history of this kind takes as long as so many of the others. */
         cost: Int = 1,
+        /** Seeds that found a defect once and are out of reach of the short default. */
+        known: List<Long> = emptyList(),
     ) {
         val count = maxOf(count / cost, minOf(count, 5))
         if (replayed != null) return println(play(name, replayed, devices, options, steps, converges).joinToString("\n"))
-        val next = AtomicLong(1)
+        for (seed in known) if (seed !in first..count) play(name, seed, devices, options, steps, converges)
+        val next = AtomicLong(first)
         val failure = AtomicReference<Throwable>()
         val workers = List(threads) {
             thread(name = "$name $it") {
@@ -101,7 +106,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options())
 
-    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true))
+    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(57896))
 
     @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60)
 
@@ -115,7 +120,7 @@ abstract class SimulatedHistories internal constructor(
 
     /** Beside an app that attaches losing versions again whose copies exist already. */
     @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
-        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45)
+        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139))
 
     @Test fun besideADeviceWithoutAVault() =
         simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40)
@@ -133,16 +138,17 @@ abstract class SimulatedHistories internal constructor(
     )
 
     /** Records around the size limit: too large, just small enough while their conflict copies are not, and half as large. */
-    @Test fun largeRecords() = simulate("large", 2, SimulatedWorld.Options(large = true, maximumRecords = 3), steps = 10..30, cost = 20)
+    @Test fun largeRecords() = simulate("large", 2, SimulatedWorld.Options(large = true, maximumRecords = 3), steps = 10..30, cost = 20, known = listOf(647))
 
     @Test fun largeRecordsWithAVault() =
         simulate("large, vault", 2, SimulatedWorld.Options(secure = true, large = true, maximumRecords = 3), steps = 10..30, cost = 20)
 
     @Test fun largeRecordsOnThreeDevices() =
-        simulate("large, three devices", 3, SimulatedWorld.Options(large = true, maximumRecords = 3), steps = 15..40, cost = 20)
+        simulate("large, three devices", 3, SimulatedWorld.Options(large = true, maximumRecords = 3), steps = 15..40, cost = 20, known = listOf(34))
 
     @Test fun largeRecordsThroughResets() = simulate(
         "large, resets", 2, SimulatedWorld.Options(secure = true, resets = true, large = true, maximumRecords = 3), steps = 15..40, cost = 20,
+        known = listOf(2316),
     )
 
     /**

@@ -194,24 +194,21 @@ class SyncEngine private constructor(
      * also when the backend put records off, and when it said nothing about them.)
      */
     private suspend fun end(last: RoundOutcome, hasProgress: Boolean) {
-        approvals.deletionReview?.let { review ->
-            // Over only when all of the reviewed deletion is durable. A round that did not get to
-            // its end, or whose batch has to be applied again, leaves it undecided. What the backend
-            // put off is this device's own and has nothing to do with it.
-            if (!last.isThrough || last.retryNeeded) return halts.show(halted(review))
-            if (!halts.finish(review)) return
-        }
+        // Not finished by the round: it did not get that far, or its batch has to be applied again.
+        approvals.deletionReview?.let { return halts.show(halted(it)) }
         val asked = last.putOffFor
         when {
             // What was put off may have lost to a version that came with the fetch.
             asked != null && context.hasUnsentChanges() -> backOff(asked, hasProgress)
+            // Fetched and not applied: the library changed under it twice.
+            last.retryNeeded -> backOff(asked, hasProgress)
             last.waiting.isNotEmpty() -> {
                 consecutiveFailures = 0
                 halts.show(SyncEngineState.WaitingForVault(last.waiting.size))
             }
             !last.isThrough -> backOff()
             // Who asked for single rounds knows that a conflict takes more than one.
-            (followUpRounds > 0 || last.settledOffers == 0) && context.isLeftOver(last) -> backOff(hasProgress = hasProgress)
+            (followUpRounds > 0 || last.settledOffers == 0 && last.changed.isEmpty()) && context.isLeftOver(last) -> backOff(hasProgress = hasProgress)
             else -> {
                 consecutiveFailures = 0
                 halts.show(SyncEngineState.Idle(context.now()))
@@ -222,11 +219,13 @@ class SyncEngine private constructor(
     /**
      * Swift stops after [followUpRounds], also in the middle of a conflict, and says "synced". Such a
      * chain is followed to its end here, as long as each round does a part of it: some of it can be
-     * sent only after the next reading of the library. What the user types meanwhile is no such chain.
+     * sent only after the next reading of the library. The first part may be that reading alone: a losing
+     * version came back with a snippet the user restored, and nothing was offered yet. What the user types
+     * meanwhile is no such chain.
      */
     private suspend fun mayFollow(last: RoundOutcome, followUps: Int): Boolean =
         last.settledOffers > 0 && followUps < followUpRounds && hasPendingChanges() ||
-            (last.settledOffers > 0 || last.changed.isNotEmpty()) && followUpRounds > 0 && followUps < LONGEST_CHAIN &&
+            (last.settledOffers > 0 || last.changed.isNotEmpty() || followUps == 0 && last.refused.isEmpty()) && followUpRounds > 0 && followUps < LONGEST_CHAIN &&
             context.isLeftOver(last)
 
     private suspend fun hasPendingChanges(): Boolean = context.sendable().isNotEmpty()
@@ -268,8 +267,12 @@ class SyncEngine private constructor(
         }
         if (stop != null) return halts.enter(stop.reason, stop.detail, stop.context)
 
-        // The deletion the user is reviewing is still undecided, whatever else happened.
-        approvals.deletionReview?.let { return halts.show(halted(it)) }
+        // The deletion the user is reviewing is still undecided, whatever else happened. What only the
+        // user can put right is shown instead: agreeing again would never get past it. The stop is
+        // still on disk, and the question comes back with the next round.
+        val needsTheUser = failure is SyncTransportFailure.PushUnsupported || failure is SyncTransportFailure.Rejected &&
+            (failure.rejection is SyncRejection.AuthenticationRequired || failure.rejection is SyncRejection.Permanent)
+        if (!needsTheUser) approvals.deletionReview?.let { return halts.show(halted(it)) }
         when (failure) {
             is BackendRefusal -> halts.show(SyncEngineState.NeedsAttention(Cause.BackendRefused(failure.detail)))
             is SyncTransportFailure.PushUnsupported -> halts.show(SyncEngineState.NeedsAttention(Cause.PushUnsupported))

@@ -11,6 +11,7 @@ import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.PlainConflict
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncRecordVersion
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -22,6 +23,7 @@ import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +31,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import org.junit.Ignore
 
 /** [SyncEngineState.Idle] is what a screen calls "synced". It is said only when that is so. */
 class EngineSyncedTest {
@@ -135,7 +136,6 @@ class EngineSyncedTest {
     }
 
     /** The shipping Swift app publishes such a record. Its losing version gets a snippet of its own here, which nobody else has yet. */
-    @Ignore("EngineContext.isLeftOver knows neither the copy an apply has made nor a conflict without an entry")
     @Test fun theCopyOfALosingVersionThatWasFetchedIsSentBeforeItIsSynced() = engineTest {
         val backend = InMemoryTransport()
         val conflict = SecureConflict()
@@ -145,6 +145,56 @@ class EngineSyncedTest {
         assertIdle(engine.sync())
         assertTrue(conflict.variant.copyId in backend.held(), "the losing version is only here")
         assertFalse(engine.hasUnsentChanges())
+    }
+
+    /**
+     * Another device has sent the copy of a losing version first, and deleted it and its source since. Both
+     * deletions arrive here at once, where the user has just deleted the source as well.
+     */
+    @Test fun theDeletionsOfACopyAndItsSourceArriveTogether() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val (source, copy) = conflict.survivor.id to conflict.variant.copyId
+        val device = fileDevice(a, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.survivor)))
+        device.engine().sync()
+        assertFalse(copy in backend.held(), "this device has not sent its copy yet")
+        device.library.delete(source)
+        backend.seed(listOf(source, copy).map { seal(tombstone(it, 1_900_000_000_000, b)) })
+        val engine = device.relaunched(followUpRounds = follows)
+        engine.noteUserDeletions(setOf(source))
+        assertIdle(engine.sync())
+        assertEquals(emptyMap(), live(backend.held()))
+        assertTrue(device.library.liveIds.isEmpty() && device.journal.isEmpty)
+    }
+
+    /** The winner of a conflict has become too large to go out, and the user is told so. The deletion of the copy waits behind it. */
+    @Test fun whatWaitsBehindATooLargeRecordIsNotLeftOver() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = PlainConflict()
+        val (source, copy) = conflict.source.id to conflict.copy.id
+        val device = valueDevice(a, backend)
+        device.library.put(conflict.ancestor)
+        val single = device.engine()
+        assertIdle(single.sync())
+        backend.seed(listOf(seal(conflict.winning)))
+        device.library.put(conflict.losing)
+        while (copy !in backend.held()) single.sync()
+        assertTrue(device.journal.dependency(source)!!.copiesAccepted)
+
+        device.library.put(edit(source, "x".repeat(700_000), 10_000))
+        device.library.remove(copy)
+        val engine = device.relaunched(followUpRounds = follows)
+        engine.noteUserDeletions(setOf(copy))
+        assertIdle(engine.sync())
+        assertEquals(setOf(source), engine.heldRecords.value.keys)
+        assertFalse(engine.hasUnsentChanges())
+        assertFalse(backend.held().getValue(copy).deleted, "the deletion waits")
+
+        device.library.put(edit(source, "short", 11_000))
+        assertIdle(engine.sync())
+        assertEquals(mapOf(source to "short"), live(backend.held()))
+        assertTrue(device.journal.isEmpty)
     }
 
     /** The round after a repair gives up before it fetches: the library changed twice under what it had to put back. */
@@ -166,7 +216,6 @@ class EngineSyncedTest {
     }
 
     /** The user kept changing the library while something was applied to it, twice in a row. */
-    @Ignore("SyncEngine.end does not look at retryNeeded unless a deletion is under review")
     @Test fun whatWasFetchedAndNotAppliedIsNotSynced() = engineTest {
         val backend = InMemoryTransport()
         val device = valueDevice(a, backend)
@@ -258,9 +307,12 @@ class EngineSyncedTest {
     private class Review(val device: TestDevice<ValueLibrary>, val backend: InMemoryTransport, val engine: SyncEngine)
 
     /** Thirty of forty records are gone from the backend, and the user has just agreed to that. */
-    private suspend fun EngineTestScope.agreedDeletion(before: (ValueLibrary, InMemoryTransport) -> Unit = { _, _ -> }): Review {
+    private suspend fun EngineTestScope.agreedDeletion(
+        connection: (InMemoryTransport) -> SyncTransport = { it },
+        before: (ValueLibrary, InMemoryTransport) -> Unit = { _, _ -> },
+    ): Review {
         val backend = InMemoryTransport()
-        val device = valueDevice(a, backend)
+        val device = valueDevice(a, connection(backend))
         val ids = device.library.write(40)
         val engine = device.engine(followUpRounds = follows)
         assertIdle(engine.sync())
@@ -302,7 +354,6 @@ class EngineSyncedTest {
     }
 
     /** A record the backend refuses for good is the same: the deletion is done, and agreeing again changes nothing. */
-    @Ignore("SyncEngine.handle shows the review again for a refusal that is thrown after the deletion was applied")
     @Test fun aReviewIsOverAlthoughSomethingOfThisDeviceWasRefused() {
         for (detail in listOf("record_too_large", "refused")) engineTest {
             val mine = UUID.randomUUID()
@@ -319,6 +370,80 @@ class EngineSyncedTest {
             assertEquals(1, agreed, "$detail: ${h.engine.state.value}")
             assertNull(h.device.halt)
         }
+    }
+
+    /** Whatever fails once the deletion is done and saved: the user is not asked about it again. */
+    @Test fun aReviewIsOverWhateverFailsAfterTheDeletion() {
+        val mine = UUID(0, 40)
+        fun unreachable(): Nothing = throw SyncTransportFailure.Unreachable("gone")
+        fun signedOut(): Nothing = throw SyncTransportFailure.Rejected(SyncRejection.AuthenticationRequired("expired"))
+        val failures = mapOf<String, Pair<String, HookedTransport.() -> Unit>>(
+            "the backend does not explain a conflict" to ("Offline" to {
+                (inner as InMemoryTransport).configure { rejectRecords[mine] = SyncRejection.Conflict(null) }
+            }),
+            "the fetch cannot be acknowledged" to ("Offline" to { beforeAcknowledge = { unreachable() } }),
+            "signed out before the acknowledgement" to ("NeedsAuthentication" to { beforeAcknowledge = { signedOut() } }),
+            "the round after it does not reach the backend" to ("Offline" to {
+                beforeAcknowledge = { beforeFetch = { unreachable() } }
+            }),
+            "signed out in the round after it" to ("NeedsAuthentication" to { beforeAcknowledge = { beforeFetch = { signedOut() } } }),
+        )
+        for ((name, failure) in failures) engineTest {
+            lateinit var transport: HookedTransport
+            val h = agreedDeletion({ HookedTransport(it).also { hooked -> transport = hooked } })
+            h.device.library.put(edit(mine, "written meanwhile", 10_000))
+            // An edit made while the deletion is applied needs the round after it.
+            h.device.library.afterApply = {
+                h.device.library.afterApply = {}
+                h.device.library.put(edit(mine, "written since", 11_000))
+            }
+            val (state, prepare) = failure
+            transport.prepare()
+            assertEquals(state, h.engine.sync()::class.simpleName, name)
+            assertEquals(10, h.device.library.envelopes.size, name)
+            assertNull(h.device.halt, name)
+
+            h.backend.configure { rejectRecords = mutableMapOf() }
+            transport.beforeAcknowledge = {}
+            transport.beforeFetch = {}
+            repeat(2) { h.engine.sync(bypassingBackoff = true) }
+            assertIdle(h.engine.state.value)
+            assertEquals("written since", live(h.backend.held())[mine], name)
+        }
+    }
+
+    /** The round is stopped, or the process dies, after the deletion was saved. */
+    @Test fun aReviewIsOverAlthoughTheRoundWasStoppedAfterTheDeletion() {
+        for (dies in listOf(true, false)) engineTest {
+            lateinit var transport: HookedTransport
+            val h = agreedDeletion({ HookedTransport(it).also { hooked -> transport = hooked } })
+            transport.beforeAcknowledge = { throw if (dies) ProcessDeath() else CancellationException("stopped") }
+            try {
+                h.engine.sync()
+            } catch (_: ProcessDeath) {
+            }
+            assertEquals(10, h.device.library.envelopes.size)
+            assertNull(h.device.halt)
+            transport.beforeAcknowledge = {}
+            assertIdle(h.device.relaunched(followUpRounds = follows).sync())
+        }
+    }
+
+    /** Before anything is deleted the user has to sign in. The question alone would not say so, and agreeing would never help. */
+    @Test fun signingInComesBeforeAReviewThatCannotGoOn() = engineTest {
+        val h = agreedDeletion()
+        h.device.library.put(edit(UUID(0, 40), "written meanwhile", 10_000))
+        h.backend.configure { rejectEverything = SyncRejection.AuthenticationRequired("expired") }
+        assertIs<SyncEngineState.NeedsAuthentication>(h.engine.sync())
+        assertEquals(40, h.device.library.envelopes.size, "nothing was deleted")
+        assertEquals(HaltReason.MASS_DELETION, h.device.halt?.reason, "and the question is still open")
+        h.backend.configure { rejectEverything = null }
+        assertHalted(h.engine.sync(), HaltReason.MASS_DELETION)
+        assertEquals(40, h.device.library.envelopes.size, "nothing was deleted")
+        h.engine.performRecovery(SyncRecoveryAction.APPLY_REMOTE_DELETIONS)
+        assertIdle(h.engine.sync())
+        assertEquals(10, h.device.library.envelopes.size)
+        assertNull(h.device.halt)
     }
 
     // The same through the real transports

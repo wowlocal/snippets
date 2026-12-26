@@ -460,20 +460,35 @@ internal class RoundRunner(
             store.persist(context.journal.settlingArrivals())
             if (opened.unreadable.isEmpty() && push.unexplained.isEmpty()) {
                 adopt(fetched)
-                context.transport.acknowledgeFetched(fetched.cursor)
             }
+            finishDeletionReview(round)
+            if (opened.unreadable.isEmpty() && push.unexplained.isEmpty()) context.transport.acknowledgeFetched(fetched.cursor)
         } else {
             val merge = merge(opened, reading, push)
             unmerged = merge.held
             otherVault = apply(fetched, opened, reading, merge, push, round)
         }
-        context.held.value = push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + context.heldBack() + unmerged
+        context.held.value = context.heldBack(push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + unmerged)
 
         push.refusal?.let { throw it }
         if (push.unexplained.isNotEmpty()) throw SyncTransportFailure.Unreachable("a conflict without the record behind it")
         if (otherVault.isNotEmpty()) {
             throw SafetyStop(HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT.detail("records" to otherVault.size))
         }
+    }
+
+    /**
+     * The deletion the user agreed to is applied, confirmed and on disk, or there was none any more.
+     * Nothing that fails after this, in this round or in those that follow it, may bring the question
+     * back: agreeing again would change nothing. (Swift asks until a whole round succeeds.) What the
+     * vault keeps waiting comes with a later fetch, which is judged like any other.
+     */
+    private suspend fun finishDeletionReview(round: RoundOutcome) {
+        val review = approvals.deletionReview ?: return
+        // Nothing was applied, and what the user allowed still stands.
+        if (round.retryNeeded) return
+        if (!withContext(NonCancellable) { context.halts.finish(review) }) throw AlreadyHalted()
+        approvals.finishDeletion()
     }
 
     private suspend fun adopt(fetched: Fetched) {
@@ -539,7 +554,7 @@ internal class RoundRunner(
             // The library still has what arrived before, and that is no edit of the user's either.
             val stillThere = earlierArrivals.filterKeys { it in notApplied }.values
             if (stillThere.isNotEmpty()) store.persist(context.journal.expectingArrivals(stillThere))
-            confirm(fetched, opened, applicable, notApplied, push, round)
+            confirm(fetched, opened, applicable, notApplied, push, round).also { finishDeletionReview(round) }
         }
         if (isComplete) context.transport.acknowledgeFetched(fetched.cursor)
         return otherVault
