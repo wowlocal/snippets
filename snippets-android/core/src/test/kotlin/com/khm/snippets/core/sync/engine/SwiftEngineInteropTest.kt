@@ -283,6 +283,8 @@ class SwiftEngineInteropTest {
             tool.call("snapshot", device, "agreed" to emptyList<SyncEnvelope>()).envelopes("envelopes").map(MergeFixtures::canonical)
     }
 
+    private class OnlySwiftGoesOn : Exception()
+
     /** What goes wrong in one round of a Kotlin device. */
     private class RoundFaults(val dieAt: Int? = null, val dieAfter: Boolean = false, val loseReply: Boolean = false, val offline: Boolean = false) {
         override fun toString() = "dieAt=$dieAt after=$dieAfter loseReply=$loseReply offline=$offline"
@@ -304,6 +306,10 @@ class SwiftEngineInteropTest {
         private var engine: SyncEngine? = null
         private var faults = RoundFaults()
 
+        /** How many batches this device has sent. */
+        var batchesSent = 0
+            private set
+
         private fun known() = if (device.hasBase) device.journal.projectionKnowledge(device.base).envelopes else emptyMap()
 
         private fun connected(disk: TestDisk) = HookedTransport(meeting.connect(name)).apply {
@@ -312,6 +318,7 @@ class SwiftEngineInteropTest {
             }
             beforeSubmit = { records, _ ->
                 reach()
+                batchesSent += 1
                 note("  $name submits ${records.joinToString(transform = ::shown)}")
                 disk.step("submit") {}
             }
@@ -411,7 +418,13 @@ class SwiftEngineInteropTest {
 
         private fun text(prefix: String) = "$prefix ${++written} ${random.pick(listOf("", "Пароль ☕", "👨‍👩‍👧‍👦", "line\nbreak", "é"))}"
 
-        suspend fun live() {
+        suspend fun live() = try {
+            play()
+        } catch (_: OnlySwiftGoesOn) {
+            case.events += SWIFT_NEVER_SETTLES
+        }
+
+        private suspend fun play() {
             repeat(1 + random.int(3)) { add(random.pick(members)) }
             settle()
             repeat(3 + random.int(4)) {
@@ -496,7 +509,10 @@ class SwiftEngineInteropTest {
 
         private suspend fun settle(compare: Boolean = true, expected: Map<UUID, String>? = null) {
             var quiet = 0
+            val kotlin = members.filterIsInstance<KotlinMember>()
+            var sentHere = 0
             repeat(40) {
+                if (it == 25) sentHere = kotlin.sumOf(KotlinMember::batchesSent)
                 val before = meeting.submitted
                 for (member in members) {
                     val state = sync(member)
@@ -506,6 +522,9 @@ class SwiftEngineInteropTest {
                 quiet = if (meeting.submitted == before || !compare && it >= 6) quiet + 1 else 0
                 if (quiet == 2) return if (compare) compare(expected) else Unit
             }
+            // Known, and the reason for `refreshed` in `ConflictOrdering.kt`: two Swift devices can go
+            // on replacing each other's version of a conflict copy for ever, while all others watch.
+            if (compare && members.size - kotlin.size > 1 && kotlin.sumOf(KotlinMember::batchesSent) == sentHere) throw OnlySwiftGoesOn()
             error("the devices never settle")
         }
 
@@ -864,6 +883,7 @@ class SwiftEngineInteropTest {
                 "x=${envelope.x.keys.map { it.take(30) }}${line.substringAfter('@', "").let { if (it.isEmpty()) "" else "@$it" }} #${line.hashCode()}"
         }
 
+        const val SWIFT_NEVER_SETTLES = "ended where two Swift devices overwrite each other for ever"
         const val SWIFT_RESENDS = "ended where Swift orders a conflict pair again that the backend has"
         const val SWIFT_BRINGS_BACK = "ended where Swift brings back a deleted source"
 
