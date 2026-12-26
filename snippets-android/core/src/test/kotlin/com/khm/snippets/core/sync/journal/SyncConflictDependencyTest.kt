@@ -284,6 +284,70 @@ class SyncConflictDependencyTest {
         assertEquals(listOf(tombstone), acknowledged.pending(base))
     }
 
+    /** The backend that had confirmed the deletion of the source is gone, and with it the only trace of it. */
+    @Test
+    fun theDeletionOfACopyDoesNotWaitForASourceThatIsNowhere() {
+        for ((staged, copy) in listOf(stagedPlain() to plain.copy, stagedSecure() to sealed)) {
+            val library = libraryOf(copy)
+            val inLibrary = staged.reconcileDependencies(library, established).reconciled(library, established, 1.0)
+            val (journal, base) = publish(inLibrary, established, copy, "C0")
+            val deleted = journal.reconcileDependencies(emptyMap(), base).reconciled(emptyMap(), base, 2.0)
+            assertTrue(deleted.conflictDependencies.isEmpty())
+            val tombstone = deleted.pending(base).single()
+            assertEquals(copy.id, tombstone.id)
+            assertTrue(tombstone.deleted)
+        }
+    }
+
+    @Test
+    fun anEdgeWaitsForItsSourceWhileAnythingKnowsIt() {
+        val (journal, base) = publish(stagedPlain().reconciled(plain.both, established, 1.0), established, plain.copy, "C0")
+        assertNotNull(journal.reconciled(plain.both, base, 2.0).dependency(plain.source.id), "in the library")
+        assertNotNull(journal.reconciled(libraryOf(plain.copy), base.confirming(plain.source, "S0"), 2.0).dependency(plain.source.id), "in the base")
+        val unsent = stagedPlain().reconciled(libraryOf(plain.copy), established, 1.0)
+        assertNotNull(unsent.dependency(plain.source.id), "the copy has not arrived")
+    }
+
+    /** Without the edge nothing says that the copy was never here, and its absence would delete it everywhere. */
+    @Test
+    fun anEdgeWithoutASourceWaitsForACopyThatIsNotHereYet() {
+        for ((staged, copy) in listOf(stagedPlain() to plain.copy, stagedSecure() to sealed)) {
+            val (published, base) = publish(staged, established, copy, "C0")
+            var journal = published
+            for (round in 1..2) {
+                journal = journal.reconcileDependencies(emptyMap(), base).reconciled(emptyMap(), base, round + 1.0)
+                assertTrue(copy.id in journal.activeConflictPrerequisiteCopyIds, "round $round")
+                assertTrue(journal.pending(base).none { it.deleted }, "round $round")
+            }
+        }
+    }
+
+    /** Its deletion is confirmed, and still goes out once more in its place behind the copy, as after every lost receipt. */
+    @Test
+    fun anEdgeWaitsForTheDeletionOfItsSourceWhileTheBaseHasIt() {
+        val (journal, published) = publish(stagedPlain().reconciled(libraryOf(plain.copy), established, 1.0), established, plain.copy, "C0")
+        val tombstone = plain.source.tombstoned(Hlc.of(900, 0, DEVICE_B), DEVICE_B)
+        val base = published.confirming(tombstone, "S1")
+        val read = journal.reconcileDependencies(libraryOf(plain.copy), base).reconciled(libraryOf(plain.copy), base, 2.0)
+        assertNull(read.entry(plain.source.id))
+        assertNotNull(read.dependency(plain.source.id))
+        assertEquals(listOf(tombstone), read.pending(base))
+    }
+
+    /** The vault keeps the receipt of a copy that was made ordinary, and then the library file is lost. */
+    @Test
+    fun anInstallReceiptProvesNothingAboutARecoveredLibrary() {
+        val receipt = mapOf(sealed.id to sealed.envelopeHash())
+        fun SyncJournal.absence() = reconcileInstalledConflictPrerequisiteAbsence(emptyMap(), receipt, SyncBase.EMPTY, DEVICE_B, time(2.0))
+        val staged = stagedSecure()
+        assertTrue(staged.absence().entry(sealed.id)!!.desired.deleted, "otherwise it is the proof of a deletion")
+        assertTrue(staged.conflictPrerequisiteRecovery({ true }, receipt).evidence.isEmpty())
+
+        val recovered = restarted(staged.prepareForNonDestructiveLibraryRecovery(emptyMap(), SyncBase.EMPTY, DEVICE_B, time(1.0)))
+        assertNull(recovered.absence().entry(sealed.id))
+        assertEquals(listOf(sealed), recovered.conflictPrerequisiteRecovery({ true }, receipt).evidence)
+    }
+
     @Test
     fun aCrashAfterStagingInventsNoDeletion() {
         // The edge is durable, the merged records never reached the library.

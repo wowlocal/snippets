@@ -6,6 +6,7 @@ import com.khm.snippets.core.merge.SwiftSemantics
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal.Entry
 import com.khm.snippets.core.sync.journal.SyncJournal.Offered
+import com.khm.snippets.core.sync.journal.SyncJournal.Seen
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
@@ -38,6 +39,34 @@ internal fun JournalDraft.reconcileIntent(
     }
 }
 
+/**
+ * An arrival that was in the library and is something else now, or gone, was edited or deleted
+ * by the user, who saw it. The base does not know that version yet, so the entry keeps it
+ * ([Entry.seen]). One that never got there is not in [lastSeen]; the user has changed something
+ * older then, and has not seen it.
+ */
+internal fun JournalDraft.noteChangedArrivals(
+    current: Map<UUID, SyncEnvelope>,
+    lastSeen: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    deviceId: String,
+    now: Double,
+) {
+    fun isIn(library: Map<UUID, SyncEnvelope>, arrival: SyncEnvelope) = library[arrival.id]?.let { samePayload(arrival, it) } == true
+    for ((id, arrival) in arrivals) {
+        if (isIn(current, arrival) || !isIn(lastSeen, arrival)) continue
+        val known = confirmed.envelope(id)
+        val seen = Seen(arrival, known?.let { hashOrNull(it) ?: continue })
+        put(
+            id,
+            entries[id]?.let { it.with(desired = arrival, generation = nextGeneration(it.generation), seen = seen) }
+                ?: Entry(arrival, offered = null, generation = 1, seen = seen),
+        )
+        arrivals = arrivals - id
+        reconcileRecord(id, current[id], known, deviceId, now, isUserInitiatedDeletion = false)
+    }
+}
+
 private fun JournalDraft.reconcileRecord(
     id: UUID,
     local: SyncEnvelope?,
@@ -46,7 +75,10 @@ private fun JournalDraft.reconcileRecord(
     now: Double,
     isUserInitiatedDeletion: Boolean,
 ) {
-    val previous = entries[id]
+    val previous = entries[id]?.let { entry ->
+        // The base has moved: it knows as much, or more.
+        if (entry.seen != null && entry.knownVersion(confirmed) !== entry.seen.version) entry.with(seen = null) else entry
+    }
     // The base became durable and the process died before the journal was acknowledged:
     // the base is enough proof to finish the acknowledgement now.
     val offered = previous?.offered?.takeUnless { sameVersion(it.envelope, confirmed) }
@@ -61,7 +93,8 @@ private fun JournalDraft.reconcileRecord(
     // action may be removing; one of them recreated later matches none of these.
     if (desired.deleted && isUserInitiatedDeletion && !desired.carriesUserInitiatedDeletion) {
         val removed = listOfNotNull(
-            previous?.desired, offered?.envelope, confirmed, previous?.reviewedLocalAncestor, dependencyExistenceProof(id),
+            previous?.desired, offered?.envelope, confirmed, previous?.reviewedLocalAncestor, previous?.seen?.version,
+            dependencyExistenceProof(id),
         )
         val hashes = removed.filterNot { it.deleted }.mapNotNull(::hashOrNull).toSortedSet()
         if (hashes.isNotEmpty()) {
@@ -116,7 +149,7 @@ private fun JournalDraft.desiredState(
     if (previous == null && requirementFor(id)?.hasReachedLibrary == false) return null
 
     val reviewedOrOwned = previous?.desired?.takeIf {
-        previous.reviewedLocalExistence || dependencies[id] != null || ownerOf(id) != null
+        previous.reviewedLocalExistence || previous.seen != null || dependencies[id] != null || ownerOf(id) != null
     }
     val existenceProof = newestLive(offered?.envelope, confirmed, reviewedOrOwned, dependencyExistenceProof(id))
     if (existenceProof != null) {

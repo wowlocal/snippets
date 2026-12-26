@@ -22,7 +22,7 @@ sealed class SyncJournalLoad {
     object Missing : SyncJournalLoad()
 
     /**
-     * The file declares a schema other than [SyncJournal.CURRENT_SCHEMA_VERSION]. Never
+     * The file declares a schema this app does not read. Never
      * decoded, never written over; the engine starts halted with `schemaTooNew`.
      */
     data class Unsupported(val version: Long) : SyncJournalLoad() {

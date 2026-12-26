@@ -4,6 +4,7 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -63,6 +64,17 @@ class HaltTest {
         val legacy = halt(HaltReason.MASS_DELETION)
         assertEquals(SyncRecoveryAction.REFRESH_DELETION_REVIEW, legacy.recoveryAction { error("no claim") })
         assertEquals(SyncRecoveryAction.APPLY_REMOTE_DELETIONS, deletion.recoveryAction { error("no claim") })
+    }
+
+    @Test
+    fun anAgreementCoversTheSameDeletionsFromALibraryThatIsNoSmaller() {
+        val agreed = RecoveryContext.MassDeletion(40, 30, "a".repeat(64))
+        assertTrue(agreed.covers(agreed))
+        assertTrue(agreed.covers(agreed.copy(liveCount = 41)))
+        assertFalse(agreed.covers(agreed.copy(liveCount = 39)), "a larger part of the library")
+        assertFalse(agreed.covers(agreed.copy(batchFingerprint = "b".repeat(64))), "other records")
+        assertFalse(agreed.covers(agreed.copy(requestedDeletions = 29)))
+        assertFalse(agreed.covers(agreed.copy(liveCount = 41, requestedDeletions = 31)))
     }
 
     @Test

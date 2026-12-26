@@ -90,6 +90,31 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
     }
 
     /**
+     * Whether [op] recovers a library that lacks or has something else than what the journal
+     * still wants to send: an unanswered offer, a frozen conflict copy, or a member of an edge.
+     * Swift takes the first two for the ancestor of an older copy, and the third for deleted.
+     */
+    fun recoversAnOlderLibrary(op: JsonObject): Boolean {
+        val isReview = op.getValue("op").jsonPrimitive.content == "reviewed"
+        val library = when {
+            isReview -> reviewed?.takeIf { it.preRecoveryConfirmedEnvelopes == null }?.envelopes ?: return false
+            op.getValue("op").jsonPrimitive.content == "library" -> current
+            else -> return false
+        }
+        val hasOtherOffer = isReview && journal.entries.any { (id, entry) ->
+            val offered = entry.offered?.envelope
+            offered != null && library[id]?.let { !samePayload(offered, it) } == true
+        }
+        val hasOtherCopy = journal.conflictDependencies.values.any { edge ->
+            edge.requirements.values.any { it.carrierValue == null && library[it.copyId]?.let { copy -> !sameVersion(it.snapshot, copy) } == true }
+        }
+        val lacksMember = isReview && journal.entries.any { (id, entry) ->
+            !entry.reviewedLocalSnapshotKnown && id !in current && (journal.dependency(id) != null || id in journal.copyOwners)
+        }
+        return hasOtherOffer || hasOtherCopy || lacksMember
+    }
+
+    /**
      * Whether [op] meets a restored conflict pair whose copy the backend has in another live
      * version. Swift orders the pair again, and sends this device's version before the source.
      */
@@ -112,6 +137,16 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
                 !sameVersion(requirement.snapshot, base.envelope(requirement.copyId))
         }
     }
+
+    /**
+     * Whether [op] reads the library while the copies of an edge have arrived and its source, which
+     * was never offered, is known to nobody. Kotlin drops the edge; Swift keeps it for good, and a
+     * deletion of the copy waits behind it.
+     */
+    fun meetsAnEdgeWithoutSource(op: JsonObject): Boolean =
+        op.getValue("op").jsonPrimitive.content == "intent" && journal.conflictDependencies.any { (id, edge) ->
+            edge.copiesAccepted && edge.sourceOffered == null && id !in current && journal.entry(id) == null && base.envelope(id) == null
+        }
 
     /**
      * Whether the source of an edge is deleted, confirmed and without an offer. Kotlin

@@ -193,8 +193,7 @@ sealed class RecoveryContext {
 
     /**
      * The exact deletion batch that was shown to the user. A reviewed deletion proceeds
-     * only if the live count, the deletion count and the fingerprint of the id set all
-     * still match.
+     * only if it [covers] what would be deleted now.
      */
     data class MassDeletion(
         val liveCount: Int,
@@ -206,6 +205,15 @@ sealed class RecoveryContext {
         init {
             require(isLowercaseSha256(batchFingerprint)) { "a deletion batch fingerprint is 64 lowercase hex digits" }
         }
+
+        /**
+         * Whether who agreed to this has agreed to [now]: the same records, from a library that
+         * is no smaller. Swift asks again when it has grown as well, by a new snippet or by the
+         * copy of a conflict that came with the same fetch. That is the same question, about a
+         * smaller part of the library.
+         */
+        fun covers(now: MassDeletion): Boolean = requestedDeletions == now.requestedDeletions &&
+            batchFingerprint == now.batchFingerprint && now.liveCount >= liveCount
 
         override fun toString(): String = "MassDeletion(liveCount=$liveCount, requestedDeletions=$requestedDeletions)"
     }

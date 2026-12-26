@@ -98,8 +98,11 @@ internal class RemoteMerge private constructor(
                 // A copy made just now is the ancestor of whatever this record has become
                 // elsewhere, not a rival of it.
                 val here = local[remote.id]
-                val ancestor = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
+                val known = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
                     ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id], here) ?: pristineCopies[remote.id]
+                // Another device has sealed the same copy for itself. Nobody has changed anything, so
+                // the deletion the user made here stands. (Swift takes the other seal for an edit.)
+                val ancestor = if (sameExceptSeal(known, remote)) remote else known
                 ancestor?.let { ancestors[remote.id] = it }
                 val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) {
                     if (isUntouched(here, ancestor, remote) || sameExceptSeal(here, remote)) {
@@ -110,7 +113,7 @@ internal class RemoteMerge private constructor(
                         if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed, fetched.keys) else mergeOfAnySize(ancestor, here, remote)
                     }
                 }
-                val survivor = outcome?.survivor?.let { if (isWaitingCopyWithOtherDate(here, it, ancestor, remote, journal)) here else it }
+                val survivor = outcome?.survivor?.let { if (isWaitingCopyWithOtherDates(here, it, ancestor, remote, journal)) here else it }
                 if (survivor == null || preservesForNothing(outcome, remote)) {
                     held[remote.id] = if (isTooLargeToSend(here)) SyncHoldReason.RECORD_TOO_LARGE else SyncHoldReason.CONFLICT_TOO_LARGE
                     continue
@@ -161,14 +164,15 @@ internal class RemoteMerge private constructor(
         }
 
         /**
-         * Whether [survivor] is [here] with the earlier creation date of its unchanged [ancestor].
+         * Whether [survivor] is [here] with a date of its unchanged [ancestor]: the earlier
+         * creation, or the later change.
          *
          * What became of a conflict copy since waits for the source, and meanwhile its first
-         * version can come by in every round. The date of a snippet that has gone into the vault
-         * is rounded differently there, so the library never keeps the merged one: each time it
+         * version can come by in every round. The dates of a snippet that has gone into the vault
+         * are rounded differently there, so the library never keeps the merged ones: each time it
          * was written again and got a new clock.
          */
-        private fun isWaitingCopyWithOtherDate(
+        private fun isWaitingCopyWithOtherDates(
             here: SyncEnvelope?,
             survivor: SyncEnvelope,
             ancestor: SyncEnvelope?,
@@ -177,12 +181,13 @@ internal class RemoteMerge private constructor(
         ): Boolean {
             val dated = here?.fields ?: return false
             val fields = survivor.fields ?: return false
-            if (remote.id !in journal.copyOwners || !sameVersion(ancestor, remote) || fields.createdAt == dated.createdAt) return false
-            val withDateHere = SyncEnvelope(
+            if (remote.id !in journal.copyOwners || !sameVersion(ancestor, remote)) return false
+            if (fields.createdAt == dated.createdAt && fields.updatedAt == dated.updatedAt) return false
+            val withDatesHere = SyncEnvelope(
                 survivor.id, survivor.hlc, survivor.origin, survivor.secure, survivor.deleted,
-                fields.copy(createdAt = dated.createdAt), survivor.x, survivor.schemaVersion,
+                fields.copy(createdAt = dated.createdAt, updatedAt = dated.updatedAt), survivor.x, survivor.schemaVersion,
             )
-            return sameVersion(withDateHere, here)
+            return sameVersion(withDatesHere, here)
         }
 
         /**

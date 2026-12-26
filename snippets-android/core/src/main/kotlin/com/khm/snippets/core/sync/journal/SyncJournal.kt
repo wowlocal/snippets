@@ -82,7 +82,8 @@ import java.util.UUID
  *
  * The Swift journal can lose or strand a change in a few histories (a round that dies or
  * misses its compare-and-swap between staging and applying, a repair after an offer that
- * never arrived, a lost reply to a source's release). The differences that close them are
+ * never arrived, a lost reply to a source's release), or bring back a snippet the user has
+ * deleted (a round that dies between the library and the base). The differences that close them are
  * stated at [ConflictRequirement.hasReachedLibrary], [mergeAncestor], [pending] and
  * [reconcileDependencies]. None of them changes the bytes of a record; they decide when it
  * is published and whether its absence is a deletion.
@@ -99,9 +100,10 @@ class SyncJournal private constructor(
     val reviewedRecoveryFingerprint: String?,
     /**
      * Fetched versions that are being written to the library exactly as they came, by record
-     * id, until the base records them or a [reconcile] finds something else in their place. The library files keep neither a clock nor `x`. If the
-     * process dies between the two writes, this is what tells such a record from an edit the
-     * user made, and gives a conflict copy its provenance back. Unmodifiable.
+     * id, until the base records them or a [reconcile] finds something else in their place. The
+     * library files keep neither a clock nor `x`. If the process dies between the two writes,
+     * this is what tells such a record from an edit the user made, and its deletion from one of
+     * an older version, and gives a conflict copy its provenance back. Unmodifiable.
      */
     val arrivals: Map<UUID, SyncEnvelope>,
 ) {
@@ -148,21 +150,32 @@ class SyncJournal private constructor(
         val preReviewMergeAncestor: SyncEnvelope? = null,
         /** A version the backend may hold, or may never have seen: the offer that was unresolved at the review. */
         val preReviewOffer: SyncEnvelope? = null,
+        /** What [desired] was made of, when the base does not have that yet. Not in Swift. */
+        val seen: Seen? = null,
     ) {
         /** Whether a review saw this record alive. */
         val reviewedLocalExistence: Boolean get() = reviewedLocalSnapshotKnown && reviewedLocalAncestor != null
+
+        /**
+         * The version of the backend this device has seen last, given what is [confirmed]:
+         * [Seen.version] until the base has moved. The clocks cannot tell which is the later
+         * one, as every device has its own.
+         */
+        internal fun knownVersion(confirmed: SyncEnvelope?): SyncEnvelope? =
+            seen?.takeIf { it.isAbove(confirmed) }?.version ?: confirmed
 
         internal fun with(
             desired: SyncEnvelope = this.desired,
             offered: Offered? = this.offered,
             generation: Long = this.generation,
+            seen: Seen? = this.seen,
         ): Entry =
-            if (desired === this.desired && offered === this.offered && generation == this.generation) {
+            if (desired === this.desired && offered === this.offered && generation == this.generation && seen === this.seen) {
                 this
             } else {
                 Entry(
                     desired, offered, generation, reviewedLocalAncestor, reviewedLocalSnapshotKnown, preReviewMergeAncestor,
-                    preReviewOffer,
+                    preReviewOffer, seen,
                 )
             }
 
@@ -177,7 +190,7 @@ class SyncJournal private constructor(
             this === other || (
                 other is Entry && generation == other.generation &&
                     reviewedLocalSnapshotKnown == other.reviewedLocalSnapshotKnown &&
-                    offered == other.offered &&
+                    offered == other.offered && seen == other.seen &&
                     equalEnvelopes(desired, other.desired) &&
                     equalEnvelopes(reviewedLocalAncestor, other.reviewedLocalAncestor) &&
                     equalEnvelopes(preReviewMergeAncestor, other.preReviewMergeAncestor) &&
@@ -187,6 +200,21 @@ class SyncJournal private constructor(
         override fun hashCode(): Int = desired.hashCode() * 31 + generation.hashCode()
 
         override fun toString(): String = "Entry(desired=$desired, offered=$offered, generation=$generation)"
+    }
+
+    /**
+     * A fetched [version] that was in the library and that the user has changed or deleted,
+     * while the base still had what [confirmedHash] is the envelope hash of (`null`: nothing).
+     */
+    class Seen(val version: SyncEnvelope, val confirmedHash: String?) {
+        /** Whether the base still has what it had then. Nothing is only equal to nothing, not to what has no hash. */
+        internal fun isAbove(confirmed: SyncEnvelope?): Boolean =
+            if (confirmed == null) confirmedHash == null else confirmedHash != null && confirmedHash == hashOrNull(confirmed)
+
+        override fun equals(other: Any?): Boolean =
+            this === other || other is Seen && confirmedHash == other.confirmedHash && equalEnvelopes(version, other.version)
+
+        override fun hashCode(): Int = version.hashCode()
     }
 
     /**
@@ -224,6 +252,12 @@ class SyncJournal private constructor(
          * there is a round that died before it applied the merge, not a deletion.
          */
         val hasReachedLibrary: Boolean = false,
+        /**
+         * Whether the copy was not in a library file that took the place of a lost one, and has
+         * not been in the library since. Then neither the sidecar nor an install receipt, which
+         * both remember it from the lost file, proves that the user deleted it. Not in Swift.
+         */
+        val isMissingFromRecovery: Boolean = false,
     ) {
         init {
             require(snapshot != null || carrierValue != null) { "a requirement holds its losing body or the carrier of it" }
@@ -250,15 +284,18 @@ class SyncJournal private constructor(
             offered: Offered? = this.offered,
             acceptedRecordVersion: SyncRecordVersion? = this.acceptedRecordVersion,
             hasReachedLibrary: Boolean = this.hasReachedLibrary,
-        ): ConflictRequirement =
-            ConflictRequirement(copyId, fingerprint, carrierValue, snapshot, offered, acceptedRecordVersion, hasReachedLibrary)
+            isMissingFromRecovery: Boolean = this.isMissingFromRecovery,
+        ): ConflictRequirement = ConflictRequirement(
+            copyId, fingerprint, carrierValue, snapshot, offered, acceptedRecordVersion, hasReachedLibrary, isMissingFromRecovery,
+        )
 
         override fun equals(other: Any?): Boolean =
             this === other || (
                 other is ConflictRequirement && copyId == other.copyId && fingerprint == other.fingerprint &&
                     SwiftSemantics.optionalValuesEqual(carrierValue, other.carrierValue) &&
                     equalEnvelopes(snapshot, other.snapshot) && offered == other.offered &&
-                    acceptedRecordVersion == other.acceptedRecordVersion && hasReachedLibrary == other.hasReachedLibrary
+                    acceptedRecordVersion == other.acceptedRecordVersion && hasReachedLibrary == other.hasReachedLibrary &&
+                    isMissingFromRecovery == other.isMissingFromRecovery
                 )
 
         override fun hashCode(): Int = copyId.hashCode()
@@ -423,6 +460,12 @@ class SyncJournal private constructor(
      * its first version is sent once more, over the edit, and then the edit again. Swift takes
      * the confirmed value, finds the body here unchanged, and replaces it.
      *
+     * An edit or a deletion is one of the version the user saw, also when [confirmed] does not
+     * have it yet: the process may have died after that version was written to the library. The
+     * entry keeps it ([Entry.seen]) until the base has it or something later. Swift takes the
+     * change for one of the version before: a deleted snippet comes back on every device, and an
+     * edit makes a conflict with what it was made of.
+     *
      * @param local what this device has under the id.
      * @param offeredThisRound what this round submitted under the id, in case the journal
      *   has already settled it.
@@ -440,6 +483,7 @@ class SyncJournal private constructor(
         // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
         var known = confirmed.envelope(remote.id)
+        if (entry != null) known = entry.knownVersion(known)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
             known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
@@ -507,7 +551,26 @@ class SyncJournal private constructor(
         deviceId: String,
         now: Double,
         userInitiatedDeletionIds: Set<UUID> = emptySet(),
-    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds) }
+    ): SyncJournal = change {
+        reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds)
+        releaseEdgesWithoutSource(current, confirmed)
+    }
+
+    /**
+     * Records what the user has made of the [arrivals] since. For every reading of a library
+     * that is complete, before anything else is done with it: the next one does not have
+     * [lastSeen] any more.
+     *
+     * @param lastSeen what the library is known to have held before [current]. Something else, or
+     *   nothing, in the place of an arrival is a change to that only if it is here.
+     */
+    fun notingChangedArrivals(
+        current: Map<UUID, SyncEnvelope>,
+        lastSeen: Map<UUID, SyncEnvelope>,
+        confirmed: SyncBase,
+        deviceId: String,
+        now: Double,
+    ): SyncJournal = change { noteChangedArrivals(current, lastSeen, confirmed, deviceId, now) }
 
     /**
      * Records that [envelopes], taken from [pending], are about to be submitted against
@@ -910,11 +973,15 @@ class SyncJournal private constructor(
     companion object {
 
         /**
-         * Swift's schema 5. Its history, each step a fence an older build must stop at:
-         * 2 the dependency graph, 3 acceptance receipts, 4 reviewed existence, 5 the
-         * reviewed state apart from the older ancestor.
+         * Its history, each step a fence an older build must stop at: 2 the dependency graph,
+         * 3 acceptance receipts, 4 reviewed existence, 5 the reviewed state apart from the
+         * older ancestor. That is where Swift is. 6 is this app's: [Entry.seen] and
+         * [ConflictRequirement.isMissingFromRecovery].
          */
-        const val CURRENT_SCHEMA_VERSION: Long = 5
+        const val CURRENT_SCHEMA_VERSION: Long = 6
+
+        /** The oldest one that is read. It says nothing that a later one says differently. */
+        const val OLDEST_SCHEMA_VERSION: Long = 5
 
         val EMPTY: SyncJournal = SyncJournal(emptyMap(), emptyMap(), null, emptyMap())
 

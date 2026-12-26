@@ -178,7 +178,9 @@ private fun refreshed(
         for (occupant in arrayOf(current[stored.copyId], confirmed.envelope(stored.copyId))) {
             if (occupant != null && !occupant.deleted && !hasProvenance(occupant, sourceId, stored)) malformed()
         }
-        if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) requirement = requirement.with(hasReachedLibrary = true)
+        if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) {
+            requirement = requirement.with(hasReachedLibrary = true, isMissingFromRecovery = false)
+        }
 
         // The exact frozen copy in the durable base is the preservation itself. This also
         // heals a crash between the base and the journal.
@@ -283,7 +285,7 @@ internal fun JournalDraft.noteCopiesInLibrary(ids: Set<UUID>) {
     for (id in ids) {
         val owner = ownerOf(id) ?: continue
         val requirement = requirement(owner)
-        if (!requirement.hasReachedLibrary) put(owner, requirement.with(hasReachedLibrary = true))
+        if (!requirement.hasReachedLibrary && !requirement.isMissingFromRecovery) put(owner, requirement.with(hasReachedLibrary = true))
     }
 }
 
@@ -301,11 +303,7 @@ private fun JournalDraft.removeIfFinished(sourceId: UUID, confirmed: SyncBase) {
     if (!dependency.copiesAccepted || !sameVersion(offered, known)) return
     if (!offered.deleted && dependency.requirements.values.any { it.carrierValue != null }) return
     if (ConflictCopies.hasUnresolvedContentConflict(known)) return
-    // Without the edge, a copy that is confirmed and absent reads as deleted.
-    val isEveryCopyAccountedFor = dependency.requirements.values.all {
-        it.hasReachedLibrary || it.copyId in entries || confirmed.envelope(it.copyId)?.deleted == true
-    }
-    if (!isEveryCopyAccountedFor) return
+    if (!isEveryCopyAccountedFor(dependency, confirmed)) return
 
     // Newer source intent stays and goes on as an ordinary change, and so do the copy
     // edits and deletions that were held.
@@ -319,6 +317,26 @@ private fun JournalDraft.removeIfFinished(sourceId: UUID, confirmed: SyncBase) {
         }
     }
     removeDependency(sourceId)
+}
+
+/** Without the edge, a copy that is confirmed and absent reads as deleted. */
+private fun JournalDraft.isEveryCopyAccountedFor(dependency: ConflictDependency, confirmed: SyncBase): Boolean =
+    dependency.requirements.values.all {
+        it.hasReachedLibrary || it.copyId in entries || confirmed.envelope(it.copyId)?.deleted == true
+    }
+
+/**
+ * Drops an edge whose copies have all arrived and whose source is nowhere any more: a deletion
+ * that was confirmed, and then forgotten with the backend it was confirmed by. Nothing is left to
+ * put in order, and what became of a copy since would wait for that source for ever. (In Swift it does.)
+ * A losing version the source still carried is the accepted copy.
+ */
+internal fun JournalDraft.releaseEdgesWithoutSource(current: Map<UUID, SyncEnvelope>, confirmed: SyncBase) {
+    for ((sourceId, dependency) in dependencies.toList()) {
+        if (sourceId in current || sourceId in entries || confirmed.envelope(sourceId) != null) continue
+        if (dependency.sourceOffered != null || !dependency.copiesAccepted) continue
+        if (isEveryCopyAccountedFor(dependency, confirmed)) removeDependency(sourceId)
+    }
 }
 
 /** Orders finished pairs again at a scope boundary, where the proof that they were published in order ends. */
@@ -445,7 +463,7 @@ internal fun SyncJournal.owedCopies(
             val snapshot = requirement.snapshot
             val installed = installedHashes[requirement.copyId]
             requirement.carrierValue != null && snapshot != null && !requirement.isAccepted &&
-                (installed == null || hashOrNull(snapshot) != installed) &&
+                (installed == null || requirement.isMissingFromRecovery || hashOrNull(snapshot) != installed) &&
                 entry(requirement.copyId)?.desired?.deleted != true &&
                 isPrimaryAbsent(requirement.copyId)
         }
@@ -471,7 +489,7 @@ internal fun JournalDraft.tombstoneDeletedCopies(
         for (requirement in dependency.requirements.values) {
             val snapshot = requirement.snapshot ?: continue
             val installed = installedHashes[requirement.copyId] ?: continue
-            if (requirement.isAccepted || snapshot.envelopeHash() != installed) continue
+            if (requirement.isAccepted || requirement.isMissingFromRecovery || snapshot.envelopeHash() != installed) continue
 
             val occupant = current[requirement.copyId]
             if (occupant != null && !occupant.deleted) {

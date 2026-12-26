@@ -23,6 +23,8 @@ class ProjectedLibrary private constructor(
     val installedConflictPrerequisiteHashes: Map<UUID, String>,
     /** The sidecar to persist. Equal to the one that went in when nothing changed: then skip the write. */
     val sidecar: ProjectionSidecar,
+    /** What the sidecar that went in had. Empty without one: the agreed records may only have been expected here. */
+    val lastSeen: Map<UUID, SyncEnvelope>,
 ) {
 
     fun primaryState(id: UUID): PrimaryState = primaryStates[id] ?: PrimaryState.Absent
@@ -81,7 +83,9 @@ class ProjectedLibrary private constructor(
             val receipts = if (vault == null) emptyMap() else vault.localConflictInstallReceipts
                 ?: throw LibrarySyncFailure(LibrarySyncFailure.Problem.CONFLICT_RECEIPTS_MALFORMED)
 
-            return ProjectedLibrary(envelopes, library.primaryStates(), receipts, metadata.replacedBy(envelopes))
+            return ProjectedLibrary(
+                envelopes, library.primaryStates(), receipts, metadata.replacedBy(envelopes), sidecar?.envelopes.orEmpty(),
+            )
         }
     }
 }

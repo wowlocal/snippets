@@ -21,11 +21,38 @@ import kotlin.coroutines.ContinuationInterceptor
  * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it, and
  * `-Pengine.first=18` begins after it.
  */
-class EngineSimulationTest : SimulatedHistories({ device, _ -> fileLibrary(device) })
+class EngineSimulationTest : SimulatedHistories(
+    { device, _ -> fileLibrary(device) },
+    // A deletion loses to every version that differs from the one that was deleted. That rule is
+    // shared with Swift and Linux. In these histories the other version is no edit of anybody's.
+    // They have to end like this; one that does not any more must leave the list.
+    comesBack = mapOf(
+        "two devices, brought back" to mapOf(
+            // Another app attached a losing version again. The device that took it off gave the
+            // record a new clock, as Swift does.
+            61505L to "0001: deletion of b4 on aaaaaaa1",
+            // Another app attached a losing version that had no copy on the backend yet
+            // (`aLosingVersionNobodyHasSavedYetTakesBackTheDeletion`).
+            184310L to "0001: deletion of a7 on aaaaaaa1",
+        ),
+        "different vaults" to mapOf(
+            // Two devices made the same conflict copy. One pinned and deleted its own; the other had
+            // not sent its one yet, and that is not the version that was deleted.
+            212735L to "8271: deletion of a7 on bbbbbbb2",
+        ),
+        "different vaults, resets" to mapOf(
+            // Merged without an ancestor after a library was recovered. The later of the two
+            // `updatedAt` was this device's, so the result was a version of its own.
+            47778L to "0003: deletion of a6 on aaaaaaa1",
+        ),
+    ),
+)
 
 /** The histories, over whatever library a device is given. */
 abstract class SimulatedHistories internal constructor(
     private val makeLibrary: SimulatedWorld.(SimulatedWorld.Device, StorageLocations) -> UserLibrary,
+    /** By kind and seed: the deletions that are known to be undone, as the failure names them. */
+    private val comesBack: Map<String, Map<Long, String>> = emptyMap(),
 ) {
 
     private val count = System.getProperty("engine.simulations")?.toLong() ?: 60
@@ -46,7 +73,14 @@ abstract class SimulatedHistories internal constructor(
     ) {
         val count = maxOf(count / cost, minOf(count, 5))
         if (replayed != null) return println(play(name, replayed, devices, options, steps, converges).joinToString("\n"))
-        for (seed in known) if (seed !in first..count) play(name, seed, devices, options, steps, converges)
+        val undone = comesBack[name].orEmpty()
+        val play = { seed: Long ->
+            when (val deletion = undone[seed]) {
+                null -> play(name, seed, devices, options, steps, converges)
+                else -> assertComesBack(deletion) { play(name, seed, devices, options, steps, converges) }
+            }
+        }
+        for (seed in known + undone.keys) if (seed !in first..count) play(seed)
         val next = AtomicLong(first)
         val failure = AtomicReference<Throwable>()
         val workers = List(threads) {
@@ -55,7 +89,7 @@ abstract class SimulatedHistories internal constructor(
                     val seed = next.getAndIncrement()
                     if (seed > count) break
                     try {
-                        play(name, seed, devices, options, steps, converges)
+                        play(seed)
                     } catch (thrown: Throwable) {
                         failure.compareAndSet(null, thrown)
                     }
@@ -64,6 +98,11 @@ abstract class SimulatedHistories internal constructor(
         }
         workers.forEach(Thread::join)
         failure.get()?.let { throw it }
+    }
+
+    private fun assertComesBack(deletion: String, play: () -> Unit) {
+        val failure = runCatching(play).exceptionOrNull() ?: throw AssertionError("it stays now, take it off the list: $deletion")
+        if (failure.cause?.message != "came back in $deletion") throw failure
     }
 
     /** One history, and its log. */
@@ -104,37 +143,46 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun twoDevicesWithoutFaults() = simulate("two devices, no faults", 2, SimulatedWorld.Options(faults = false))
 
-    @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options())
+    @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options(), known = listOf(65541))
 
-    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(57896))
+    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(23785, 57896))
 
-    @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60)
+    @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60, known = listOf(11714))
 
-    @Test fun threeDevicesWithAVault() = simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60)
+    @Test fun threeDevicesWithAVault() =
+        simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60, known = listOf(214542))
 
     /** New accounts, replaced remote libraries, damaged checkpoints, new keys and lost library files. */
     @Test fun oneDeviceThroughResets() = simulate("one device, resets", 1, SimulatedWorld.Options(resets = true), steps = 15..40)
 
     @Test fun twoDevicesThroughResets() =
-        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40)
+        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40, known = listOf(339202))
+
+    /** Library files that are lost at any moment, and older ones, parts or nothing in their place. */
+    @Test fun twoDevicesWithOlderLibraries() =
+        simulate("two devices, older libraries", 2, SimulatedWorld.Options(restores = true), steps = 15..45, known = listOf(548, 1260, 21985, 44382))
+
+    @Test fun twoDevicesWithOlderLibrariesAndAVault() =
+        simulate("two devices, older libraries, vault", 2, SimulatedWorld.Options(secure = true, restores = true), steps = 15..45, known = listOf(800, 4530, 26757))
 
     /** Beside an app that attaches losing versions again whose copies exist already. */
     @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
-        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139))
+        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139, 81868))
 
     @Test fun besideADeviceWithoutAVault() =
-        simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40)
+        simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40, known = listOf(40909))
 
     @Test fun besideADeviceWithAnotherVault() =
-        simulate("another vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, TestVault.RIVAL)), steps = 15..40)
+        simulate("another vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, TestVault.RIVAL)), steps = 15..40, known = listOf(47548, 313612))
 
     @Test fun threeDevicesWithDifferentVaults() = simulate(
         "different vaults", 3, SimulatedWorld.Options(secure = true, vaults = listOf(null, TestVault.SHARED, TestVault.RIVAL)), steps = 20..60,
+        known = listOf(45502),
     )
 
     @Test fun differentVaultsThroughResets() = simulate(
         "different vaults, resets", 2, SimulatedWorld.Options(secure = true, resets = true, vaults = listOf(null, TestVault.SHARED)),
-        steps = 15..45,
+        steps = 15..45, known = listOf(307600, 317844, 340974),
     )
 
     /** Records around the size limit: too large, just small enough while their conflict copies are not, and half as large. */

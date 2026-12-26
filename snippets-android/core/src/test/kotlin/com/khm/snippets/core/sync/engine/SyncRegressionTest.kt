@@ -497,4 +497,69 @@ class SyncRegressionTest {
             assertTrue(device.journal.isEmpty, "${device.journal}")
         }
     }
+
+    /**
+     * Another app attaches a losing version to the record the user has just deleted here. Is its
+     * copy on the backend already, the deletion stands. If not, this is the only place that has
+     * that text, and the shared merge rule keeps the record: it is another version than the one
+     * that was deleted. The text gets its copy and the deleted snippet is back, on Swift and Linux too.
+     */
+    @Test fun aLosingVersionNobodyHasSavedYetTakesBackTheDeletion() = engineTest {
+        for (isSaved in listOf(true, false)) {
+            val backend = InMemoryTransport()
+            val conflict = SecureConflict()
+            val source = conflict.survivor.id
+            val copy = conflict.variant.copyId
+            val deleted = ConflictCopies.withoutSecureVariants(conflict.survivor)
+            if (isSaved) {
+                val other = fileDevice(b, backend, TestVault.SHARED)
+                backend.seed(listOf(seal(conflict.survivor)))
+                repeat(3) { assertIdle(other.engine(followUpRounds = 2).sync()) }
+                assertTrue(copy in backend.held())
+            }
+            backend.seed(listOf(seal(deleted)))
+            val device = fileDevice(a, backend, TestVault.SHARED)
+            val engine = device.engine(followUpRounds = 2)
+            assertIdle(engine.sync())
+            device.library.delete(source)
+            engine.noteUserDeletions(setOf(source))
+            backend.seed(listOf(seal(conflict.survivor)))
+            repeat(4) { assertIdle(engine.sync()) }
+            assertEquals(if (isSaved) setOf(copy) else setOf(copy, source), device.library.liveIds.toSet(), "saved: $isSaved")
+            assertEquals(isSaved, backend.held().getValue(source).deleted)
+            assertFalse(backend.held().getValue(copy).deleted)
+            assertTrue(device.journal.isEmpty)
+        }
+    }
+
+    /**
+     * Every device that meets a conflict seals the same copy for itself. The user of this one
+     * deletes it before it was sent, and another device has published its own meanwhile. That is
+     * the version that was deleted, under another seal.
+     */
+    @Test fun theDeletionOfACopyIsNotUndoneByTheSameCopyOfAnotherDevice() = engineTest {
+        for (isRelaunched in listOf(false, true)) {
+            val backend = InMemoryTransport()
+            val conflict = SecureConflict()
+            val copy = conflict.variant.copyId
+            val offline = HookedTransport(backend)
+            val device = fileDevice(a, offline, TestVault.SHARED)
+            backend.seed(listOf(seal(conflict.survivor)))
+            // It takes in the source and makes the copy, and gets no further.
+            var engine = device.engine(followUpRounds = 0)
+            engine.sync()
+            assertTrue(copy in device.library.liveIds)
+            assertFalse(copy in backend.held())
+            val other = fileDevice(b, backend, TestVault.SHARED).engine(followUpRounds = 2)
+            repeat(3) { assertIdle(other.sync()) }
+            assertTrue(copy in backend.held())
+
+            device.library.delete(copy)
+            if (isRelaunched) engine = device.relaunched() else engine.noteUserDeletions(setOf(copy))
+            repeat(4) { engine.sync() }
+            assertEquals(setOf(conflict.survivor.id), device.library.liveIds.toSet(), "relaunched: $isRelaunched")
+            assertTrue(backend.held().getValue(copy).deleted)
+            assertTrue(device.journal.isEmpty)
+        }
+    }
 }

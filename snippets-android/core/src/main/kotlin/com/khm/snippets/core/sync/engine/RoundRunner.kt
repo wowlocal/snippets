@@ -192,8 +192,16 @@ internal class RoundRunner(
             .filter { !it.deleted && it.id !in reading.envelopes }
             .sortedWith(RemoteMerge.byId)
         if (missing.isNotEmpty()) {
+            // One that carries a losing version is refused without the copy of it.
+            store.persist(
+                context.computeGraph {
+                    missing.filter { context.journal.dependency(it.id) == null && ConflictCopies.secureContentConflictVariants(it).isNotEmpty() }
+                        .fold(context.journal) { journal, source -> journal.stageConflictDependency(source, emptyList()) }
+                },
+            )
+            val batch = batch(missing, reading)
             val outcome = withContext(NonCancellable) {
-                val outcome = library.applyRemote(RemoteBatch(missing, missing.associate { it.id to PrimaryState.Absent }))
+                val outcome = library.applyRemote(batch)
                 // Written down at once, also when others have to wait: from now on the absence
                 // of one of these is a deletion.
                 val notApplied = (outcome.deferredIds + outcome.incompatibleVaultIds + outcome.retryIds).toSet()
@@ -297,6 +305,7 @@ internal class RoundRunner(
         // other threads says itself which it knew.
         val noted = deletionIntents.noted
         val reading = library.snapshot(knowledge)
+        context.noteChangedArrivals(reading)
         val intents = reading.userDeletions ?: noted
         store.persist(
             context.computeGraph { with(context) { repair(journal).reconciledWith(reading, deletionIntents = intents) } },
@@ -529,7 +538,7 @@ internal class RoundRunner(
 
         val allowed = guardDeletions(applicable, reading, merge)
         val earlierArrivals = context.journal.arrivals
-        val batch = batch(applicable, reading, merge, fetchedById)
+        val batch = batch(applicable, reading, merge.arrivals, fetchedById)
         currentCoroutineContext().ensureActive()
 
         // From here to the cursor nothing waits for the network. A round cancelled in the
@@ -560,12 +569,16 @@ internal class RoundRunner(
         return otherVault
     }
 
-    /** What the library has to take, with everything it must still hold when it does. */
+    /**
+     * What the library has to take, with everything it must still hold when it does.
+     *
+     * @param arrivals the ids of those that are exactly as they were fetched.
+     */
     private suspend fun batch(
         applicable: List<SyncEnvelope>,
         reading: SyncLibrarySnapshot,
-        merge: RemoteMerge,
-        fetched: Map<UUID, SyncEnvelope>,
+        arrivals: Set<UUID> = emptySet(),
+        fetched: Map<UUID, SyncEnvelope> = emptyMap(),
     ): RemoteBatch {
         val copiesBySource = context.computeGraph(SyncHaltCode.CONFLICT_MALFORMED) {
             applicable.associate { envelope -> envelope.id to ConflictCopies.secureContentConflictVariants(envelope).map { it.copyId } }
@@ -586,7 +599,7 @@ internal class RoundRunner(
         store.persist(
             context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
                 // What arrived before is there until its deletion is applied; the base settles it.
-                val journal = context.journal.expectingArrivals(applicable.filter { it.id in merge.arrivals && !it.deleted })
+                val journal = context.journal.expectingArrivals(applicable.filter { it.id in arrivals && !it.deleted })
                 if (prepared.isEmpty()) return@computeGraph journal
                 // A copy that was deleted everywhere before its carrier came by again stays
                 // deleted: the first version is published once more, and the deletion after it.
@@ -643,9 +656,7 @@ internal class RoundRunner(
         }
         // The library again: it may hold a merge and not what was fetched, and that difference
         // is the next change to send.
-        context.reconcileJournal(
-            context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals(confirmedIds) },
-        )
+        context.reconcileJournal { it.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals(confirmedIds) }
         round.settledOffers += disproved.size
 
         // Last, once no stale offer is left that could go out against a base it never knew.
@@ -664,7 +675,7 @@ internal class RoundRunner(
      * for the count of the others.
      *
      * While the user is reviewing deletions, any other batch than the reviewed one asks again,
-     * however small it is.
+     * however small it is ([RecoveryContext.MassDeletion.covers]).
      *
      * @return the reviewed batch, when that is what may go ahead. It is used up.
      */
@@ -685,7 +696,7 @@ internal class RoundRunner(
         val decision = DeletionGuard.evaluate(remaining, unexplained.size)
         if (decision.isAllowed && approvals.deletionReview == null) return null
         val facts = RecoveryContext.MassDeletion(remaining, unexplained.size, DeletionSafety.fingerprint(unexplained))
-        if (facts == reviewed) return facts
+        if (reviewed?.covers(facts) == true) return reviewed
         val code = if (decision.isAllowed) SyncHaltCode.MASS_DELETION_CHANGED else SyncHaltCode.MASS_DELETION
         val detail = code.detail(
             "live" to remaining, "deletions" to unexplained.size, "allowed" to DeletionGuard.allowedDeletions(remaining),

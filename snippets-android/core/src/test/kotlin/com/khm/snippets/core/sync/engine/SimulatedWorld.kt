@@ -6,6 +6,7 @@ import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.merge.MergeRandom
+import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.LibraryQuarantineMarker
@@ -14,6 +15,7 @@ import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.base.SyncBaseCodec
 import com.khm.snippets.core.sync.journal.SyncJournal
 import com.khm.snippets.core.sync.journal.SyncJournalCodec
+import com.khm.snippets.core.sync.journal.samePayload
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncCursor
@@ -72,6 +74,11 @@ internal class SimulatedWorld(
         val faults: Boolean = true,
         /** The account, the remote library, the checkpoint, the transport key or the local library file changes now and then. */
         val resets: Boolean = false,
+        /**
+         * The local library file is lost at any moment, also in the middle of a conflict, and the
+         * user puts back an older one, a part of it, or none.
+         */
+        val restores: Boolean = false,
         /** Only one device is used at a time, and everything settles in between: then the outcome is exact. */
         val sequential: Boolean = false,
         val maximumRecords: Int = 5,
@@ -141,6 +148,9 @@ internal class SimulatedWorld(
     private val typed = LinkedHashSet<String>()
     private val removals = ArrayList<Removal>()
 
+    /** Texts that were in a lost library file and nowhere else. No sync can bring those back. */
+    private val lostWithFile = HashSet<String>()
+
     /** What the maker of a version knew, by record and envelope hash. */
     private val knowledge = HashMap<Pair<UUID, String>, Set<Int>>()
 
@@ -166,6 +176,13 @@ internal class SimulatedWorld(
         val reported = RecordingEvents()
         val lastDeleted = ArrayList<Triple<UUID, Any, Int>>()
 
+        /** What `snippets.json` has held after each thing the user did. */
+        private val olderFiles = ArrayList<List<Snippet>>()
+
+        fun keepFile() {
+            olderFiles.add(library.ordinary)
+        }
+
         /** The events behind each record as this device has it. */
         val known = HashMap<UUID, Set<Int>>()
 
@@ -184,7 +201,10 @@ internal class SimulatedWorld(
                     unrecordedAcceptances.clear()
                 }
                 // From here the library remembers that it had them.
-                if (step == "library:sidecar" || step == "write:library-metadata.json") unrecorded.removeAll(freshCopies)
+                if (step == "library:sidecar" || step == "write:library-metadata.json") {
+                    unrecorded.removeAll(freshCopies)
+                    unrecorded.removeAll(journal?.arrivals.orEmpty().keys)
+                }
             }
         }
 
@@ -198,7 +218,11 @@ internal class SimulatedWorld(
             val source = if (id in known || id in fetchedKnowledge) null else ConflictCopies.conflictCopyProvenance(envelope)?.sourceId
             known[id] = knows(source ?: id) + fetchedKnowledge[source ?: id].orEmpty()
             unrecorded.add(id)
-            if (source != null) freshCopies.add(id)
+            if (source != null) {
+                freshCopies.add(id)
+                // It goes out as it was made, also when the user changes it before anybody reads it.
+                knowledge.getOrPut(id to envelope.envelopeHash()) { knows(id) }
+            }
         }
 
         /** What the versions this round fetched knew. */
@@ -255,12 +279,26 @@ internal class SimulatedWorld(
          */
         private fun forgetUnrecorded() {
             // What came unchanged is known not to be a change of this device. Only a deletion
-            // made here right after may still lose: nothing tells that the record had arrived.
+            // made here right after may still lose, if the process died before the library
+            // remembered the version: nothing tells that the record had arrived.
             val arrived = journal?.arrivals.orEmpty().keys
             for (id in unrecorded) (if (id in arrived) arrivedUnrecorded else adopted).add(id)
             unrecorded.clear()
+            freshCopies.clear()
             adopted.addAll(unrecordedAcceptances)
             unrecordedAcceptances.clear()
+        }
+
+        /**
+         * A second death, between the reading that finds an arrival changed and the journal that says
+         * so: the sidecar has forgotten the arrival, and nothing has taken its place.
+         */
+        private fun forgetProofs() {
+            if (disk.log.lastOrNull() !in setOf("library:sidecar", "write:library-metadata.json")) return
+            val here = shown()
+            for ((id, arrival) in journal?.arrivals.orEmpty()) {
+                if (here[id]?.let { samePayload(it, arrival) } != true) arrivedUnrecorded.add(id)
+            }
         }
 
         val arrivedUnrecorded = HashSet<UUID>()
@@ -275,6 +313,7 @@ internal class SimulatedWorld(
             engine = null
             owners = RecoveryClaimOwners(UUID.randomUUID())
             disk.revive()
+            forgetProofs()
             library.restart()
         }
 
@@ -363,9 +402,11 @@ internal class SimulatedWorld(
             if (base.requiresNonDestructiveLibraryMerge || base.requiresTransportFullResync) return
             engine?.close()
             engine = null
-            val reading = library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base)).envelopes
-            readLibrary(library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base)))
-            val staged = (journal ?: SyncJournal.EMPTY).reconcileDependencies(reading, base).reconcile(reading, base, name, now())
+            val snapshot = library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base))
+            val reading = snapshot.envelopes
+            readLibrary(snapshot)
+            val staged = (journal ?: SyncJournal.EMPTY).notingChangedArrivals(reading, snapshot.lastSeen, base, name, now())
+                .reconcileDependencies(reading, base).reconcile(reading, base, name, now())
                 .prepareForTransportRekey(reading, base)
             disk.put(provider.journalFile, SyncJournalCodec.encode(staged))
             disk.put(provider.baseFile, SyncBaseCodec.encode(base.stagingTransportRekey()))
@@ -380,6 +421,50 @@ internal class SimulatedWorld(
             val kept = library.ordinary.filter { random.int(3) > 0 }
             log("$name recovers its library without ${library.ordinary.size - kept.size} records")
             library.replaceSnippets(kept)
+        }
+
+        /**
+         * The user takes [id] back into a library that replaced a lost one, before it was reviewed.
+         * It is what the user has there now; an unsent text of the lost file was only in the journal.
+         */
+        fun replaceUnsent(id: UUID) {
+            val unsent = journal?.entry(id) ?: return
+            val elsewhere = (held().values + devices.filter { it !== this }.flatMap { it.shown().values }).filter { !it.deleted }
+            fun text(envelope: SyncEnvelope) = textOf(if (envelope.secure) revealed(envelope) else contentOf(envelope)!!)
+            val texts = elsewhere.mapTo(HashSet(), ::text)
+            listOfNotNull(unsent.desired, unsent.offered?.envelope).filter { !it.deleted }.map(::text).filterTo(lostWithFile) { it !in texts }
+        }
+
+        /** The same at any moment, and what is put back may be older. */
+        suspend fun restoreLibraryFile() {
+            engine?.close()
+            engine = null
+            LibraryQuarantineMarker(storage, disk).write()
+            val before = library.ordinary
+            val secure = library.liveIds.filterTo(HashSet(), library::isSecure)
+            val restored = when (random.int(4)) {
+                0 -> emptyList()
+                1 -> before.filter { random.int(3) > 0 }
+                else -> olderFiles.lastOrNull()?.let { olderFiles[random.int(olderFiles.size)] }.orEmpty().filter { it.id !in secure }
+            }
+            log("$name puts back a library with ${restored.map { "${it.id.toString().takeLast(4)}:${textOf(it.content)}" }}")
+            library.replaceSnippets(restored)
+
+            // Everything somebody else has, or the journal has for a record that is not in the
+            // library now, has to be there in the end. For the others the user chose the older one.
+            val ids = restored.mapTo(HashSet()) { it.id }
+            val journal = journal
+            val written = journal?.entries.orEmpty().values.flatMap { listOfNotNull(it.desired, it.offered?.envelope) } +
+                journal?.conflictDependencies.orEmpty().values.flatMap { edge -> edge.requirements.values.mapNotNull { it.snapshot } }
+            val safe = held().values + written.filter { it.id !in ids } + devices.filter { it !== this }.flatMap { it.shown().values }
+            val texts = safe.filter { !it.deleted }.mapTo(HashSet()) { textOf(if (it.secure) revealed(it) else contentOf(it)!!) }
+            val here = restored.mapTo(HashSet()) { textOf(it.content) }
+            // The undo of a deletion that is written down was in the file only as well.
+            val deleted = (written + held().values).filter { it.deleted }.mapTo(HashSet()) { it.id }
+            before.filter { it.id in deleted || textOf(it.content) !in texts }.map { textOf(it.content) }.filterTo(lostWithFile) { it !in here }
+            // The user wants these again. Somebody else who has replaced one may still have done so.
+            removals.removeAll { it.text in here && it.device === this }
+            lostWithFile.removeAll(here)
         }
     }
 
@@ -548,6 +633,7 @@ internal class SimulatedWorld(
             9 -> if (ids.isNotEmpty()) move(device, random.pick(ids))
             else -> if (ids.isNotEmpty()) editDetails(device, random.pick(ids))
         }
+        if (options.restores) device.keepFile()
     }
 
     private fun text(device: Device) = "${device.name.take(1)}${++texts}".also(typed::add)
@@ -642,6 +728,13 @@ internal class SimulatedWorld(
         val (id, deleted, deletion) = device.lastDeleted.removeLastOrNull() ?: return
         if (id in device.library.liveIds) return
         if (!device.library.restore(deleted)) return
+        if (device.isRecovering) {
+            // As in [remove]: it is part of the recovered library now, which keeps what it has. No
+            // deletion from before that, on any device, is proof against it.
+            val text = textOn(device, id)
+            removals.filter { it.id == id && it.text == text }.forEach { it.isProvable = false }
+            device.replaceUnsent(id)
+        }
         event(device, id)
         // Exactly the version that was there may go on, which knows of neither.
         removals.filter { it.event == deletion && !it.isProvable }.mapTo(undoneWithoutProof) { Triple(it.device, it.id, it.text) }
@@ -686,6 +779,12 @@ internal class SimulatedWorld(
         repeat(steps) {
             if (options.reattaches && random.oneIn(6)) reattach()
             val device = random.pick(devices)
+            if (options.restores && random.oneIn(10) && devices.none { it.isRecovering }) {
+                device.restoreLibraryFile()
+                // What was deleted before may be in the older file, or was deleted in the lost one only.
+                forgetProofs()
+                return@repeat
+            }
             if (options.sequential) {
                 user(device)
                 repeat(random.int(4)) { faultyRound(random.pick(devices)) }
@@ -755,7 +854,7 @@ internal class SimulatedWorld(
         val faults = randomFaults()
         log("${device.name} syncs, $faults".replace(", dieAt=null, dieAfter=false", "").replace(Regex(", \\w+=(false|null)"), ""))
         val state = device.round(faults)
-        if (state is SyncEngineState.Halted && (options.resets || isExpected(state))) {
+        if (state is SyncEngineState.Halted && (options.resets || options.restores || isExpected(state))) {
             if (random.bool()) log("${device.name} reviews ${state.detail.code}: ${device.review(dieAt = 1 + random.int(8))}")
             return
         }
@@ -783,7 +882,7 @@ internal class SimulatedWorld(
                     state = device.round()
                 }
                 if (state is SyncEngineState.Halted) {
-                    check(options.resets || isExpected(state)) { "${device.name} stopped: $state ${state.detail.arguments}" }
+                    check(options.resets || options.restores || isExpected(state)) { "${device.name} stopped: $state ${state.detail.arguments}" }
                     if (!isExpected(state)) {
                         device.review()
                         isQuiet = false
@@ -863,7 +962,7 @@ internal class SimulatedWorld(
                 timeMs += 1
                 val before = device.reported.reports.size
                 val state = device.round()
-                if (options.resets && state is SyncEngineState.Halted) {
+                if ((options.resets || options.restores) && state is SyncEngineState.Halted) {
                     log("${device.name} reviews ${state.detail.code}: ${device.review()}")
                     isQuiet = false
                     continue
@@ -910,7 +1009,7 @@ internal class SimulatedWorld(
         }
         val bodies = devices[0].library.bodies().mapValues { textOf(it.value) }
         val removed = removals.mapTo(HashSet()) { it.text }
-        val lost = typed - removed - bodies.values.toSet()
+        val lost = typed - removed - lostWithFile - bodies.values.toSet()
         check(lost.isEmpty()) { "lost: $lost" }
 
         for ((id, text) in bodies) {

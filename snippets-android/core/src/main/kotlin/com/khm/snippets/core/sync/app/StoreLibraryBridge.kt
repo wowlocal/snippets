@@ -176,7 +176,7 @@ class StoreLibraryBridge(
                 val (projected, vaultKeyId) = current
                 return SyncLibrarySnapshot(
                     projected.envelopes, projected.installedConflictPrerequisiteHashes,
-                    projected.sidecar.envelopes.filterValues { it.deleted }.keys, reading.deletions,
+                    projected.sidecar.envelopes.filterValues { it.deleted }.keys, projected.lastSeen, reading.deletions,
                     vaultKeyId, primaryStates = projected::primaryState,
                 )
             }

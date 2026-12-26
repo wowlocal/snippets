@@ -31,7 +31,8 @@ import java.util.UUID
  * call, from what was applied (`ProjectionSidecar.afterApplying`), and in [snapshot] whenever
  * the projection changed it. Never before: it would describe records that are not there. The
  * process may die between the two writes; the engine then finds the missing half in the
- * journal ([SyncJournal.arrivals]) and in [SyncLibrarySnapshot.departedConflictCopyIds].
+ * journal ([SyncJournal.arrivals]), in [SyncLibrarySnapshot.departedConflictCopyIds] and in
+ * [SyncLibrarySnapshot.lastSeen].
  *
  * What an apply writes is not a local change: it must not reach the coordinator as one, or
  * every round would start the next.
@@ -132,6 +133,12 @@ class SyncLibrarySnapshot(
      * has deleted since from one that never arrived.
      */
     val departedConflictCopyIds: Set<UUID> = emptySet(),
+    /**
+     * Every record as the projection sidecar had it before this reading. It proves which version
+     * the user has changed or deleted when the process died before the base knew that one. The
+     * next reading does not have it any more.
+     */
+    val lastSeen: Map<UUID, SyncEnvelope> = emptyMap(),
     /**
      * The deletions the user had asked for when this was read, or `null` when the reading was
      * made before the first suspension and the engine's own note is exact.

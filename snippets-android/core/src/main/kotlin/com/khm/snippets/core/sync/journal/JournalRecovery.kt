@@ -25,6 +25,7 @@ internal fun JournalDraft.resetForAccountChange(
     // unrelated record with the same id there.
     transformEntries { Entry(it.desired, offered = null, generation = it.generation) }
     reviewedRecoveryFingerprint = null
+    arrivals = emptyMap()
     leaveBackendScope()
     desireEverything(current)
 }
@@ -43,7 +44,8 @@ internal fun JournalDraft.resetWithinLibrary(
     transformEntries { entry ->
         val id = entry.desired.id
         // A reset that is repeated after a crash finds an empty base, and the facts here.
-        val known = arrived(arriving, current[id]) ?: confirmed.envelope(id) ?: before[id]?.preReviewMergeAncestor
+        val agreed = confirmed.envelope(id)
+        val known = arrived(arriving, current[id]) ?: before[id]?.knownVersion(agreed) ?: agreed ?: before[id]?.preReviewMergeAncestor
         val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
         entry.withReview(
             ancestor = current[id], known = true,
@@ -60,9 +62,22 @@ internal fun JournalDraft.resetForLibraryRecovery(
     discoverSecureCarriers: Boolean,
 ) {
     prepareEdgesForReset(current, confirmed, discoverSecureCarriers)
+    // Nothing is known of the recovered library, so nothing was seen before it. Against an empty
+    // base, what was seen above nothing would look like the ancestor of an older copy.
+    transformEntries { it.with(seen = null) }
     // Before reconciling: an old offer or acceptance would turn a copy or source missing
     // from the recovered library into a deletion, as it does in Swift.
-    leaveBackendScope { it.with(hasReachedLibrary = it.copyId in current) }
+    arrivals = emptyMap()
+    leaveBackendScope { requirement ->
+        val copy = current[requirement.copyId]
+        requirement.with(
+            // A pair that was ordered again froze the copy as it was then, and the one in the recovered
+            // library may be older. That is no change to the frozen one, which the backend may have.
+            // The copy of a sealed losing version is always frozen as it was first, before any other.
+            snapshot = copy?.takeIf { requirement.carrierValue == null } ?: requirement.snapshot,
+            hasReachedLibrary = copy != null, isMissingFromRecovery = copy == null,
+        )
+    }
     // What the recovered library lacks and the journal knows is kept, not deleted; and an
     // empty ancestor leaves no old value whose absence could become a tombstone.
     val recovered = HashMap(current)
@@ -86,9 +101,8 @@ private fun JournalDraft.prepareEdgesForReset(
     }
 }
 
-/** Forgets every offer and acceptance of the graph, and what was arriving; the frozen copies and sources stay. */
+/** Forgets every offer and acceptance of the graph; the frozen copies and sources stay. */
 private inline fun JournalDraft.leaveBackendScope(change: (ConflictRequirement) -> ConflictRequirement = { it }) {
-    arrivals = emptyMap()
     for ((sourceId, edge) in dependencies.toList()) {
         put(
             sourceId,
@@ -105,6 +119,7 @@ private fun JournalDraft.desireEverything(current: Map<UUID, SyncEnvelope>) {
 }
 
 internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
+    // What was arriving stays known: it is the same backend, under another key.
     leaveBackendScope()
     // An edge publishes its ids by itself. An ordinary offer left beside it would come
     // out when the edge is done and roll the record back.
@@ -132,8 +147,8 @@ internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
     // it. Without this, a deletion made elsewhere loses to a record nobody has touched here.
     // (Swift forgets it.)
     transformEntries { entry ->
-        val known = confirmed.envelope(entry.desired.id)
-        if (known == null || entry.reviewedLocalSnapshotKnown) {
+        val known = entry.knownVersion(confirmed.envelope(entry.desired.id))
+        if (known == null || entry.reviewedLocalSnapshotKnown && entry.seen == null) {
             entry
         } else {
             entry.withReview(known.takeUnless { it.deleted }, known = true, preReviewMergeAncestor = known)
@@ -151,12 +166,13 @@ internal fun JournalDraft.reconcileReview(
     val fingerprint = reviewed.nonDestructiveReviewFingerprint() ?: return
     if (reviewedRecoveryFingerprint != fingerprint) beginReview(reviewed, fingerprint, deviceId, now)
 
-    val journalOnly = entries.filter { (id, entry) -> !entry.reviewedLocalSnapshotKnown && id !in current }
+    // Absent, and not reviewed: it survived in the journal only. The user has not deleted it, so
+    // it counts as present. Swift only restores those that reconciling dropped, and deletes what
+    // belongs to an unfinished conflict: its texts, which nobody else may have, are gone then.
+    val present = HashMap(current)
+    for ((id, entry) in entries) if (!entry.reviewedLocalSnapshotKnown && id !in current) present[id] = entry.desired
     reconcileEdges(current, SyncBase.EMPTY, emptySet(), true)
-    reconcileIntent(current, SyncBase.EMPTY, deviceId, now, emptySet())
-    // Reconciling drops a value that was never offered and is absent. Here that means it
-    // survived in the journal only, not that the user deleted it after the review.
-    for ((id, entry) in journalOnly) if (entries[id] == null) put(id, entry)
+    reconcileIntent(present, SyncBase.EMPTY, deviceId, now, emptySet())
     // An earlier attempt may have written some of those values to the library and died
     // before the journal said so; their presence now proves it.
     markReviewed(current.values, replacing = false)
@@ -177,13 +193,20 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
     transformEntries { entry ->
         val id = entry.desired.id
         val ancestor = reviewed.envelope(id)
+        // Only an intact library goes on from there. A recovered one may be older than what was seen.
+        val agreed = prior?.let { before[id]?.knownVersion(it[id]) ?: it[id] }
+        // The same goes for an offer without an answer. If the backend has it, the older copy is no
+        // change to it. (Swift takes it for the ancestor, and the text that was sent is lost.)
+        val offered = before[id]?.offered?.envelope
         when {
-            ancestor != null ->
-                entry.withReview(ancestor, known = true, arrived(arriving, ancestor) ?: prior?.get(id), before[id]?.offered?.envelope)
+            ancestor != null -> entry.withReview(
+                ancestor, known = true, arrived(arriving, ancestor) ?: agreed,
+                offered?.takeIf { prior != null || samePayload(it, ancestor) },
+            )
             // Repair reviewed an intact library, so the absence of a record that was known
             // before is a fact. A recovered library leaves it unknown.
             prior != null && (id in before || id in prior) ->
-                entry.withReview(null, known = true, prior[id], before[id]?.offered?.envelope)
+                entry.withReview(null, known = true, agreed, offered)
             else -> entry.withReview(null, known = false)
         }
     }
@@ -217,6 +240,7 @@ internal fun JournalDraft.forgetSecure(forgottenIds: Set<UUID>) {
                     val envelope = withoutSecureCarriers(it.envelope)
                     if (envelope === it.envelope) it else Offered(envelope, it.generation, it.recordVersion)
                 },
+                seen = entry.seen?.takeUnless { it.version.secure || withoutSecureCarriers(it.version) !== it.version },
             )
         }
     }
