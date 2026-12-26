@@ -1,5 +1,8 @@
 # JSch finds its algorithms and authentication methods by class name. These are the ones
 # JschGitSshConnector offers; nothing else of JSch is needed by name.
+# Some of them are package-private, so the code that makes them has to stay in its package:
+# moved or inlined elsewhere, every handshake ends in an IllegalAccessException.
+-keep,allowshrinking class com.jcraft.jsch.** { *; }
 -keep class com.jcraft.jsch.DHEC256, com.jcraft.jsch.DHEC384, com.jcraft.jsch.DHEC521 { <init>(); }
 -keep class com.jcraft.jsch.DHG14256, com.jcraft.jsch.DHG16, com.jcraft.jsch.DHGEX256 { <init>(); }
 -keep class com.jcraft.jsch.UserAuthNone, com.jcraft.jsch.UserAuthPublicKey { <init>(); }

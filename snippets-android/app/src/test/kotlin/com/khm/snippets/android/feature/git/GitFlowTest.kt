@@ -67,7 +67,8 @@ class GitFlowTest {
         val switcher = ProviderSwitcher(fakes.sync, fakes.library, overlays, app)
         val codes = GitCodePresenter()
         private val io = StandardTestDispatcher(scope.testScheduler)
-        val flow = GitFlow(git, fakes.sync, switcher, codes, store, overlays, app, io)
+        var isDeviceSecure = true
+        val flow = GitFlow(git, fakes.sync, switcher, codes, store, overlays, app, io) { isDeviceSecure }
         val effects = mutableListOf<GitEffect>()
 
         fun viewModel(saved: SavedStateHandle = SavedStateHandle()): GitViewModel {
@@ -144,6 +145,40 @@ class GitFlowTest {
         assertTrue(h.switcher.state.value is SwitchState.Confirm)
         h.switcher.dismiss()
         assertFalse(viewModel.uiState.value.rows!!.isActive)
+    }
+
+    /** The library's vault needs a key the Keystore only keeps behind a screen lock. */
+    @Test
+    fun withoutAScreenLockTheCardAsksForOne() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        h.isDeviceSecure = false
+        h.git.fail(GitCall.Create, GitSetupFailure.KeyUnavailable())
+        viewModel.type()
+        viewModel.onConnect()
+        h.settle()
+        h.answer(GitAnswer.Confirm)
+        val card = viewModel.uiState.value.card!!
+        assertEquals("Set a Screen Lock First", SourceStrings.resolve(card.title))
+        assertEquals(listOf(GitCardAction.OpenSecuritySettings, GitCardAction.TryAgain), card.actions)
+        viewModel.onCardAction(GitCardAction.OpenSecuritySettings)
+        h.settle()
+        assertTrue(GitEffect.OpenSecuritySettings in h.effects)
+
+        h.isDeviceSecure = true
+        viewModel.onCardAction(GitCardAction.TryAgain)
+        h.settle()
+        h.answer(GitAnswer.Confirm)
+        assertEquals(FakeGitLibrarySetup.CODE, h.shownCode)
+        h.codes.request.value!!.acknowledge()
+        h.settle()
+
+        // With a screen lock a missing key is what it says.
+        h.git.fail(GitCall.NewCode, GitSetupFailure.KeyUnavailable())
+        viewModel.onNewRecoveryCode()
+        h.settle()
+        h.answer(GitAnswer.Confirm)
+        assertEquals("Library Key Missing", SourceStrings.resolve(viewModel.uiState.value.card!!.title))
     }
 
     /** The activity, and with it the ViewModel, may be gone at any moment; the flow goes on without it. */

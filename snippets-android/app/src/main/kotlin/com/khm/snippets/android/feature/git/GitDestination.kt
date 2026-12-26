@@ -14,6 +14,7 @@ import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.WindowLayout
+import com.khm.snippets.android.platform.openSecuritySettings
 import com.khm.snippets.android.platform.openWebPage
 import com.khm.snippets.android.platform.sync.GitServices
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
@@ -33,6 +34,7 @@ fun GitDestination(container: AppContainer, navigator: AppNavigator, layout: Win
             is GitEffect.OpenPage -> context.openWebPage(effect.url)
             is GitEffect.Navigate -> navigator.navigate(effect.route)
             GitEffect.OpenSyncSettings -> navigator.closeTo(SettingsSyncRoute)
+            GitEffect.OpenSecuritySettings -> context.openSecuritySettings()
             is GitEffect.Focus -> {
                 // The field may only now come into being.
                 repeat(2) { awaitFrame() }

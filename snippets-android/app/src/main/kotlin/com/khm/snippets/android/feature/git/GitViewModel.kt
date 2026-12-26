@@ -379,6 +379,7 @@ class GitViewModel(
             GitCardAction.SetUpSecureSnippets -> onSetUpSecureSnippets()
             GitCardAction.SwitchAndSync -> onSwitch()
             GitCardAction.NewRecoveryCode -> onNewRecoveryCode()
+            GitCardAction.OpenSecuritySettings -> effectChannel.send(GitEffect.OpenSecuritySettings)
         }
     }
 

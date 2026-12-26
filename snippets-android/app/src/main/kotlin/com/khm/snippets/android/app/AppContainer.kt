@@ -179,7 +179,7 @@ class AppContainer(
     // Setting up sync outlives the screens it is started from: see each class.
     val switcher = ProviderSwitcher(sync, library, overlays, appScope)
     val gitCodes = GitCodePresenter()
-    val gitFlow = GitFlow(gitSetup, sync, switcher, gitCodes, gitFlowStore, overlays, appScope, dispatchers.io)
+    val gitFlow = GitFlow(gitSetup, sync, switcher, gitCodes, gitFlowStore, overlays, appScope, dispatchers.io) { authenticator.isDeviceSecure }
     val iCloudFlow: ICloudFlow? = iCloud?.let { ICloudFlow(it, sync, switcher, overlays, clock, appScope) }
 
     init {

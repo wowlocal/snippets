@@ -81,9 +81,14 @@ sealed interface GitAnswer {
     }
 }
 
-/** A failure with the operation it ended, for the problem card or the field it is about. */
+/**
+ * A failure with the operation it ended, for the problem card or the field it is about.
+ *
+ * @param needsScreenLock The vault's key could not be kept because the device has no screen lock.
+ *   `:core` only knows that a key is not there.
+ */
 @Immutable
-class GitProblem(val failure: GitSetupFailure, val operation: GitOperation)
+class GitProblem(val failure: GitSetupFailure, val operation: GitOperation, val needsScreenLock: Boolean = false)
 
 /** Everything the Git screen shows of the operation that runs or ran last. */
 @Immutable

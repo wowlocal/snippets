@@ -67,6 +67,8 @@ val deviceTestJar by tasks.registering(Jar::class) {
         include("com/khm/snippets/core/review/foundation/**")
         include("com/khm/snippets/core/json/SwiftVectors*")
         include("fixtures/foundation/**", "fixtures/linux/**", "fixtures/review-*/**", "vectors/swift/**")
+        // Measures CPU time with java.lang.management, which Android does not have.
+        exclude("com/khm/snippets/core/text/ForeignTextGrowthTest*")
         // Starts a second JVM.
         exclude("com/khm/snippets/core/review/foundation/TableStartup*")
         // Millions of cases, minutes on a device. They passed there once (API 35); the smaller

@@ -36,6 +36,7 @@ enum class GitCardAction(@param:StringRes val label: Int) {
     ChangeConnection(R.string.git_row_change),
     ChangeAddress(R.string.git_row_change_address),
     NewRecoveryCode(R.string.git_row_new_code),
+    OpenSecuritySettings(R.string.secure_panel_open_settings),
 }
 
 /** One problem card, not resolved yet. */
@@ -127,6 +128,12 @@ object GitFailureText {
     /** Where and how the screen shows [problem]. */
     fun place(problem: GitProblem, hasOtherProviders: Boolean = false): GitFailurePlace {
         val failure = problem.failure
+        if (problem.needsScreenLock) {
+            val actions = listOf(GitCardAction.OpenSecuritySettings, GitCardAction.TryAgain)
+            return GitFailurePlace.Card(
+                GitCardUi(failure.code, uiText(R.string.dialog_screen_lock_title), uiText(R.string.dialog_screen_lock_message), actions = actions),
+            )
+        }
         val message = message(failure, hasOtherProviders)
         fun card(title: Int?, vararg actions: GitCardAction, severity: ProblemSeverity = ProblemSeverity.Error, marksToken: Boolean = false) =
             GitFailurePlace.Card(

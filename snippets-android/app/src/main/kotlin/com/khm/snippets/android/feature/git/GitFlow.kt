@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
  * One operation at a time; everything here runs on the main thread.
  *
  * @param codes Shows a code over whatever is on screen.
+ * @param isDeviceSecure Whether there is a screen lock, without which no vault key can be kept.
  */
 class GitFlow(
     private val setup: GitLibrarySetup,
@@ -53,6 +54,7 @@ class GitFlow(
     private val overlays: Overlays,
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
+    private val isDeviceSecure: () -> Boolean,
 ) {
     private val current = MutableStateFlow(GitFlowState())
     private var pending: CompletableDeferred<GitAnswer>? = null
@@ -372,6 +374,7 @@ class GitFlow(
     private fun fail(failure: GitSetupFailure) {
         // A prompt the user dismissed is an answer, not a failure (D15).
         val dismissed = (failure as? GitSetupFailure.VaultAuthentication)?.result == VaultAuthenticationResult.CANCELLED
+        val needsScreenLock = (failure is GitSetupFailure.KeyUnavailable || failure is GitSetupFailure.VaultKeyUnavailable) && !isDeviceSecure()
         current.update { state ->
             state.copy(
                 steps = if (dismissed) emptyList() else state.steps.map { if (it.state == StepState.Running) it.copy(state = StepState.Failed) else it },
@@ -381,7 +384,7 @@ class GitFlow(
                     state.operation == GitOperation.Connect -> uiText(R.string.git_outcome_not_connected)
                     else -> null
                 },
-                problem = if (dismissed) null else state.operation?.let { GitProblem(failure, it) },
+                problem = if (dismissed) null else state.operation?.let { GitProblem(failure, it, needsScreenLock) },
             )
         }
     }

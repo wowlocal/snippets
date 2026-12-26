@@ -61,6 +61,7 @@ sealed interface GitEffect {
     data class OpenPage(val url: String) : GitEffect
     data class Navigate(val route: Route) : GitEffect
     data object OpenSyncSettings : GitEffect
+    data object OpenSecuritySettings : GitEffect
     data class Focus(val field: GitField) : GitEffect
     data class ShareText(val text: String) : GitEffect
     data class ShowSnackbar(val request: SnackbarRequest) : GitEffect
