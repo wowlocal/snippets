@@ -19,6 +19,11 @@ internal fun JournalDraft.reconcileIntent(
     now: Double,
     userInitiatedDeletionIds: Set<UUID>,
 ) {
+    // An arrival is one only while the library holds exactly that. If the user has changed or
+    // deleted it, or it never got there, then the same text later is something the user did.
+    if (arrivals.any { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } != true }) {
+        arrivals = arrivals.filter { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } == true }
+    }
     // Each record is decided on its own, so the order of the ids does not matter.
     val known = entries.keys.toHashSet()
     val step = { id: UUID -> reconcileRecord(id, current[id], confirmed.envelope(id), deviceId, now, id in userInitiatedDeletionIds) }
@@ -93,7 +98,8 @@ private fun JournalDraft.desiredState(
     // A live value in the library is what the user wants, also when it is byte for byte
     // an older one: that is what Undo produces. The engine applies protocol replays
     // through the library's own compare-and-swap, never through this path.
-    if (local != null) return restampedIfNeeded(local, previous?.desired, offered?.envelope, confirmed, deviceId, now)
+    // What arrived a moment ago is no new version either, also above a deletion known before.
+    if (local != null) return arrivals[id] ?: restampedIfNeeded(local, previous?.desired, offered?.envelope, confirmed, deviceId, now)
 
     // One deletion is one event: no new clock for every round it waits.
     if (previous != null && previous.desired.deleted) return previous.desired
@@ -152,7 +158,8 @@ private fun restampedIfNeeded(
     )
 }
 
-private fun samePayload(first: SyncEnvelope, second: SyncEnvelope): Boolean =
+/** Whether they are the same record in everything but clock and origin. */
+internal fun samePayload(first: SyncEnvelope, second: SyncEnvelope): Boolean =
     first.schemaVersion == second.schemaVersion && first.id == second.id && first.secure == second.secure &&
         first.deleted == second.deleted && first.fields == second.fields && SwiftSemantics.dictionariesEqual(first.x, second.x)
 
@@ -312,13 +319,25 @@ internal fun JournalDraft.rejectOffers(ids: Collection<UUID>) {
     }
 }
 
+internal fun JournalDraft.expectArrivals(envelopes: Collection<SyncEnvelope>) {
+    // A deletion leaves nothing behind that could be taken for an edit.
+    val expected = envelopes.filter { !it.deleted }.associateBy { it.id }
+    val remaining = arrivals - envelopes.mapTo(HashSet()) { it.id }
+    if (expected.isNotEmpty() || remaining.size != arrivals.size) arrivals = remaining + expected
+}
+
+internal fun JournalDraft.settleArrivals(ids: Set<UUID>) {
+    if (arrivals.keys.any { it in ids }) arrivals = arrivals - ids
+}
+
 // Projection
 
 internal fun SyncJournal.knowledge(confirmed: SyncBase): SyncBase {
     if (isEmpty) return confirmed
     // In rising order of authority; the last value of an id wins. Only a record that is
     // both a copy and a source has more than one of the dependency values.
-    val overlay = ArrayList<SyncEnvelope>(entries.size)
+    val overlay = ArrayList<SyncEnvelope>(entries.size + arrivals.size)
+    overlay.addAll(arrivals.values)
     for (entry in entries.values) overlay.add(entry.offered?.envelope ?: entry.desired)
     val edges = conflictDependencies.values
     for (edge in edges) if (edge.sourceSnapshot.id !in entries) overlay.add(edge.sourceSnapshot)

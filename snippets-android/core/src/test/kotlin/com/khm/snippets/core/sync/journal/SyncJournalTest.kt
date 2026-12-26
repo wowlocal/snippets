@@ -235,11 +235,138 @@ class SyncJournalTest {
         assertEquals(old, journal.mergeAncestor(remote, SyncBase.EMPTY))
         assertEquals(remote, journal.mergeAncestor(latest, baseOf(remote)), "agreed again since")
 
-        // Without an older ancestor, a value unchanged since the review has none, and a changed one is a change to it.
+        // Without an older ancestor, the reviewed value is one only for a remote that is the same. Swift
+        // takes it for any remote once the record has changed since, and so lets an older body replace this one.
         val recovered = SyncJournal.EMPTY.reconcileAfterReviewedLocalSnapshot(libraryOf(latest), review(libraryOf(latest)), device, time(20.0))
         assertNull(recovered.mergeAncestor(remote, SyncBase.EMPTY))
         val deleted = recovered.reconciled(emptyMap(), at = 30.0)
-        assertEquals(latest, deleted.mergeAncestor(remote, SyncBase.EMPTY))
+        assertNull(deleted.mergeAncestor(remote, SyncBase.EMPTY))
+        assertEquals(latest, deleted.mergeAncestor(latest, SyncBase.EMPTY))
+    }
+
+    @Test
+    fun aDeletionThatWasTakenBackIsTheAncestorOfWhatNobodyHereHasSeen() {
+        val known = envelope(id(1), 100, "confirmed")
+        val remote = envelope(id(1), 20_000, "someone else's", device = DEVICE_B)
+        val confirmed = baseOf(known)
+        val deleted = SyncJournal.EMPTY.reconciled(emptyMap(), confirmed).offered(confirmed)
+        val tombstone = deleted.entry(id(1))!!.offered!!.envelope
+        assertTrue(tombstone.deleted)
+        assertEquals(known, deleted.mergeAncestor(remote, confirmed), "still wanted")
+
+        val restored = deleted.reconciled(libraryOf(known), confirmed)
+        assertEquals(tombstone, restored.mergeAncestor(remote, confirmed))
+        assertEquals(known, restored.reject(listOf(id(1))).mergeAncestor(remote, confirmed), "it is settled")
+        assertEquals(known, restored.mergeAncestor(known, confirmed), "the deletion never arrived")
+    }
+
+    @Test
+    fun anUnansweredOfferIsTheAncestorOfABodyItWouldReplace() {
+        val known = envelope(id(1), 100, "confirmed")
+        val confirmed = baseOf(known)
+        val offer = envelope(id(1), 200, "offered")
+        val remote = envelope(id(1), 300, "someone else's", device = DEVICE_B)
+        val journal = SyncJournal.EMPTY.reconciled(libraryOf(offer), confirmed).offered(confirmed)
+        fun ancestor(local: SyncEnvelope) = journal.mergeAncestor(remote, confirmed, local = local)
+        assertEquals(known, ancestor(offer), "it may not have arrived: then the offer is the edit")
+        assertEquals(offer, ancestor(known), "it may have arrived: then the body here is the edit")
+        assertEquals(offer, ancestor(envelope(id(1), 250, "confirmed", name = "renamed")), "the name does not matter")
+        assertEquals(known, ancestor(envelope(id(1), 250, "another")), "a third body is an edit of either")
+        val since = baseOf(known).recordingConfirmed(known, version("a later generation"))
+        assertEquals(known, journal.mergeAncestor(remote, since, local = known), "an offer for an earlier generation cannot arrive")
+    }
+
+    // What is being applied
+
+    @Test
+    fun anArrivalIsNotAnEditUntilItIsChanged() {
+        val old = envelope(id(1), 100, "old")
+        val new = envelope(id(1), 200, "new", device = DEVICE_B)
+        val gone = SyncEnvelope.tombstone(id(2), secure = false, hlc = Hlc.of(200, 0, DEVICE_B), origin = DEVICE_B)
+        val confirmed = baseOf(old)
+        val remote = envelope(id(1), 300, "newer still", device = DEVICE_B)
+        val journal = restarted(SyncJournal.EMPTY.expectingArrivals(listOf(new, gone)))
+        assertEquals(setOf(id(1)), journal.arrivals.keys, "a deletion leaves nothing behind")
+        assertFalse(journal.isEmpty)
+        assertEquals(new, journal.projectionKnowledge(confirmed).envelope(id(1)))
+        assertEquals(new, journal.reconciled(libraryOf(new), confirmed).mergeAncestor(remote, confirmed), "applied, and untouched")
+        val raised = journal.reconciled(libraryOf(new), baseOf(SyncEnvelope.tombstone(id(1), secure = false, hlc = Hlc.of(400, 0, device), origin = device)))
+        assertEquals(new, raised.entry(id(1))!!.desired, "no new version, also above a deletion that is confirmed")
+        assertEquals(new, raised.mergeAncestor(remote, confirmed))
+        val edited = envelope(id(1), 250, "edited")
+        assertEquals(old, journal.reconciled(libraryOf(edited), confirmed).mergeAncestor(remote, confirmed), "a real edit")
+        val removed = journal.reconciled(emptyMap(), confirmed)
+        assertTrue(removed.arrivals.isEmpty(), "the user deleted it, or it never got into the library")
+        assertEquals(old, removed.reconciled(libraryOf(new), confirmed).mergeAncestor(remote, confirmed), "and put back is a change")
+        assertEquals(old, journal.mergeAncestor(remote, confirmed), "not applied")
+        val both = journal.expectingArrivals(listOf(envelope(id(3), 100)))
+        assertEquals(setOf(id(1), id(3)), both.arrivals.keys, "the first is not recorded yet")
+        assertEquals(setOf(id(3)), both.settlingArrivals(setOf(id(1), id(2))).arrivals.keys)
+        val deleted = SyncEnvelope.tombstone(id(1), secure = false, hlc = Hlc.of(500, 0, DEVICE_B), origin = DEVICE_B)
+        assertEquals(setOf(id(3)), both.expectingArrivals(listOf(deleted)).arrivals.keys, "it is gone")
+        assertTrue(journal.settlingArrivals().isEmpty)
+
+        // The checkpoint is thrown away before it could record the arrival.
+        val reset = journal.reconciled(libraryOf(new), confirmed).prepareForSchedulerReset(libraryOf(new), confirmed, device, time(20.0), isRemoteCurrent = true)
+        assertEquals(new, reset.mergeAncestor(remote, SyncBase.EMPTY))
+        val repaired = journal.reconciled(libraryOf(new), confirmed)
+            .reconcileAfterReviewedLocalSnapshot(libraryOf(new), review(libraryOf(new)), device, time(20.0))
+        assertEquals(new, repaired.mergeAncestor(remote, SyncBase.EMPTY))
+        assertSame(SyncJournal.EMPTY, SyncJournal.EMPTY.settlingArrivals())
+    }
+
+    // Conflict copies other devices know about
+
+    @Test
+    fun aCopyTheLibraryRemembersHasReachedIt() {
+        val conflict = PlainConflict()
+        val staged = SyncJournal.EMPTY.stageConflictDependency(conflict.source, listOf(conflict.copy))
+        fun reached(journal: SyncJournal) = journal.dependency(conflict.source.id)!!.requirements.values.single().hasReachedLibrary
+        assertFalse(reached(staged))
+        assertSame(staged, staged.notingCopiesInLibrary(setOf(conflict.source.id)))
+        assertTrue(reached(restarted(staged.notingCopiesInLibrary(setOf(conflict.copy.id)))))
+    }
+
+    @Test
+    fun theSealAnotherDevicePublishedIsTakenOver() {
+        val conflict = SecureConflict()
+        val mine = sealedCopy(conflict, "nonce-1")
+        val theirs = sealedCopy(conflict, "nonce-2")
+        assertNotEquals(mine.envelopeHash(), theirs.envelopeHash())
+        val journal = SyncJournal.EMPTY.stageConflictDependency(conflict.source).recordConflictCopyEvidence(listOf(mine)).offered()
+        fun requirement(journal: SyncJournal) = journal.dependency(conflict.source.id)!!.requirements.values.single()
+        val adopted = requirement(journal.adoptingPublishedCopies(mapOf(theirs.id to theirs)))
+        assertEquals(theirs, adopted.snapshot)
+        assertNull(adopted.offered, "the old seal cannot land any more")
+        val renamed = SyncEnvelope(
+            id = theirs.id, hlc = theirs.hlc, origin = theirs.origin, secure = true, deleted = false,
+            fields = theirs.fields!!.copy(name = "renamed there"), x = theirs.x, schemaVersion = theirs.schemaVersion,
+        )
+        assertSame(journal, journal.adoptingPublishedCopies(mapOf(theirs.id to renamed)), "an edit is not a seal")
+        assertSame(journal, journal.adoptingPublishedCopies(mapOf(mine.id to mine)))
+    }
+
+    // A thrown away checkpoint
+
+    @Test
+    fun aSchedulerResetKeepsWhatWasConfirmedAsTheAncestor() {
+        val known = envelope(id(1), 100, "confirmed")
+        val unsent = envelope(id(2), 100, "confirmed, deleted here")
+        val edited = envelope(id(1), 200, "edited here")
+        val confirmed = baseOf(known, unsent)
+        val before = SyncJournal.EMPTY.reconciled(libraryOf(edited), confirmed)
+        val remote = envelope(id(1), 300, "someone else's", device = DEVICE_B)
+
+        val current = restarted(before.prepareForSchedulerReset(libraryOf(edited), confirmed, device, time(20.0), isRemoteCurrent = true))
+        assertTrue(current.entry(id(2))!!.desired.deleted, "the deletion is still wanted")
+        assertEquals(known, current.mergeAncestor(remote, SyncBase.EMPTY))
+        assertEquals(unsent, current.mergeAncestor(unsent, SyncBase.EMPTY))
+        val repeated = current.prepareForSchedulerReset(libraryOf(edited), SyncBase.EMPTY, device, time(30.0), isRemoteCurrent = true)
+        assertEquals(known, repeated.mergeAncestor(remote, SyncBase.EMPTY), "a crash between the two files")
+
+        val restored = before.prepareForSchedulerReset(libraryOf(edited), confirmed, device, time(20.0), isRemoteCurrent = false)
+        assertEquals(known, restored.mergeAncestor(known, SyncBase.EMPTY))
+        assertNull(restored.mergeAncestor(remote, SyncBase.EMPTY), "it may be older than what was confirmed")
     }
 
     // Deletes after an ambiguous commit
@@ -386,12 +513,16 @@ class SyncJournalTest {
             mapOf(id(27) to Entry(lostAckDesired, Offered(lostAckOffer, 7), 8), id(28) to Entry(newer, null, 5)),
         )
         val journal = before.stageConfirmedForTransportRekey(confirmed)
+        // Swift stages the same offers, and forgets what was confirmed when the base is emptied.
+        fun Entry.knowing(known: SyncEnvelope) = Entry(desired, offered, generation, known.takeUnless { it.deleted }, true, known)
         for (envelope in listOf(live, tombstone)) {
-            assertEquals(Entry(envelope, Offered(envelope, 1, confirmed.recordVersion(envelope.id)), 1), journal.entry(envelope.id))
+            assertEquals(
+                Entry(envelope, Offered(envelope, 1, confirmed.recordVersion(envelope.id)), 1).knowing(envelope), journal.entry(envelope.id),
+            )
         }
-        assertEquals(before.entry(id(27)), journal.entry(id(27)), "the tentative ancestor of a lost ACK stays")
+        assertEquals(before.entry(id(27))!!.knowing(beforeLostAck), journal.entry(id(27)), "the tentative ancestor of a lost ACK stays")
         assertEquals(
-            Entry(newer, Offered(beforeNewer, 5, confirmed.recordVersion(id(28))), 5), journal.entry(id(28)),
+            Entry(newer, Offered(beforeNewer, 5, confirmed.recordVersion(id(28))), 5).knowing(beforeNewer), journal.entry(id(28)),
             "the confirmed ancestor is sealed again before the newer desired value",
         )
         val reset = SyncBase(recordVersions = confirmed.recordVersions)

@@ -35,6 +35,19 @@ internal fun sameVersion(first: SyncEnvelope?, second: SyncEnvelope?): Boolean {
     return if (firstHash != null && secondHash != null) firstHash == secondHash else SwiftSemantics.envelopesEqual(first, second)
 }
 
+/**
+ * Whether two secure envelopes are one version under two seals: every member is the same,
+ * the keyed hash of the body among them, and only the ciphertext differs. That happens to
+ * conflict copies, which every device that sees the conflict makes and seals for itself.
+ */
+internal fun sameExceptSeal(first: SyncEnvelope?, second: SyncEnvelope?): Boolean {
+    val mine = first?.fields ?: return false
+    val theirs = second?.fields ?: return false
+    return first.secure && second.secure && SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY in first.x &&
+        first.id == second.id && first.hlc == second.hlc && first.origin == second.origin &&
+        first.schemaVersion == second.schemaVersion && spelledAlike(first.x, second.x) && mine.copy(content = theirs.content) == theirs
+}
+
 internal fun hashOrNull(envelope: SyncEnvelope): String? = try {
     envelope.envelopeHash()
 } catch (_: CanonicalJson.Failure) {

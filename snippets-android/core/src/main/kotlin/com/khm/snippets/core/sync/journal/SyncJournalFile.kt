@@ -100,6 +100,10 @@ class SyncJournalFile(
 
     fun exists(): Boolean = io.exists(file)
 
+    /** Forces the file as it is: owed after loading it, because a write that failed after its rename leaves the new bytes there. */
+    @Throws(IOException::class)
+    fun synchronize() = io.synchronize(file)
+
     fun read(): FileRead = io.read(file)
 
     fun load(): SyncJournalLoad = decode(read())

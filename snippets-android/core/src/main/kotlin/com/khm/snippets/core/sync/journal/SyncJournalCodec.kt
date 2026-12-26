@@ -103,6 +103,8 @@ object SyncJournalCodec {
     private const val CONFLICT_DEPENDENCIES = "conflictDependencies"
     private const val REVIEW_FINGERPRINT = "reviewedRecoveryFingerprint"
 
+    private const val ARRIVALS = "arrivals"
+
     private const val DESIRED = "desired"
     private const val OFFERED = "offered"
     private const val GENERATION = "generation"
@@ -128,7 +130,7 @@ object SyncJournalCodec {
     private const val REACHED_LIBRARY = "reachedLibrary"
 
     /** The closed key set of the top-level object. */
-    val KEYS: Set<String> = setOf(SCHEMA_VERSION, ENTRIES, CONFLICT_DEPENDENCIES, REVIEW_FINGERPRINT)
+    val KEYS: Set<String> = setOf(SCHEMA_VERSION, ENTRIES, CONFLICT_DEPENDENCIES, REVIEW_FINGERPRINT, ARRIVALS)
 
     private val ENTRY_KEYS = setOf(
         DESIRED, OFFERED, GENERATION, REVIEWED_EXISTENCE, REVIEWED_ANCESTOR, REVIEWED_KNOWN, PRE_REVIEW_ANCESTOR,
@@ -218,6 +220,11 @@ object SyncJournalCodec {
         members[CONFLICT_DEPENDENCIES] = JsonValue.Object(
             journal.conflictDependencies.entries.associate { (id, edge) -> Uuids.lowercase(id) to dependencyValue(edge, envelopes) },
         )
+        if (journal.arrivals.isNotEmpty()) {
+            members[ARRIVALS] = JsonValue.Object(
+                journal.arrivals.entries.associate { (id, envelope) -> Uuids.lowercase(id) to envelopes.text(envelope) },
+            )
+        }
         return FoundationJsonWriter.prettyPrinted(JsonValue.Object(members))
     }
 
@@ -344,7 +351,17 @@ object SyncJournalCodec {
             if (Uuids.lowercase(dependency.sourceSnapshot.id) != key || !isConsistent(dependency)) inconsistent(CONFLICT_DEPENDENCIES)
             dependencies[dependency.sourceSnapshot.id] = dependency
         }
-        return SyncJournal.of(entries, dependencies, fingerprint)
+        val arrivals = HashMap<UUID, SyncEnvelope>()
+        root.optional(ARRIVALS)?.let { value ->
+            val stored = members(value, ARRIVALS)
+            if (stored.isEmpty()) inconsistent(ARRIVALS)
+            for ((key, member) in stored) {
+                val envelope = envelope(StrictObject.text(member, ARRIVALS), ARRIVALS)
+                if (Uuids.lowercase(envelope.id) != key || envelope.deleted) inconsistent(ARRIVALS)
+                arrivals[envelope.id] = envelope
+            }
+        }
+        return SyncJournal.of(entries, dependencies, fingerprint, arrivals)
     }
 
     private fun decodeEntry(value: JsonValue): Entry {
@@ -409,15 +426,15 @@ object SyncJournalCodec {
         invalid(path)
     }
 
-    private fun envelope(stored: StrictObject, key: String): SyncEnvelope? {
-        val text = stored.optionalString(key) ?: return null
-        return try {
-            SyncEnvelope.parse(bytes(text, stored.pathOf(key)))
-        } catch (_: SyncEnvelope.Failure) {
-            invalid(stored.pathOf(key))
-        } catch (_: CanonicalJson.Failure) {
-            invalid(stored.pathOf(key))
-        }
+    private fun envelope(stored: StrictObject, key: String): SyncEnvelope? =
+        stored.optionalString(key)?.let { envelope(it, stored.pathOf(key)) }
+
+    private fun envelope(text: String, path: String): SyncEnvelope = try {
+        SyncEnvelope.parse(bytes(text, path))
+    } catch (_: SyncEnvelope.Failure) {
+        invalid(path)
+    } catch (_: CanonicalJson.Failure) {
+        invalid(path)
     }
 
     private fun bytes(text: String, path: String): ByteArray = Base64Std.decodeCanonical(text) ?: invalid(path)

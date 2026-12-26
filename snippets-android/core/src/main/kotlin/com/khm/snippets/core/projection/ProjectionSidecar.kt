@@ -46,13 +46,17 @@ class ProjectionSidecar private constructor(internal val base: SyncBase) {
      * library. `conflictCopy.v1` lives nowhere else on this device, and a tombstone on
      * the wire carries no `x`. Without this memory a copy that is deleted and restored
      * would come back on its reserved id without provenance, and every device that still
-     * holds the copy would see an unrelated record there and stop. Secure copies need
-     * none: the vault record keeps their provenance.
+     * holds the copy would see an unrelated record there and stop.
+     *
+     * A secure envelope counts as well. The vault record of a secure copy keeps its
+     * provenance, but after a demotion the envelope here is still the secure one until the
+     * next projection. Swift remembers nothing then: a copy that is demoted, deleted and
+     * restored within moments stops every other device.
      */
     fun replacedBy(current: Map<UUID, SyncEnvelope>): ProjectionSidecar {
         val retained = envelopes.values
             .filter { it.id !in current }
-            .mapNotNull(ConflictCopies::retainedCopyIdentity)
+            .mapNotNull { ConflictCopies.retainedCopyIdentity(if (it.secure) it.copy(secure = false) else it) }
             .sortedWith { first, second ->
                 val newestFirst = second.hlc.compareTo(first.hlc)
                 if (newestFirst != 0) newestFirst else SnippetDisplayOrder.compareUuidStrings(first.id, second.id)

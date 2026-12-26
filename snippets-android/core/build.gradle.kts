@@ -45,6 +45,8 @@ tasks.withType<Test>().configureEach {
     // The suites are independent (own temp folders, own loopback ports). Two processes by
     // default, because several builds often share this machine; -PtestForks=4 when it is idle.
     maxParallelForks = providers.gradleProperty("testForks").orElse("2").get().toInt()
+    // Long runs of the sync simulations: -Pengine.simulations=20000 -Pengine.threads=8.
+    systemProperties(providers.gradlePropertiesPrefixedBy("engine.").get())
     // The Git push of 25 MB needs 200 to 300 MB of it for a moment, beside whatever the suites
     // before it left; Gradle's default of 512 MB left little room.
     maxHeapSize = "1g"

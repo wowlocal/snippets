@@ -3,6 +3,7 @@ package com.khm.snippets.core.sync.journal
 import com.khm.snippets.core.canonical.CanonicalJson
 import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.EnvelopeMerge
 import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.merge.SwiftSemantics
 import com.khm.snippets.core.sync.base.SyncBase
@@ -96,6 +97,13 @@ class SyncJournal private constructor(
      * the entries' review facts belong to. Another explicit review replaces all of them.
      */
     val reviewedRecoveryFingerprint: String?,
+    /**
+     * Fetched versions that are being written to the library exactly as they came, by record
+     * id, until the base records them or a [reconcile] finds something else in their place. The library files keep neither a clock nor `x`. If the
+     * process dies between the two writes, this is what tells such a record from an edit the
+     * user made, and gives a conflict copy its provenance back. Unmodifiable.
+     */
+    val arrivals: Map<UUID, SyncEnvelope>,
 ) {
 
     /** One snapshot as it was handed to the transport. */
@@ -138,7 +146,7 @@ class SyncJournal private constructor(
         val reviewedLocalSnapshotKnown: Boolean = reviewedLocalAncestor != null,
         /** What the backend had confirmed before the review, when that was still readable. */
         val preReviewMergeAncestor: SyncEnvelope? = null,
-        /** The offer that was unresolved at the review. The backend may hold it, or may never have seen it. */
+        /** A version the backend may hold, or may never have seen: the offer that was unresolved at the review. */
         val preReviewOffer: SyncEnvelope? = null,
     ) {
         /** Whether a review saw this record alive. */
@@ -207,8 +215,8 @@ class SyncJournal private constructor(
         /** The offer of [snapshot], kept apart from [Entry.offered] so that ordinary intent cannot replace it. */
         val offered: Offered? = null,
         /**
-         * The version the backend returned for [snapshot] itself. It stays when the
-         * backend moves on to a later value; provenance alone never creates it.
+         * The version the backend had when it was known to hold [snapshot], or a later live
+         * version of the same copy. It stays when the backend moves on.
          */
         val acceptedRecordVersion: SyncRecordVersion? = null,
         /**
@@ -225,7 +233,7 @@ class SyncJournal private constructor(
         /** The member of the source's `x` that carries a secure loser: `contentConflict.v1.<fingerprint>`. */
         val carrierKey: String get() = ConflictCopies.CONTENT_CONFLICT_V1_EXTENSION_PREFIX + fingerprint
 
-        /** Whether the backend accepted exactly [snapshot]. */
+        /** Whether the losing body is preserved on the backend, so that the source may go out. */
         val isAccepted: Boolean get() = acceptedRecordVersion != null
 
         internal fun with(
@@ -334,8 +342,8 @@ class SyncJournal private constructor(
 
     fun dependency(sourceId: UUID): ConflictDependency? = conflictDependencies[sourceId]
 
-    /** Whether there is no intent at all: no entry and no edge. */
-    val isEmpty: Boolean get() = entries.isEmpty() && conflictDependencies.isEmpty()
+    /** Whether there is nothing in it: no entry, no edge, and no unfinished apply. */
+    val isEmpty: Boolean get() = entries.isEmpty() && conflictDependencies.isEmpty() && arrivals.isEmpty()
 
     /**
      * What to submit now, in ascending order of the id's text.
@@ -377,7 +385,8 @@ class SyncJournal private constructor(
      * then keeps both sides of a difference.
      *
      * An echo of an unresolved offer proves that the offer was accepted, so the offer is
-     * the ancestor, and a later local edit or deletion is a change to it. Otherwise it is
+     * the ancestor, and a later local edit or deletion is a change to it. A record that is
+     * still one of the [arrivals], apart from its clock, is not a local change either. Otherwise it is
      * what [confirmed] holds. A reviewed recovery starts from an empty base; until the
      * record is confirmed again, the entry's review facts stand in for it.
      *
@@ -387,20 +396,70 @@ class SyncJournal private constructor(
      * lost. The two are kept apart here. Swift also prefers the review facts to a value
      * confirmed after the review.
      *
+     * What the user accepted in a recovered library is an ancestor only of a remote version
+     * that is the same. Swift takes it for the ancestor of any: when the library was restored
+     * with a body the backend never had, and the user then renamed the snippet, the merge
+     * found the body unchanged here and took the older one of the backend.
+     *
+     * An offer without an answer may have arrived, and what is fetched may have been written
+     * on top of it by someone who never saw what it replaced. If this device has that body
+     * again, or still, then the offer is the ancestor, and the body is kept in a conflict. It
+     * is so after a deletion that was taken back, and for a conflict copy the user has edited:
+     * its first version is sent once more, over the edit, and then the edit again. Swift takes
+     * the confirmed value, finds the body here unchanged, and replaces it.
+     *
+     * @param local what this device has under the id.
      * @param offeredThisRound what this round submitted under the id, in case the journal
      *   has already settled it.
      */
-    fun mergeAncestor(remote: SyncEnvelope, confirmed: SyncBase, offeredThisRound: SyncEnvelope? = null): SyncEnvelope? {
+    fun mergeAncestor(
+        remote: SyncEnvelope,
+        confirmed: SyncBase,
+        offeredThisRound: SyncEnvelope? = null,
+        local: SyncEnvelope? = entry(remote.id)?.desired,
+    ): SyncEnvelope? {
         val entry = entry(remote.id)
         val offered = entry?.offered?.envelope ?: offeredThisRound
         if (sameVersion(offered, remote)) return offered
-        confirmed.envelope(remote.id)?.let { return it }
-        if (entry == null || !entry.reviewedLocalSnapshotKnown) return null
-        if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
-        entry.preReviewMergeAncestor?.let { return it }
-        val isChangedSinceReview = !sameVersion(entry.desired.takeUnless { it.deleted }, entry.reviewedLocalAncestor)
-        return if (isChangedSinceReview) entry.reviewedLocalAncestor else null
+        // Nobody has touched it, whatever its clock says: the library may have made that anew,
+        // because the process died before the sidecar was written.
+        arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
+        var known = confirmed.envelope(remote.id)
+        if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
+            if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
+            known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
+        }
+        if (known == null) return firstVersionOfCopy(remote.id)
+        if (local == null || local.deleted || sameVersion(remote, known)) return known
+        return unansweredOffers(remote.id, confirmed.recordVersion(remote.id)).firstOrNull { offer ->
+            !EnvelopeMerge.haveSameBody(local, offer) && (offer.deleted || EnvelopeMerge.haveSameBody(local, known))
+        } ?: known
     }
+
+    /**
+     * The sealed conflict copy this device has made under [id] and not published. Every device
+     * that meets the conflict makes the same one, so what another has done with its own is a
+     * change to it: a deletion too, which would lose to a copy that only looks new here.
+     */
+    private fun firstVersionOfCopy(id: UUID): SyncEnvelope? {
+        val owner = copyOwners[id] ?: return null
+        val edge = conflictDependencies.getValue(owner.sourceId)
+        val requirement = edge.requirements.getValue(owner.fingerprint)
+        if (requirement.carrierValue == null || requirement.snapshot == null) return null
+        val losing = ConflictCopies.secureContentConflictVariants(edge.sourceSnapshot).firstOrNull { it.fingerprint == owner.fingerprint }
+        val hash = SwiftSemantics.get(requirement.snapshot.x, SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY)?.textOrNull
+        return requirement.snapshot.takeIf { hash != null && hash == losing?.vaultContentHash }
+    }
+
+    /**
+     * What may have replaced the generation [version] of a record without this device knowing.
+     * An offer made for an earlier one cannot have: the backend would have refused it.
+     */
+    private fun unansweredOffers(id: UUID, version: SyncRecordVersion?): List<SyncEnvelope> = listOfNotNull(
+        entries[id]?.offered,
+        copyOwners[id]?.let { conflictDependencies.getValue(it.sourceId).requirements.getValue(it.fingerprint).offered },
+        conflictDependencies[id]?.sourceOffered,
+    ).filter { it.recordVersion == version }.map { it.envelope }
 
     // Ordinary intent
 
@@ -459,6 +518,16 @@ class SyncJournal private constructor(
      * holds. The offers go; the desired state stays and is offered in the next round.
      */
     fun reject(ids: Collection<UUID>): SyncJournal = change { rejectOffers(ids) }
+
+    /**
+     * Records the fetched versions a merge is about to write to the library unchanged.
+     * Durable before the library is touched. The [arrivals] of an earlier round stay until the
+     * base has them: a locked vault can keep a record out of the round that would record it.
+     */
+    fun expectingArrivals(envelopes: Collection<SyncEnvelope>): SyncJournal = change { expectArrivals(envelopes) }
+
+    /** The base has recorded [ids]. */
+    fun settlingArrivals(ids: Set<UUID> = arrivals.keys): SyncJournal = change { settleArrivals(ids) }
 
     // Conflict dependencies
 
@@ -522,6 +591,13 @@ class SyncJournal private constructor(
     ): SyncJournal = change { reconcileEdges(current, confirmed, acceptedSourceIds, discoverSecureCarriers) }
 
     /**
+     * Records that the copies [ids] have been in the library, although nothing of them is
+     * there now: the library remembers them, and this journal was never written in between.
+     * From here on their absence is a deletion ([ConflictRequirement.hasReachedLibrary]).
+     */
+    fun notingCopiesInLibrary(ids: Set<UUID>): SyncJournal = change { noteCopiesInLibrary(ids) }
+
+    /**
      * The carriers whose copies are all accepted, to be removed from the library, by
      * source id. Call [beginCarrierResolutions] and write the journal first.
      */
@@ -547,6 +623,14 @@ class SyncJournal private constructor(
      */
     @Throws(MergeFailure::class, CanonicalJson.Failure::class)
     fun recordConflictCopyEvidence(evidence: List<SyncEnvelope>): SyncJournal = change { freezeEvidence(evidence) }
+
+    /**
+     * Takes over the seal of another device for copies that are frozen here and not accepted
+     * yet, when that device's first version of the same copy is in [fetched]. Otherwise both
+     * would go on replacing each other's, and each time it looks like an edit of the copy.
+     * (Swift publishes its own over the other.)
+     */
+    fun adoptingPublishedCopies(fetched: Map<UUID, SyncEnvelope>): SyncJournal = change { adoptPublishedCopies(fetched) }
 
     /** The frozen bytes for each prepared copy of [evidence], sorted by id. */
     @Throws(MergeFailure::class)
@@ -669,6 +753,30 @@ class SyncJournal private constructor(
     ): SyncJournal = change { resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers) }
 
     /**
+     * As [prepareForAccountChange], for the same library in the same account: only the
+     * checkpoint is thrown away, or the remote data is restored from this device.
+     *
+     * The base goes, but what it said stays true: it is kept with the entries as the ancestor
+     * from before the review. Swift forgets it. A deletion that was not sent yet then loses
+     * to the record it deleted, and every record changed on one side since gets a conflict
+     * copy.
+     *
+     * @param isRemoteCurrent whether the backend still holds what it held, or something newer.
+     *   After a restore it may hold something older. Then a remote version is compared with
+     *   what was confirmed only if it is exactly that; anything else is kept beside this
+     *   device's.
+     */
+    @Throws(MergeFailure::class, CanonicalJson.Failure::class)
+    fun prepareForSchedulerReset(
+        current: Map<UUID, SyncEnvelope>,
+        confirmed: SyncBase,
+        deviceId: String,
+        now: Double,
+        isRemoteCurrent: Boolean,
+        discoverSecureCarriers: Boolean = true,
+    ): SyncJournal = change { resetWithinLibrary(current, confirmed, deviceId, now, isRemoteCurrent, discoverSecureCarriers) }
+
+    /**
      * Prepares for a full merge after an unreadable library was replaced by a recovered
      * one, which may be incomplete. Its records are local intent; its absences prove
      * nothing and never become tombstones. Intent already in the journal stays.
@@ -743,13 +851,14 @@ class SyncJournal private constructor(
     override fun equals(other: Any?): Boolean =
         this === other || (
             other is SyncJournal && reviewedRecoveryFingerprint == other.reviewedRecoveryFingerprint &&
-                entries == other.entries && conflictDependencies == other.conflictDependencies
+                entries == other.entries && conflictDependencies == other.conflictDependencies &&
+                arrivals.keys == other.arrivals.keys && arrivals.all { (id, envelope) -> equalEnvelopes(envelope, other.arrivals[id]) }
             )
 
     override fun hashCode(): Int = (entries.hashCode() * 31 + conflictDependencies.hashCode()) * 31 + reviewedRecoveryFingerprint.hashCode()
 
     /** Counts only. */
-    override fun toString(): String = "SyncJournal(entries=${entries.size}, dependencies=${conflictDependencies.size})"
+    override fun toString(): String = "SyncJournal(entries=${entries.size}, dependencies=${conflictDependencies.size}, arrivals=${arrivals.size})"
 
     companion object {
 
@@ -760,7 +869,7 @@ class SyncJournal private constructor(
          */
         const val CURRENT_SCHEMA_VERSION: Long = 5
 
-        val EMPTY: SyncJournal = SyncJournal(emptyMap(), emptyMap(), null)
+        val EMPTY: SyncJournal = SyncJournal(emptyMap(), emptyMap(), null, emptyMap())
 
         /** Envelopes in the order of their ids' text (`uuidString`). */
         internal val byId: Comparator<SyncEnvelope> = Comparator { first, second -> ConflictCopies.idOrder.compare(first.id, second.id) }
@@ -774,23 +883,26 @@ class SyncJournal private constructor(
             entries: Map<UUID, Entry> = emptyMap(),
             conflictDependencies: Map<UUID, ConflictDependency> = emptyMap(),
             reviewedRecoveryFingerprint: String? = null,
+            arrivals: Collection<SyncEnvelope> = emptyList(),
         ): SyncJournal {
             for ((id, entry) in entries) require(entry.desired.id == id) { "an entry is keyed by its record id" }
             for ((id, dependency) in conflictDependencies) {
                 require(dependency.sourceSnapshot.id == id) { "a dependency is keyed by its source id" }
             }
-            return of(HashMap(entries), HashMap(conflictDependencies), reviewedRecoveryFingerprint)
+            return of(HashMap(entries), HashMap(conflictDependencies), reviewedRecoveryFingerprint, arrivals.associateBy { it.id })
         }
 
-        /** Takes ownership of both maps. */
+        /** Takes ownership of the maps. */
         internal fun of(
             entries: Map<UUID, Entry>,
             conflictDependencies: Map<UUID, ConflictDependency>,
             reviewedRecoveryFingerprint: String?,
+            arrivals: Map<UUID, SyncEnvelope>,
         ): SyncJournal = SyncJournal(
             if (entries.isEmpty()) emptyMap() else Collections.unmodifiableMap(entries),
             if (conflictDependencies.isEmpty()) emptyMap() else Collections.unmodifiableMap(conflictDependencies),
             reviewedRecoveryFingerprint,
+            if (arrivals.isEmpty()) emptyMap() else Collections.unmodifiableMap(arrivals),
         )
 
         internal fun copyOwners(dependencies: Map<UUID, ConflictDependency>): Map<UUID, CopyOwner> {

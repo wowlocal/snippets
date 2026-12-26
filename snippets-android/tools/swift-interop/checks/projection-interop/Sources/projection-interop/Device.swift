@@ -14,6 +14,8 @@ final class Device {
     let secure: SecureSnippetStore
     let bridge: SnippetLibraryBridge
     private var engine: SyncEngine?
+    /// Why the last round stopped, in the shipping engine's words. Fictional data only, so it may be shown.
+    private(set) var haltDetail: String?
     /// The shipping iCloud transport over the Kotlin test's fake service, instead of the tool's own backend.
     var iCloud: (any SyncTransport)?
 
@@ -198,12 +200,18 @@ final class Device {
 
     // MARK: Sync, for real
 
+    /// The next launch as far as sync is concerned: only the files are left.
+    func restart() { engine = nil }
+
     func sync(over backend: InMemoryTransport, sealer: SnippetCryptoSealer) async -> String {
         let engine = self.engine ?? SyncEngine(transport: iCloud ?? backend, library: bridge, sealer: sealer, device: store.deviceID)
         self.engine = engine
+        haltDetail = nil
         switch await engine.sync() {
         case .idle: return "idle"
-        case .halted(let reason, _): return "halted.\(reason.rawValue)"
+        case .halted(let reason, let detail):
+            haltDetail = detail
+            return "halted.\(reason.rawValue)"
         case .waitingForVault: return "waitingForVault"
         case .disabled: return "disabled"
         case .syncing: return "syncing"

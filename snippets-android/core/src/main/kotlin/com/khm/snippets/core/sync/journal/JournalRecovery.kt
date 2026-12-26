@@ -29,6 +29,29 @@ internal fun JournalDraft.resetForAccountChange(
     desireEverything(current)
 }
 
+internal fun JournalDraft.resetWithinLibrary(
+    current: Map<UUID, SyncEnvelope>,
+    confirmed: SyncBase,
+    deviceId: String,
+    now: Double,
+    isRemoteCurrent: Boolean,
+    discoverSecureCarriers: Boolean,
+) {
+    val before = HashMap(entries)
+    val arriving = arrivals
+    resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers)
+    transformEntries { entry ->
+        val id = entry.desired.id
+        // A reset that is repeated after a crash finds an empty base, and the facts here.
+        val known = arrived(arriving, current[id]) ?: confirmed.envelope(id) ?: before[id]?.preReviewMergeAncestor
+        val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
+        entry.withReview(
+            ancestor = current[id], known = true,
+            preReviewMergeAncestor = known.takeIf { isRemoteCurrent }, preReviewOffer = if (isRemoteCurrent) offered else known ?: offered,
+        )
+    }
+}
+
 internal fun JournalDraft.resetForLibraryRecovery(
     current: Map<UUID, SyncEnvelope>,
     confirmed: SyncBase,
@@ -63,8 +86,9 @@ private fun JournalDraft.prepareEdgesForReset(
     }
 }
 
-/** Forgets every offer and acceptance of the graph; the frozen copies and sources stay. */
+/** Forgets every offer and acceptance of the graph, and what was arriving; the frozen copies and sources stay. */
 private inline fun JournalDraft.leaveBackendScope(change: (ConflictRequirement) -> ConflictRequirement = { it }) {
+    arrivals = emptyMap()
     for ((sourceId, edge) in dependencies.toList()) {
         put(
             sourceId,
@@ -100,6 +124,21 @@ internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
             put(id, entry.with(offered = Offered(envelope, entry.generation, version)))
         }
     }
+    // What an edge owns gets no offer, and still needs an entry for what follows.
+    for (id in dependencies.keys + dependencies.values.flatMap { edge -> edge.requirements.values.map { it.copyId } }) {
+        if (entries[id] == null) confirmed.envelope(id)?.let { put(id, Entry(it, offered = null, generation = 1)) }
+    }
+    // The base is about to lose its envelopes, and an offer does not say that the backend had
+    // it. Without this, a deletion made elsewhere loses to a record nobody has touched here.
+    // (Swift forgets it.)
+    transformEntries { entry ->
+        val known = confirmed.envelope(entry.desired.id)
+        if (known == null || entry.reviewedLocalSnapshotKnown) {
+            entry
+        } else {
+            entry.withReview(known.takeUnless { it.deleted }, known = true, preReviewMergeAncestor = known)
+        }
+    }
 }
 
 internal fun JournalDraft.reconcileReview(
@@ -126,6 +165,7 @@ internal fun JournalDraft.reconcileReview(
 private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, deviceId: String, now: Double) {
     val prior = reviewed.preRecoveryConfirmedEnvelopes
     val before = HashMap(entries)
+    val arriving = arrivals
 
     if (prior != null) {
         resetForAccountChange(reviewed.envelopes, SyncBase(envelopes = prior), deviceId, now, true)
@@ -138,7 +178,8 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val id = entry.desired.id
         val ancestor = reviewed.envelope(id)
         when {
-            ancestor != null -> entry.withReview(ancestor, known = true, prior?.get(id), before[id]?.offered?.envelope)
+            ancestor != null ->
+                entry.withReview(ancestor, known = true, arrived(arriving, ancestor) ?: prior?.get(id), before[id]?.offered?.envelope)
             // Repair reviewed an intact library, so the absence of a record that was known
             // before is a fact. A recovered library leaves it unknown.
             prior != null && (id in before || id in prior) ->
@@ -147,6 +188,10 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         }
     }
 }
+
+/** [local], when it is a fetched version that the base had no time to record. */
+private fun arrived(arrivals: Map<UUID, SyncEnvelope>, local: SyncEnvelope?): SyncEnvelope? =
+    local?.takeIf { value -> arrivals[value.id]?.let { samePayload(it, value) } == true }
 
 internal fun JournalDraft.markReviewed(envelopes: Collection<SyncEnvelope>, replacing: Boolean) {
     for (envelope in envelopes) {
@@ -174,6 +219,9 @@ internal fun JournalDraft.forgetSecure(forgottenIds: Set<UUID>) {
                 },
             )
         }
+    }
+    if (arrivals.isNotEmpty()) {
+        arrivals = arrivals.filterValues { it.id !in forgottenIds && !it.secure }.mapValues { withoutSecureCarriers(it.value) }
     }
     // Kept, such an edge would recreate what was deliberately forgotten.
     for ((sourceId, edge) in dependencies.toList()) {

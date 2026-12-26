@@ -90,6 +90,30 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
     }
 
     /**
+     * Whether [op] meets a restored conflict pair whose copy the backend has in another live
+     * version. Swift orders the pair again, and sends this device's version before the source.
+     */
+    fun meetsAPreservedCopy(op: JsonObject): Boolean = op.getValue("op").jsonPrimitive.content == "deps" && current.values.any { copy ->
+        if (copy.deleted || !ConflictCopies.hasValidConflictCopyIdentity(copy)) return@any false
+        val source = current[ConflictCopies.conflictCopyProvenance(copy)!!.sourceId]
+        val known = base.envelope(copy.id)
+        source != null && !source.deleted && journal.dependency(source.id) == null && known != null && !known.deleted &&
+            !sameVersion(copy, known) && !sameVersion(copy, journal.entry(copy.id)?.desired)
+    }
+
+    /**
+     * Whether the last operation counted a later version of a conflict copy, already
+     * confirmed, as the preservation of its frozen first version. Swift sends the first one
+     * again, over the later one.
+     */
+    fun acceptedALaterCopy(before: SyncJournal): Boolean = journal.conflictDependencies.any { (id, edge) ->
+        edge.requirements.values.any { requirement ->
+            requirement.isAccepted && before.dependency(id)?.requirements?.get(requirement.fingerprint)?.isAccepted != true &&
+                !sameVersion(requirement.snapshot, base.envelope(requirement.copyId))
+        }
+    }
+
+    /**
      * Whether the source of an edge is deleted, confirmed and without an offer. Kotlin
      * publishes the tombstone again; Swift the snapshot from before the deletion, or nothing.
      */
@@ -166,7 +190,7 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
             }
             "account" -> before.prepareForAccountChange(current, base, device, now).also { base = SyncBase.EMPTY }
             "library" -> before.prepareForNonDestructiveLibraryRecovery(current, base, device, now).also { base = SyncBase.EMPTY }
-            "rekey" -> before.prepareForTransportRekey(current, base).also { base = SyncBase(recordVersions = base.recordVersions) }
+            "rekey" -> before.prepareForTransportRekey(current, base).withReviewFactsOf(before).also { base = SyncBase(recordVersions = base.recordVersions) }
             "review" -> before.also {
                 reviewed = SyncBase(
                     envelopes = HashMap(current), journalEstablished = true, requiresNonDestructiveLibraryMerge = true,
@@ -187,6 +211,22 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
             else -> error("unknown operation $name")
         }
     }
+
+    /**
+     * A rekey here also keeps what the base had confirmed, as review facts of the entries
+     * (of an edge's records too, which have an entry only for that), and Swift forgets it. They are taken off, so that the rest of the script stays
+     * comparable; `SyncJournalTest` holds the difference.
+     */
+    private fun SyncJournal.withReviewFactsOf(before: SyncJournal): SyncJournal = SyncJournal(
+        entries.filter { (id, entry) -> before.entry(id) != null || entry.offered != null }.mapValues { (id, entry) ->
+            val old = before.entry(id)
+            SyncJournal.Entry(
+                entry.desired, entry.offered, entry.generation, old?.reviewedLocalAncestor,
+                old?.reviewedLocalSnapshotKnown ?: false, old?.preReviewMergeAncestor, old?.preReviewOffer,
+            )
+        },
+        conflictDependencies, reviewedRecoveryFingerprint, arrivals.values,
+    )
 
     private fun dump(): String {
         val lines = ArrayList<String>()

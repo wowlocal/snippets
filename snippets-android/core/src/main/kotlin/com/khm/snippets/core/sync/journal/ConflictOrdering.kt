@@ -125,9 +125,12 @@ internal fun JournalDraft.reconcileEdges(
         // Already the desired state, so the journal knows this pair; and a pair confirmed
         // as it stands was published in order before.
         val isKnown = entries[copy.id]?.let { sameVersion(it.desired, copy) } ?: false
-        isKnown || source.deleted || (
-            confirmed.recordVersion(copy.id) != null && confirmed.recordVersion(source.id) != null &&
-                sameVersion(copy, confirmed.envelope(copy.id)) && sameVersion(source, confirmed.envelope(source.id))
+        // The backend has another live version of the copy, so the losing body is safe there
+        // (see `refreshed`), and this one is an ordinary change. Swift orders the pair again.
+        val known = confirmed.envelope(copy.id)?.takeIf { !it.deleted && confirmed.recordVersion(copy.id) != null }
+        isKnown || source.deleted || known != null && (
+            !sameVersion(copy, known) ||
+                confirmed.recordVersion(source.id) != null && sameVersion(source, confirmed.envelope(source.id))
             )
     }
     for (sourceId in dependencies.keys.toList()) {
@@ -177,10 +180,20 @@ private fun refreshed(
         if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) requirement = requirement.with(hasReachedLibrary = true)
 
         // The exact frozen copy in the durable base is the preservation itself. This also
-        // heals a crash between the base and the journal; a later edit or a tombstone is
-        // never the same version.
-        if (!requirement.isAccepted && requirement.snapshot != null &&
-            sameVersion(requirement.snapshot, confirmed.envelope(requirement.copyId))
+        // heals a crash between the base and the journal.
+        //
+        // So is any other live version of the copy: its id is made from the losing version, so
+        // somebody published that one before, and what came after was done by someone who saw
+        // it. Swift sends the frozen version once more, over the later one, and then the later
+        // one again. Others take the first of the two for an edit, and two devices that do this
+        // to each other lose the later body. The same goes for a deletion, unless the copy is in
+        // this library: then the user has taken it back, and the frozen version still goes out.
+        val known = confirmed.envelope(requirement.copyId)
+        if (!requirement.isAccepted && requirement.snapshot != null && known != null &&
+            (
+                sameVersion(requirement.snapshot, known) ||
+                    requirement.offered == null && (!known.deleted || current[requirement.copyId]?.deleted != false)
+                )
         ) {
             confirmed.recordVersion(requirement.copyId)?.let {
                 requirement = requirement.with(offered = null, acceptedRecordVersion = it)
@@ -239,6 +252,15 @@ private fun refreshed(
     return dependency.with(snapshot, requirements, sourceOffered)
 }
 
+internal fun JournalDraft.noteCopiesInLibrary(ids: Set<UUID>) {
+    if (dependencies.isEmpty()) return
+    for (id in ids) {
+        val owner = ownerOf(id) ?: continue
+        val requirement = requirement(owner)
+        if (!requirement.hasReachedLibrary) put(owner, requirement.with(hasReachedLibrary = true))
+    }
+}
+
 private fun carriesVariant(source: SyncEnvelope, requirement: ConflictRequirement): Boolean = try {
     ConflictCopies.secureContentConflictVariants(source)
         .any { it.fingerprint == requirement.fingerprint && it.copyId == requirement.copyId }
@@ -263,6 +285,13 @@ private fun JournalDraft.removeIfFinished(sourceId: UUID, confirmed: SyncBase) {
     // edits and deletions that were held.
     val entry = entries[sourceId]
     if (entry != null && entry.offered == null && sameVersion(entry.desired, offered)) remove(sourceId)
+    for (requirement in dependency.requirements.values) {
+        // Only there for the ancestor (`offerConfirmedAgain`), which the base has again now.
+        val copy = entries[requirement.copyId] ?: continue
+        if (copy.reviewedLocalSnapshotKnown && copy.offered == null && sameVersion(copy.desired, confirmed.envelope(requirement.copyId))) {
+            remove(requirement.copyId)
+        }
+    }
     removeDependency(sourceId)
 }
 
@@ -344,6 +373,17 @@ internal fun JournalDraft.freezeEvidence(evidence: List<SyncEnvelope>) {
             val requirements = dependency.requirements + (provenance.fingerprint to requirement.with(snapshot = envelope))
             put(provenance.sourceId, dependency.with(requirements = requirements))
         }
+    }
+}
+
+internal fun JournalDraft.adoptPublishedCopies(fetched: Map<UUID, SyncEnvelope>) {
+    if (dependencies.isEmpty()) return
+    for (envelope in fetched.values) {
+        val owner = ownerOf(envelope.id) ?: continue
+        val requirement = requirement(owner)
+        if (requirement.isAccepted || sameVersion(requirement.snapshot, envelope) || !sameExceptSeal(requirement.snapshot, envelope)) continue
+        // An offer of the old seal cannot land any more: the backend has this one instead.
+        put(owner, requirement.with(snapshot = envelope, offered = null))
     }
 }
 

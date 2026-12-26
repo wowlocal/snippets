@@ -1,0 +1,119 @@
+package com.khm.snippets.core.sync.engine
+
+import com.khm.snippets.core.merge.MergeRandom
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Test
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.coroutines.ContinuationInterceptor
+
+/**
+ * Random histories of one to three devices on the real engine, journal, projection and
+ * merge; see [SimulatedWorld] for the faults and the oracle.
+ *
+ * `./gradlew :core:test --tests '*EngineSimulationTest*' -Pengine.simulations=20000
+ * -Pengine.threads=8` runs that many histories of every kind instead of the short default.
+ * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it.
+ */
+class EngineSimulationTest {
+
+    private val count = System.getProperty("engine.simulations")?.toLong() ?: 60
+    private val threads = System.getProperty("engine.threads")?.toInt() ?: 1
+    private val replayed = System.getProperty("engine.seed")?.toLong()
+
+    private fun simulate(
+        name: String,
+        devices: Int,
+        options: SimulatedWorld.Options,
+        steps: IntRange = 10..34,
+        converges: Boolean = true,
+    ) {
+        if (replayed != null) return println(play(name, replayed, devices, options, steps, converges).joinToString("\n"))
+        val next = AtomicLong(1)
+        val failure = AtomicReference<Throwable>()
+        val workers = List(threads) {
+            thread(name = "$name $it") {
+                while (failure.get() == null) {
+                    val seed = next.getAndIncrement()
+                    if (seed > count) break
+                    try {
+                        play(name, seed, devices, options, steps, converges)
+                    } catch (thrown: Throwable) {
+                        failure.compareAndSet(null, thrown)
+                    }
+                }
+            }
+        }
+        workers.forEach(Thread::join)
+        failure.get()?.let { throw it }
+    }
+
+    /** One history, and its log. */
+    private fun play(
+        name: String,
+        seed: Long,
+        devices: Int,
+        options: SimulatedWorld.Options,
+        steps: IntRange,
+        converges: Boolean,
+    ): List<String> {
+        val random = MergeRandom(seed * 0x5DEECE66DL + name.hashCode())
+        var world: SimulatedWorld? = null
+        try {
+            runBlocking {
+                withTimeout(60_000) {
+                    val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+                    val played = SimulatedWorld(random, NAMES.take(devices), options, dispatcher).also { world = it }
+                    played.play(steps.first + random.int(steps.last - steps.first))
+                    if (converges) played.settle() else played.runFor(rounds = 8)
+                    played.verify(expectConvergence = converges)
+                }
+            }
+        } catch (failure: Throwable) {
+            throw AssertionError("$name, seed $seed: $failure\n${world?.log?.joinToString("\n")}", failure)
+        }
+        return world!!.log
+    }
+
+    @Test fun oneDevice() = simulate("one device", 1, SimulatedWorld.Options())
+
+    @Test fun oneDeviceWithAVault() = simulate("one device with a vault", 1, SimulatedWorld.Options(secure = true))
+
+    /** One user on several devices, everything synced before the next edit: exactly the last state, whatever happened to the rounds. */
+    @Test fun takingTurns() = simulate("taking turns", 2, SimulatedWorld.Options(sequential = true), steps = 4..12)
+
+    @Test fun takingTurnsWithAVault() = simulate("taking turns, vault", 2, SimulatedWorld.Options(secure = true, sequential = true), steps = 4..12)
+
+    @Test fun twoDevicesWithoutFaults() = simulate("two devices, no faults", 2, SimulatedWorld.Options(faults = false))
+
+    @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options())
+
+    @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true))
+
+    @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60)
+
+    @Test fun threeDevicesWithAVault() = simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60)
+
+    /** New accounts, replaced remote libraries, damaged checkpoints, new keys and lost library files. */
+    @Test fun oneDeviceThroughResets() = simulate("one device, resets", 1, SimulatedWorld.Options(resets = true), steps = 15..40)
+
+    @Test fun twoDevicesThroughResets() =
+        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40)
+
+    /** Beside an app that attaches losing versions again whose copies exist already. */
+    @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
+        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45)
+
+    /**
+     * Two devices that change the tags of one record at the same time may never agree on them,
+     * in Swift as well (`docs/PLAN.md`). Every round must still end, and nothing be lost.
+     */
+    @Test fun tagEditsLoseNothing() = simulate("tags", 2, SimulatedWorld.Options(tags = true), converges = false)
+
+    private companion object {
+        val NAMES = listOf("aaaaaaa1", "bbbbbbb2", "ccccccc3")
+    }
+}

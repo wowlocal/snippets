@@ -4,6 +4,7 @@ import com.khm.snippets.core.sync.journal.SyncJournal.ConflictDependency
 import com.khm.snippets.core.sync.journal.SyncJournal.ConflictRequirement
 import com.khm.snippets.core.sync.journal.SyncJournal.CopyOwner
 import com.khm.snippets.core.sync.journal.SyncJournal.Entry
+import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
 /**
@@ -18,6 +19,8 @@ internal class JournalDraft(private val original: SyncJournal) {
     private var knownOwners: Map<UUID, CopyOwner>? = null
 
     var reviewedRecoveryFingerprint: String? = original.reviewedRecoveryFingerprint
+
+    var arrivals: Map<UUID, SyncEnvelope> = original.arrivals
 
     /** A live view. Take a copy of the keys before changing entries in a loop. */
     val entries: Map<UUID, Entry> get() = changedEntries ?: original.entries
@@ -80,10 +83,10 @@ internal class JournalDraft(private val original: SyncJournal) {
 
     fun finish(): SyncJournal {
         if (changedEntries == null && changedDependencies == null &&
-            reviewedRecoveryFingerprint == original.reviewedRecoveryFingerprint
+            reviewedRecoveryFingerprint == original.reviewedRecoveryFingerprint && arrivals === original.arrivals
         ) {
             return original
         }
-        return SyncJournal.of(entries, dependencies, reviewedRecoveryFingerprint)
+        return SyncJournal.of(entries, dependencies, reviewedRecoveryFingerprint, arrivals)
     }
 }

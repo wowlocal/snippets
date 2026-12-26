@@ -4,8 +4,8 @@ import Foundation
 // projection-interop <work directory>
 //
 // Reads one JSON object per line and answers each with one line; see `handle`. An error
-// answers `{"error": <Type.case>}` and the tool goes on. The Kotlin test
-// (`ProjectionInteropTest`) is the only client.
+// answers `{"error": <Type.case>}` and the tool goes on. The clients are three Kotlin tests:
+// `ProjectionInteropTest`, `ICloudInteropTest` and `SwiftEngineInteropTest`.
 
 guard CommandLine.arguments.count == 2 else {
     FileHandle.standardError.write(Data("usage: projection-interop <work directory>\n".utf8))
@@ -21,6 +21,9 @@ dup2(STDERR_FILENO, STDOUT_FILENO)
 
 var devices: [String: Device] = [:]
 var backend = InMemoryTransport()
+var world = EngineWorld(
+    root: work.appendingPathComponent("world", isDirectory: true), pageSize: 100,
+    sealer: SnippetCryptoSealer(keyring: SnippetCrypto.Keyring.generate(), scopeID: "sync-v1"))
 var sealer = SnippetCryptoSealer(keyring: SnippetCrypto.Keyring.generate(), scopeID: "sync-v1")
 
 func wire(_ record: WireRecord) -> Object {
@@ -106,12 +109,31 @@ func handle(_ request: Object) async throws -> Object {
         }
         devices[name] = device
         return [:]
-    case "unlock", "lock", "addKey", "edit", "read", "snapshot", "apply", "resolve", "reveal", "sync":
+    // The engine alone, on plain values.
+    case "world":
+        world = EngineWorld(
+            root: work.appendingPathComponent("world", isDirectory: true), pageSize: request["pageSize"] as? Int ?? 100, sealer: sealer,
+            iCloud: try request.optionalString("iCloudOrigin").map { ($0, try request.string("iCloudUser")) })
+        return [:]
+    case "engineFaults": try world.configure(request); return [:]
+    case "engineBackend": return try world.backend()
+    case "enginePut": try world.device(try request.string("device")).put(try parseEnvelope(try request.string("envelope"))); return [:]
+    case "engineRemove":
+        try world.device(try request.string("device")).remove(try request.id("id"), noted: request["noted"] as? Bool ?? false)
+        return [:]
+    case "engineRestart": try world.device(try request.string("device")).restart(); return [:]
+    case "engineSync":
+        guard let now = request["now"] as? Double else { throw ToolFailure(message: "missing now") }
+        return try await world.device(try request.string("device")).sync(
+            now: Date(timeIntervalSinceReferenceDate: now), followUps: request["followUps"] as? Int ?? 0)
+
+    case "unlock", "lock", "addKey", "edit", "read", "snapshot", "apply", "resolve", "reveal", "sync", "restart":
         guard let device = devices[try request.string("device")] else { throw ToolFailure(message: "no such device") }
         Device.use(device.root)
         switch operation {
         case "unlock": try await device.unlock(); return [:]
         case "lock": device.session.lock(); return [:]
+        case "restart": device.restart(); return [:]
         case "addKey": try device.addKey(try request.bytes("key")); return [:]
         case "edit": return try device.edit(request)
         case "read": return try device.read()
@@ -119,7 +141,9 @@ func handle(_ request: Object) async throws -> Object {
         case "apply": return try device.apply(request)
         case "resolve": return try device.resolve(request)
         case "reveal": return ["text": try device.secure.contentData(for: try request.id("id")).hex]
-        default: return ["state": await device.sync(over: backend, sealer: sealer)]
+        default:
+            let state = await device.sync(over: backend, sealer: sealer)
+            return ["state": state, "detail": device.haltDetail ?? NSNull()]
         }
 
     // The shared backend. Its records are sealed with the wire key both sides hold.
@@ -132,6 +156,25 @@ func handle(_ request: Object) async throws -> Object {
         return [:]
     case "fetch":
         return ["records": backend.snapshot.map { wire($0) }, "submitted": backend.submittedBatches.reduce(0) { $0 + $1.count }]
+    // The same backend as a whole transport, for a device that runs an engine of its own.
+    case "transportFetch":
+        let page = try await backend.fetchChanges(since: request.optionalString("cursor").map { SyncCursor($0) })
+        return [
+            "records": page.records.map { wire($0) }, "cursor": page.cursor?.rawValue ?? NSNull(), "hasMore": page.hasMore,
+            "isFullResync": page.isFullResync, "replacesPriorPages": page.replacesPriorPages,
+        ]
+    case "transportSubmit":
+        let submission = try await backend.submit(try request.objects("records").map { try wire($0) }, at: nil)
+        return ["results": submission.results.map { result -> Object in
+            switch result.outcome {
+            case .accepted(let rev, let version):
+                return ["id": result.id.uuidString.lowercased(), "rev": rev, "version": version.data.hex]
+            case .rejected(.conflict(let remote)):
+                return ["id": result.id.uuidString.lowercased(), "conflict": remote.map { wire($0) as Any } ?? NSNull()]
+            case .rejected:
+                return ["id": result.id.uuidString.lowercased(), "refused": true]
+            }
+        }]
     case "push":
         let submission = try await backend.submit(try request.objects("records").map { try wire($0) }, at: nil)
         return ["accepted": ids(submission.results.compactMap { result in
