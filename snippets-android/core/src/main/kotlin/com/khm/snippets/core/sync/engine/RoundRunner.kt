@@ -513,7 +513,8 @@ internal class RoundRunner(
         }
         store.persist(
             context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
-                val journal = context.journal.expectingArrivals(applicable.filter { it.id in merge.arrivals })
+                // What arrived before is there until its deletion is applied; the base settles it.
+                val journal = context.journal.expectingArrivals(applicable.filter { it.id in merge.arrivals && !it.deleted })
                 if (prepared.isEmpty()) return@computeGraph journal
                 // A copy that was deleted everywhere before its carrier came by again stays
                 // deleted: the first version is published once more, and the deletion after it.

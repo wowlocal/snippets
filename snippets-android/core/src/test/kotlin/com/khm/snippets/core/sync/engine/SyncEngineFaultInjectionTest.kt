@@ -73,6 +73,40 @@ class SyncEngineFaultInjectionTest {
         assertTrue(backend.held().getValue(id(1)).deleted)
     }
 
+    /** The same, and the process dies a second time, at any step of the round that brings the deletion. */
+    @Test fun aDeletionOfWhatArrivedBeforeACrashSurvivesASecondCrash() = engineTest {
+        var step = 0
+        var isOver = false
+        while (!isOver) {
+            step += 1
+            for (after in listOf(false, true)) {
+                val backend = InMemoryTransport()
+                backend.seed(listOf(seal(edit(id(1), b, 1_000))))
+                val device = valueDevice(a, backend)
+                device.library.afterApply = { device.disk.dieAt(1, after = false) }
+                assertFailsWith<ProcessDeath> { device.engine().sync() }
+                device.library.afterApply = {}
+                assertEquals(setOf(id(1)), device.library.envelopes.keys)
+
+                backend.seed(listOf(seal(tombstone(id(1), 2_000, b))))
+                val second = device.relaunched()
+                device.disk.dieAt(step, after)
+                try {
+                    second.sync()
+                    isOver = true
+                } catch (_: ProcessDeath) {
+                }
+                val engine = device.relaunched()
+                repeat(3) { engine.sync(bypassingBackoff = true) }
+                assertIdle(engine.state.value)
+                assertEquals(emptySet(), device.library.envelopes.keys, "step $step, after: $after")
+                assertTrue(backend.held().getValue(id(1)).deleted, "step $step, after: $after")
+                assertTrue(device.journal.isEmpty, "step $step, after: $after")
+            }
+        }
+        assertTrue(step > 6, "died at $step steps")
+    }
+
     // A commit whose reply was lost
 
     private fun afterLostReply(ancestor: String?, sent: String, then: (ValueLibrary, UUID) -> Unit, check: suspend EngineTestScope.(SyncEnvelope?, SyncEnvelope) -> Unit) =
