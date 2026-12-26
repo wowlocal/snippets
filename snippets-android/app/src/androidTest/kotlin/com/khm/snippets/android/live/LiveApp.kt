@@ -3,6 +3,7 @@ package com.khm.snippets.android.live
 import android.content.Intent
 import android.os.StrictMode
 import android.os.strictmode.Violation
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,6 +32,7 @@ import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.core.codec.SnippetLibraryCodec
+import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.state.DurableFileIo
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
@@ -40,9 +42,14 @@ import java.io.File
 import java.io.IOException
 import java.util.Collections
 
-/** A disk that can be full, for `snippets.json` only. */
-internal class FullDisk : DurableFileIo by DurableFileIo.Default {
+/** A disk that can be full, for `snippets.json` only. While it [isLocked] the library does not open. */
+internal class FullDisk(@Volatile var isLocked: Boolean = false) : DurableFileIo by DurableFileIo.Default {
     @Volatile var isFull = false
+    override fun read(file: File): FileRead {
+        // Not an `IOException`: to the store that is a damaged file, and it opens quarantined.
+        if (isLocked && file.name == "snippets.json") throw SecurityException("the storage is not ready yet")
+        return DurableFileIo.Default.read(file)
+    }
     override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) {
         if (isFull && destination.name == "snippets.json") throw IOException("no space left")
         DurableFileIo.Default.writeAtomically(data, destination, temporaryDirectory)
@@ -84,12 +91,12 @@ internal class LiveApp(
     val activity: ActivityScenario<MainActivity> get() = checkNotNull(scenario)
 
     /** A new graph on the same files. @param systemPrompt The real prompt instead of the scripted one. */
-    fun prepare(systemPrompt: Boolean = false): LiveApp = apply {
+    fun prepare(systemPrompt: Boolean = false, isLocked: Boolean = false): LiveApp = apply {
         scenario?.close()
         scenario = null
         // The process before is gone, and with it whatever it would still have written.
         disk.isFull = true
-        disk = FullDisk()
+        disk = FullDisk(isLocked)
         instrumentation.runOnMainSync {
             val previous = if (::container.isInitialized) container else null
             container = AppContainer(application, memoryDiagnostics = AppDiagnostics(diagnostics, diagnostics)) { services ->
@@ -131,8 +138,15 @@ internal class LiveApp(
 
     fun waitFor(tag: String) = waitFor(hasTestTag(tag))
 
-    fun waitFor(matcher: SemanticsMatcher) =
+    fun waitFor(matcher: SemanticsMatcher) = try {
         rule.waitUntil(TIMEOUT) { rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("${matcher.description} did not appear. On screen: ${tagsOnScreen()}", timeout)
+    }
+
+    /** Tags and places only: a text could be a code or a secret. */
+    private fun tagsOnScreen(): String = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true)
+        .fetchSemanticsNodes().joinToString { "${it.config[SemanticsProperties.TestTag]} ${it.boundsInWindow}" }
 
     fun waitForText(tag: String, text: String) = waitFor(hasTestTag(tag) and hasText(text))
 

@@ -76,7 +76,8 @@ fun SettingsHomeDestination(container: AppContainer, navigator: AppNavigator, la
 
     // Two panes never show an empty one: Sync is preselected, also after a phone grew into one.
     LaunchedEffect(layout.isTwoPane, navigator.settingsPane) {
-        if (layout.isTwoPane && navigator.settingsPane == null) navigator.openSettingsPane(SettingsSyncRoute, isTwoPane = true)
+        // While it leaves the screen it is still composed: a pane opened then would replace the editor under it.
+        if (layout.isTwoPane && navigator.isInSettings && navigator.settingsPane == null) navigator.openSettingsPane(SettingsSyncRoute, isTwoPane = true)
     }
 
     SettingsHomeScreen(

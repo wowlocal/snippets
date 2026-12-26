@@ -91,16 +91,18 @@ class SnackbarController internal constructor(
      *
      * @param actionLabel At most one action, a verb (`Undo`, `Share`).
      * @param onAction Runs at most once: it is cleared before it runs.
+     * @return completes when the snackbar has had its time or its action, and is cancelled when
+     *   something else ended it. Cancelling it removes the snackbar.
      */
     fun show(
         message: String,
         actionLabel: String? = null,
         kind: SnackbarKind = SnackbarKind.Result,
         onAction: (() -> Unit)? = null,
-    ) {
+    ): Job {
         current?.cancel()
         var pendingAction = onAction
-        current = scope.launch {
+        val showing = scope.launch {
             hostState.currentSnackbarData?.dismiss()
             val result = when {
                 kind == SnackbarKind.Progress -> hostState.showSnackbar(message, duration = SnackbarDuration.Indefinite)
@@ -118,6 +120,13 @@ class SnackbarController internal constructor(
                 action?.invoke()
             }
         }
+        current = showing
+        return showing
+    }
+
+    /** Waits until no snackbar is showing. */
+    suspend fun awaitQuiet() {
+        while (true) (current?.takeIf { it.isActive } ?: return).join()
     }
 
     /** Removes the current snackbar, for example when its progress ended without a result. */

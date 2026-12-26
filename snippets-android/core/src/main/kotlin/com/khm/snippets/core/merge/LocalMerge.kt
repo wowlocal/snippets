@@ -176,7 +176,26 @@ object LocalMerge {
             )
         }
 
-        val localWins = localOutranksRemote(local, remote)
+        return mergeLive(base, local, remote, localWins = localOutranksRemote(local, remote))
+    }
+
+    /**
+     * An [edit] of [base] that the user made on screen, onto what the library holds by now. The
+     * rules are [mergeRecord]'s, except that the edit is the later change whatever the clocks say:
+     * the user goes on typing in it. A body it goes over becomes a conflict copy. Not in Swift,
+     * whose editors write every keystroke into the store before a round can.
+     *
+     * @param current `null` when the snippet is gone, by nobody's doing on this device: an edit
+     *   beats a delete.
+     * @return the record to store, `null` for none, and the losing body.
+     */
+    fun mergeEdit(base: Snippet, edit: Snippet, current: Snippet?): Pair<Snippet?, Snippet?> = when {
+        current == null -> Pair(edit.takeUnless { payloadEquals(base, it) }, null)
+        payloadEquals(edit, current) -> Pair(current, null)
+        else -> mergeLive(base, edit, current, localWins = true)
+    }
+
+    private fun mergeLive(base: Snippet?, local: Snippet, remote: Snippet, localWins: Boolean): Pair<Snippet, Snippet?> {
         val (content, copy) = mergeContent(base, local, remote, localWins)
         val survivor = local.copy(
             name = FieldMerge.mergeScalar(base?.name, local.name, remote.name, localWins),
@@ -191,6 +210,20 @@ object LocalMerge {
         )
         return Pair(survivor, copy)
     }
+
+    /**
+     * [typed] as a copy beside the record [recordId], which has moved into the vault. Its id comes
+     * from the text alone, so text that is offered again is the same copy: the first of
+     * [typedCopyIds] that is free or still has this text.
+     */
+    fun typedCopy(recordId: UUID, typed: Snippet, now: Double, id: UUID = typedCopyId(recordId, typed.content)): Snippet =
+        conflictCopy(recordId, typed.copy(updatedAt = now)).copy(id = id)
+
+    fun typedCopyId(recordId: UUID, content: String): UUID = typedCopyIds(recordId, content).first()
+
+    /** The ids for copies of [content], in order: the user may have edited the copy that has the first. */
+    fun typedCopyIds(recordId: UUID, content: String): Sequence<UUID> =
+        generateSequence(DeterministicUuid.make(recordId, "typed|$content")) { DeterministicUuid.make(it, "typed|$content") }
 
     /**
      * Which side outranks the other, computed the same way by both: the later
@@ -236,18 +269,20 @@ object LocalMerge {
 
         val winner = if (localWins) local else remote
         val loser = if (localWins) remote else local
-        val copy = loser.copy(
-            id = conflictCopyId(local.id, loser),
-            name = ConflictCopies.conflictName(loser.displayName, loser.updatedAt),
-            // Two live snippets may never share a keyword, and the copy must never be
-            // reachable by typing.
-            keyword = "",
-            isEnabled = false,
-            isPinned = false,
-            tags = SnippetTagging.normalizedTags(loser.tags + "conflict"),
-        )
-        return Pair(winner.content, copy)
+        return Pair(winner.content, conflictCopy(local.id, loser))
     }
+
+    /** [loser] as a record of its own beside the one with id [recordId]. */
+    fun conflictCopy(recordId: UUID, loser: Snippet): Snippet = loser.copy(
+        id = conflictCopyId(recordId, loser),
+        name = ConflictCopies.conflictName(loser.displayName, loser.updatedAt),
+        // Two live snippets may never share a keyword, and the copy must never be
+        // reachable by typing.
+        keyword = "",
+        isEnabled = false,
+        isPinned = false,
+        tags = SnippetTagging.normalizedTags(loser.tags + "conflict"),
+    )
 
     /**
      * The id of the local-file conflict copy of [loser] in a record with id [recordId]:

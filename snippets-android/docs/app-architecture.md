@@ -127,14 +127,14 @@ screens:
 | Member | What the screens rely on |
 |---|---|
 | `status` | `provider` is the selected one, else the connected one; `connections` has all of them. "Local only" is `isEnabled = false`. A choice that cannot be read is `CannotStart(SelectionUnreadable)` with sync off, and is shown |
-| `status.state` | One to one from `SyncEngineState`; codes go through unchanged. `git_http_5xx`, `git_network*` and the like are `Offline`, never an attention state |
-| `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop |
+| `status.state` | One to one from `SyncEngineState`; codes go through unchanged. `git_http_5xx`, `git_network*` and the like are `Offline`, never an attention state. `Idle` with a date is "synced", and only when every local change is confirmed or named as held: what a provider put off (`RateLimited`) or left out is `Offline`, tried again by itself at the time it asked for |
+| `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop. A reviewed deletion is over once it is saved here, whatever fails after that. When the user has to sign in before it can begin, `status.state` says that, and the question comes back afterwards |
 | `status.heldSnippets` | What is too large to go out while everything else is synced. The Sync pane names the snippets and opens them |
 | `VaultWait` | `SecureConflict` when the key is here; else `GitVaultNotSetUp` or `ICloudVaultNotLinked` |
 | `syncNow` | One round now, not paced, returns when it has ended |
 | `setEnabled(false)` | Succeeds when nothing uses the provider's key or session any more; after a failure sync is still on |
-| `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)`. `DestinationRefused` left everything as it was and says what the refused provider would show |
-| `connectionsChanged` | Reads the connections again and opens a new transport if the active one changed |
+| `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)`. A part sent is no success: the switch stays unfinished until the rest has gone out. `DestinationRefused` left everything as it was and says what the refused provider would show |
+| `connectionsChanged` | Reads the connections again and opens a new transport if the active one changed, which begins with a round: no `syncNow` after it. While another change is at work it returns, and the new connection is used right after that change |
 
 What the setup of a Git library asks of sync (`GitSyncCoordination`) is the coordinator itself, which
 `CoreSync.open` returns. The setup calls it while it holds the vault's turn
@@ -289,7 +289,11 @@ one `EncryptedBackupService` on one storage root, `noBackupFilesDir/Library`, la
 - **A change** is in the snapshot when the call returns. The editor hands text over after 300 ms
   without a keystroke, and after 2 s at the latest; the store writes it at once. `saveProblem` is
   set while accepted changes cannot be written: both screens show a banner until it is over.
-- **Leaving the foreground** (`AppContainer.onAppBackgrounded`): every open editor saves
+- **What the editors have not saved yet** is in `UnsavedTexts` (`feature.editor`), one `UnsavedText`
+  per snippet and in memory only. It outlives the screen, offers refused text again, and the next
+  editor of the snippet shows it. Times are measured with `AppContainer.clock`, which counts deep
+  sleep, and asked again in `onAppForegrounded`.
+- **Leaving the foreground** (`AppContainer.onAppBackgrounded`): all of that is saved
   (`PendingEdits`), the store flushes, the vault locks (after 2 s even if the disk does not answer),
   then `SyncSchedule.pushSoon` for a change that waits. Sync itself hears of it first and stops polling.
 - **The vault.** Nothing touches the session on the main thread; it blocks on files and on the
@@ -300,6 +304,12 @@ one `EncryptedBackupService` on one storage root, `noBackupFilesDir/Library`, la
 - **What an earlier run could not save** is offered by `UnsavedHost` (`feature.unsaved`).
 - **A quarantined library** stays quarantined until `Check Again`, which only the
   coordinator does: the engine's when a provider's files exist, its own otherwise.
+- **Starting empty** (`LibraryRepository.startEmpty`) looks for a file and writes the empty one in one
+  step under the store's lock. A file that can be read is never replaced, a damaged one is moved
+  aside first. Check Again then puts up the fence for every provider (`fences`): what is
+  missing now is fetched, and never sent as a deletion.
+- **A library that did not open** (no storage yet, a full disk) is opened again when the app comes to
+  the front, and by the next work that WorkManager runs in the same process.
 
 `BuildVariant` is the one difference between build types. Debug builds run StrictMode and read the
 launch extras; release builds have neither, and no fake.

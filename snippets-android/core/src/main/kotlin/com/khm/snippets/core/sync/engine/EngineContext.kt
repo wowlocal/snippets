@@ -47,11 +47,15 @@ internal class EngineContext(
     suspend fun sendable(): List<SyncEnvelope> =
         compute { journal.pending(base).filterNot(ConflictCopies::exceedsWireBudget) }
 
-    /** The records this device has something to send of and cannot. */
-    suspend fun heldBack(): Map<UUID, SyncHoldReason> = compute {
+    /**
+     * The records this device has something to send of and cannot.
+     *
+     * @param known what the round holds back for another reason. More can wait behind it.
+     */
+    suspend fun heldBack(known: Map<UUID, SyncHoldReason> = emptyMap()): Map<UUID, SyncHoldReason> = compute {
         val unsent = journal.entries.values.map { it.desired }.filter { !it.deleted && !sameVersion(it, base.envelope(it.id)) }
-        val held = HashMap<UUID, SyncHoldReason>()
-        for (envelope in unsent) if (RemoteMerge.isTooLargeToSend(envelope)) held[envelope.id] = SyncHoldReason.RECORD_TOO_LARGE
+        val held = HashMap(known)
+        for (envelope in unsent) if (RemoteMerge.isTooLargeToSend(envelope)) held.putIfAbsent(envelope.id, SyncHoldReason.RECORD_TOO_LARGE)
         if (held.isEmpty()) return@compute held
 
         // First the copies of a conflict go out, then its source, and then what became of the
@@ -70,13 +74,46 @@ internal class EngineContext(
 
     /** Whether the journal has something for the backend that is not [heldBack], and nothing held is in front of it. */
     suspend fun hasUnsentChanges(): Boolean {
-        val held = heldBack().keys + held.value.keys
-        return compute {
-            journal.entries.keys.any { it !in held } || journal.conflictDependencies.any { (sourceId, edge) ->
-                sourceId !in held && edge.requirements.values.none { !it.isAccepted && it.copyId in held }
+        val held = heldNow()
+        return compute { journal.entries.keys.any { it !in held } || journal.conflictDependencies.keys.any { it !in held } }
+    }
+
+    /** [heldBack] and what the backend refused for its size, with every record that is behind one of them. */
+    private suspend fun heldNow(): Set<UUID> {
+        val held = HashSet(heldBack().keys + held.value.keys)
+        do {
+            val before = held.size
+            for ((sourceId, edge) in journal.conflictDependencies) {
+                val copies = edge.requirements.values
+                // The source also when it is confirmed as it is and only goes out once more, without the losing version.
+                if (copies.any { !it.isAccepted && it.copyId in held }) held += sourceId
+                // What became of a copy since, also its deletion, goes out after the source.
+                if (sourceId in held) copies.filter { it.isAccepted }.mapTo(held) { it.copyId }
             }
+        } while (held.size > before)
+        return held
+    }
+
+    /**
+     * Whether something [round] knew of, or made of what it fetched, is neither confirmed nor held,
+     * whatever the backend answered. What the user did since is not meant: the next round has its
+     * own time.
+     */
+    suspend fun isLeftOver(round: RoundOutcome): Boolean {
+        val held = heldNow()
+        return compute {
+            journal.entries.values.map { it.desired }.any {
+                it.id !in held && (it.id in round.refused || it.id in round.changed || sameVersion(it, round.known[it.id]))
+            } || journal.conflictDependencies.any { (sourceId, edge) -> sourceId !in held && isUnfinished(sourceId, edge) }
         }
     }
+
+    /**
+     * Whether a copy of the conflict has not arrived, or its source still goes out without the losing
+     * version. An edge whose source nobody has any more waits for nothing this device could send.
+     */
+    private fun isUnfinished(sourceId: UUID, edge: SyncJournal.ConflictDependency): Boolean =
+        !edge.copiesAccepted || journal.entry(sourceId) != null || base.envelope(sourceId) != null
 
     /** The library as it is now, projected against everything the journal knows. */
     suspend fun readLibrary(): SyncLibrarySnapshot = library.snapshot(store.knowledge())
@@ -129,8 +166,8 @@ internal class Approvals {
     var deletion: RecoveryContext.MassDeletion? = null
 
     /**
-     * The stop [deletion] was approved for. It stays on disk until the whole round is
-     * durable; otherwise a crash halfway would leave a smaller rest that no longer stops.
+     * The stop [deletion] was approved for. It stays on disk until all that was fetched is
+     * applied and durable; otherwise a crash halfway would leave a smaller rest that no longer stops.
      */
     var deletionInFlight: Halt? = null
 
@@ -140,10 +177,14 @@ internal class Approvals {
     /** The deletion stop that belongs to the round now running, whatever is allowed about it. */
     val deletionReview: Halt? get() = deletionInFlight ?: deletionRefresh
 
-    fun clear() {
-        reset = null
+    fun finishDeletion() {
         deletion = null
         deletionInFlight = null
         deletionRefresh = null
+    }
+
+    fun clear() {
+        reset = null
+        finishDeletion()
     }
 }

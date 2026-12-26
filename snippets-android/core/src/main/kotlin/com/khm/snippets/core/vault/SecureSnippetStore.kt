@@ -24,6 +24,9 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
+import com.khm.snippets.core.crypto.DeterministicUuid
+import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.LocalMerge
 
 /**
  * Owns `Vault/vault.json`: the secure snippets, and the moves in and out of it
@@ -1354,6 +1357,169 @@ class SecureSnippetStore(
             )
         }
     }
+
+    /**
+     * What a body was typed over.
+     *
+     * @param contentHash [VaultRecord.contentHash] of the version the user saw. The hash is keyed, so
+     *   after the vault was sealed for another key no version equals it, and a save then keeps the
+     *   stored body as a copy even when it is the one that was seen. That is left so: nothing is
+     *   lost, the copy is as secure as the snippet, and the seen body is not here to compare.
+     * @param shell the snippet around it, for a record that is not here any more.
+     */
+    class BodyBase(val contentHash: String, val shell: Snippet) {
+        override fun toString(): String = "BodyBase(redacted)"
+    }
+
+    /**
+     * [setContent] for text that waited on screen while sync could change the vault underneath it.
+     * No body is lost, by the rules of the merge: a version nobody has seen here becomes a secure
+     * conflict copy, and typing for a record that was deleted meanwhile brings it back. If it was
+     * made ordinary, the typing becomes a secure copy beside it. So it does when the newer version
+     * does not open here: that record stays as it is. Text that equals what was seen is no edit and
+     * writes nothing. Not in Swift, where such typing goes over the newer version.
+     *
+     * @return the hash of [content], for the next [base].
+     */
+    @Throws(Failure::class, VaultSession.Failure::class, SnippetCrypto.Failure::class)
+    fun setContent(content: String, id: UUID, base: BodyBase): String {
+        val document = requireDocument()
+        val plaintext = Utf8.encode(content)
+        try {
+            keyring(document).use { ring ->
+                val hash = SnippetCrypto.contentHash(plaintext, ring)
+                if (hash == base.contentHash) return hash
+                val typed = Typed(plaintext, hash, base, document, ring)
+                try {
+                    if (document.record(id) == null) throw Failure.NoSuchRecord()
+                    mutateVault { vault -> withTyped(vault, id, typed) ?: throw Failure.NoSuchRecord() }
+                } catch (_: Failure.NoSuchRecord) {
+                    // Gone, perhaps only since the lock was free.
+                    addMissing(id, typed)
+                }
+                return hash
+            }
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    /**
+     * Keeps the body of [typed] as a secure conflict copy beside the record [id]: text that was
+     * typed into an ordinary snippet which has moved into the vault since. Text that is there
+     * already, in the record or in such a copy, is not added again.
+     *
+     * @param isOrdinary whether an id belongs to an ordinary snippet: such a copy may have been made
+     *   ordinary, and no id may be in both files.
+     */
+    @Throws(Failure::class, VaultSession.Failure::class, SnippetCrypto.Failure::class)
+    fun addTypedCopy(id: UUID, typed: Snippet, isOrdinary: (UUID) -> Boolean = { false }) {
+        val document = requireDocument()
+        val plaintext = Utf8.encode(typed.content)
+        try {
+            keyring(document).use { ring ->
+                val hash = SnippetCrypto.contentHash(plaintext, ring)
+                mutateVault { vault ->
+                    requireSameVault(vault, document)
+                    if (vault.record(id)?.contentHash == hash) vault else vault.withTypedCopy(id, typed, plaintext, hash, ring, isOrdinary)
+                }
+            }
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    /** A body on its way into the vault that [document] was, with what it was typed over. */
+    private class Typed(
+        val plaintext: ByteArray,
+        val hash: String,
+        val base: BodyBase,
+        val document: VaultDocument,
+        val ring: SnippetCrypto.Keyring,
+    )
+
+    /** As in [setContent]: ciphertext for one vault never goes into another. */
+    private fun requireSameVault(vault: VaultDocument, sealedFor: VaultDocument) {
+        if (vault.kid != sealedFor.kid || vault.vaultSalt != sealedFor.vaultSalt) throw Failure.SetupChanged()
+    }
+
+    /** [vault] with [typed] over its record [id]; `null` when it has none. */
+    private fun withTyped(vault: VaultDocument, id: UUID, typed: Typed): VaultDocument? {
+        requireSameVault(vault, typed.document)
+        val current = vault.record(id) ?: return null
+        val copy = if (current.contentHash == typed.base.contentHash || current.contentHash == typed.hash) {
+            null
+        } else {
+            conflictCopy(current, vault, typed.ring) ?: return vault.withTypedCopy(id, typed.base.shell, typed.plaintext, typed.hash, typed.ring)
+        }
+        val sealed = SnippetCrypto.seal(typed.plaintext, context(id, vault), typed.ring)
+        val edited = current.copy(sealed = sealed, contentHash = typed.hash, updatedAt = now(), hlc = nextClock())
+        val records = vault.records.map { if (it.id == id) edited else it }
+        return vault.copy(records = if (copy == null || vault.record(copy.id) != null) records else records + copy)
+    }
+
+    /** `null` when the body of [loser] does not open. */
+    private fun conflictCopy(loser: VaultRecord, vault: VaultDocument, ring: SnippetCrypto.Keyring): VaultRecord? {
+        val copyId = conflictCopyId(loser.id, loser.contentHash, loser.updatedAt)
+        val (sealed, hash) = try {
+            resealUnderAnotherId(loser.sealed, vault.kid, loser.id, copyId, ring, loser.contentHash)
+        } catch (_: SnippetCrypto.Failure) {
+            null
+        } ?: return null
+        return asConflictCopy(copyId, loser.shell, hash, sealed)
+    }
+
+    /**
+     * The id comes from the text alone, so text that is offered again is the same copy: the first id
+     * that is free or whose record still has this text. The user may have edited the one before.
+     */
+    private fun VaultDocument.withTypedCopy(
+        id: UUID,
+        shell: Snippet,
+        plaintext: ByteArray,
+        hash: String,
+        ring: SnippetCrypto.Keyring,
+        isOrdinary: (UUID) -> Boolean = { false },
+    ): VaultDocument {
+        val copyId = LocalMerge.typedCopyIds(id, hash).first { candidate ->
+            val existing = record(candidate)
+            if (existing != null) existing.contentHash == hash else !isOrdinary(candidate)
+        }
+        if (record(copyId) != null) return this
+        val sealed = SnippetCrypto.seal(plaintext, context(copyId, this), ring)
+        return copy(records = records + asConflictCopy(copyId, shell.copy(updatedAt = now()), hash, sealed))
+    }
+
+    private fun addMissing(id: UUID, typed: Typed) {
+        runTransaction(::setDocument) { contents ->
+            val vault = contents.vault ?: throw Failure.SetupChanged()
+            requireSameVault(vault, typed.document)
+            val shell = typed.base.shell
+            val next = when {
+                contents.snippets.any { it.id == id } ->
+                    vault.withTypedCopy(id, shell, typed.plaintext, typed.hash, typed.ring) { copy -> contents.snippets.any { it.id == copy } }
+                // It may have come back since.
+                else -> withTyped(vault, id, typed) ?: vault.copy(
+                    records = vault.records + VaultRecord(
+                        id = id, name = shell.name, keyword = shell.normalizedKeyword, tags = SnippetTagging.normalizedTags(shell.tags),
+                        isEnabled = shell.isEnabled, isPinned = shell.isPinned, createdAt = shell.createdAt, updatedAt = now(), hlc = nextClock(),
+                        contentHash = typed.hash, sealed = SnippetCrypto.seal(typed.plaintext, context(id, vault), typed.ring),
+                    ),
+                )
+            }
+            contents.change(vault = next)
+        }
+        notifyChanged()
+    }
+
+    private fun conflictCopyId(id: UUID, hash: String, updatedAt: Double): UUID =
+        DeterministicUuid.make(id, "conflict|$hash|${AppleTime.hlcMillis(updatedAt)}")
+
+    private fun asConflictCopy(id: UUID, loser: Snippet, hash: String, sealed: String) = VaultRecord(
+        id = id, name = ConflictCopies.secureConflictName(loser.name, loser.updatedAt), keyword = "",
+        tags = SnippetTagging.normalizedTags(loser.tags + "conflict"), isEnabled = false, isPinned = false,
+        createdAt = loser.createdAt, updatedAt = loser.updatedAt, hlc = nextClock(), contentHash = hash, sealed = sealed,
+    )
 
     /** Renames, retags, enables, pins. No key required. A `null` argument leaves that field alone. */
     @Throws(Failure::class)

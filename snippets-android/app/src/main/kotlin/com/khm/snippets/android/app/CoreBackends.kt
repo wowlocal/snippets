@@ -90,7 +90,9 @@ class CoreBackends(
     private val keys: VaultKeyStore by lazy { vaultKeys ?: services.vaultKeys }
 
     internal val store = LibraryStore(locations, services.scope, dispatchers.io, io, timing, monotonicMillis = services.clock::nowMillis)
-    private val repository = CoreLibraryRepository(store, services.scope, services.diagnostics, dispatchers.default)
+    private val repository: CoreLibraryRepository = CoreLibraryRepository(
+        store, services.scope, { id, typed -> secureVault.keepIfOpen(id, typed) }, services.diagnostics, dispatchers.default,
+    )
     private val linking: CoreICloudLinking? = build.iCloud?.let { apple ->
         CoreICloudLinking(
             client = CloudKitWebClient(
@@ -109,7 +111,7 @@ class CoreBackends(
         readConnections = ::connections,
     )
     override val sync: SyncController get() = coreSync
-    private val secureVault = CoreSecureVault(
+    private val secureVault: CoreSecureVault = CoreSecureVault(
         store = store,
         keyStore = LazyVaultKeyStore { keys },
         prompt = services.vaultAuthenticator,
@@ -202,7 +204,12 @@ class CoreBackends(
 
     override suspend fun onLibrarySaved() = coreSync.pushSoon()
 
-    override suspend fun runSyncTask(task: SyncTask): Boolean = coreSync.run(task)
+    override suspend fun runSyncTask(task: SyncTask): Boolean {
+        // The start of the process opened the library, or could not. Nobody comes to the front here,
+        // and the next attempt of this work may well run in the same process.
+        if (!backups.isCompleted) open()
+        return coreSync.run(task)
+    }
 
     companion object {
         /**

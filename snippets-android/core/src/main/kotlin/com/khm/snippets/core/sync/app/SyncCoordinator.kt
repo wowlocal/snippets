@@ -129,6 +129,10 @@ class SyncCoordinator(
     private var unsavedHalt: SyncEngineState.Halted? = null
     private var savingOff: Job? = null
 
+    /** A connection was changed and [session] was not opened again since. */
+    private var hasNewConnection = false
+    private var reconnecting: Job? = null
+
     private var lastRecorded: DiagnosticEvent.SyncState? = null
 
     /** What a switch that has not been committed yet is going to. */
@@ -267,7 +271,7 @@ class SyncCoordinator(
             isStarting = false
             publish()
         }
-        if (issue == SyncStartIssue.TEMPORARY) retryStart = scope.launch(dispatchers.confined) {
+        if (issue?.mayPass == true) retryStart = scope.launch(dispatchers.confined) {
             delay(START_RETRY_MILLIS)
             retryStart = null
             startIfNeeded()
@@ -464,14 +468,19 @@ class SyncCoordinator(
 
     // The app's life
 
-    /** The library is open. Sync begins, if it is on. */
-    suspend fun start() {
+    /**
+     * The library is open. Sync begins, if it is on.
+     *
+     * @param isForeground as for [setForeground], which would begin a second round after this one.
+     */
+    suspend fun start(isForeground: Boolean = false) {
+        withContext(dispatchers.confined) { isInForeground = isForeground }
         changes.onChange = { origin ->
             // Under the store's lock: only a message to the confined dispatcher.
             if (origin != ChangeOrigin.REMOTE_SYNC) scope.launch(dispatchers.confined) { session?.libraryChanged() }
         }
         scope.launch(dispatchers.confined) {
-            store.state.map { it.phase }.distinctUntilChanged().drop(1).collect { publish() }
+            store.state.map { it.phase to it.isMissing }.distinctUntilChanged().drop(1).collect { publish() }
         }
         scope.launch(dispatchers.confined) {
             vaultSession.state.map { it == VaultSession.State.UNLOCKED }.distinctUntilChanged().drop(1).collect { vaultChanged() }
@@ -544,7 +553,7 @@ class SyncCoordinator(
         if (session == null) startIfNeeded()?.await()
         val current = session ?: return@withContext !selection.current.isEnabled || isSettled(issue)
         // The one that runs may have read the library before the last change. And a round may end in
-        // sync with something left for the next: the losing side of a conflict is sent first.
+        // sync with something left for the next: what was typed while it ran.
         current.finishRunning()
         if (current.hasWaitingChange) current.request().await()
         for (attempt in 1 until SETTLING_ROUNDS) {
@@ -570,15 +579,18 @@ class SyncCoordinator(
     }
 
     /** Sync did not start, and trying again changes nothing. No issue: somebody is still at it. */
-    private fun isSettled(issue: SyncStartIssue?): Boolean = unsavedHalt != null || issue != null && issue != SyncStartIssue.TEMPORARY
+    private fun isSettled(issue: SyncStartIssue?): Boolean = unsavedHalt != null || issue != null && !issue.mayPass
+
+    /** It goes away by itself: the disk is free again, or the key store of the system answers. */
+    private val SyncStartIssue.mayPass: Boolean get() = this == SyncStartIssue.TEMPORARY || this == SyncStartIssue.KEY_UNREADABLE
 
     // What the user asks for
 
     /** One round now, whatever was waiting. */
     suspend fun syncByHand(): SyncActionResult = withContext(dispatchers.confined) {
-        if (session == null) startIfNeeded()
-        val round = session?.request(bypassesBackoff = true) ?: return@withContext SyncActionResult.NotRunning
-        answer(round)
+        // What starts now begins with a round, and that is the one.
+        val first = if (session == null) startIfNeeded() else null
+        answer(first ?: session?.request(bypassesBackoff = true) ?: return@withContext SyncActionResult.NotRunning)
     }
 
     /** What [round] ends with, once [status] says so too. */
@@ -592,7 +604,10 @@ class SyncCoordinator(
         if (end.state is SyncEngineState.Idle && end.state.lastSync != null) SyncActionResult.Done else SyncActionResult.NotSynced
 
     /** Turning sync on merges this library with the provider's. Turning it off changes neither. */
-    suspend fun setEnabled(isEnabled: Boolean): SyncActionResult = exclusively {
+    suspend fun setEnabled(isEnabled: Boolean): SyncActionResult = turn(isEnabled) {}
+
+    /** @param onOpened given the round sync begins with, if it was not on already. */
+    private suspend fun turn(isEnabled: Boolean, onOpened: (Deferred<SyncSession.RoundEnd>?) -> Unit): SyncActionResult = exclusively {
         val current = selection.current
         when {
             isEnabled && (current.provider == null || !selection.isReadable) -> SyncActionResult.NotRunning
@@ -607,7 +622,7 @@ class SyncCoordinator(
             else -> {
                 passUnsavedHalt()
                 close()
-                openAndSync()
+                onOpened(openAndSync())
                 SyncActionResult.Done
             }
         }
@@ -634,8 +649,9 @@ class SyncCoordinator(
      */
     suspend fun switchTo(target: SyncProviderId, onPhase: (SyncSwitchPhase) -> Unit = {}): SyncActionResult = withContext(dispatchers.confined) {
         if (selection.isReadable && selection.current.provider == target) {
-            setEnabled(true).let { if (it != SyncActionResult.Done) return@withContext it }
-            return@withContext syncByHand()
+            var first: Deferred<SyncSession.RoundEnd>? = null
+            turn(isEnabled = true) { first = it }.let { if (it != SyncActionResult.Done) return@withContext it }
+            return@withContext first?.let { answer(it) } ?: syncByHand()
         }
         val phases = SwitchPhases(onPhase)
         try {
@@ -753,14 +769,29 @@ class SyncCoordinator(
     /**
      * A connection was made, renewed, changed or removed while sync ran, was off, or could not
      * start. An open one is opened again also at the same location: it has the old credentials.
+     * That begins with a round. While something else has the session for long, it is done afterwards,
+     * and also when the caller is cancelled while it waits: a screen may be gone by then.
      */
-    suspend fun connectionsChanged() {
-        exclusively {
+    suspend fun connectionsChanged(): Unit = withContext(dispatchers.confined) {
+        hasNewConnection = true
+        scope.launch(dispatchers.confined) {
+            if (useNewConnection() || reconnecting?.isActive == true) return@launch
+            reconnecting = scope.launch(dispatchers.confined) {
+                while (hasNewConnection) useNewConnection()
+            }
+        }.join()
+    }
+
+    /** @return `false` when something else had the session all the time. */
+    private suspend fun useNewConnection(): Boolean = exclusively {
+        if (hasNewConnection) {
+            hasNewConnection = false
             leaveRemovedProvider()
             reopen()
             publish()
         }
-    }
+        true
+    } == true
 
     // The setup of a Git library
 

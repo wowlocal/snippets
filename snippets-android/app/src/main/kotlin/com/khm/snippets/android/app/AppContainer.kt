@@ -23,6 +23,8 @@ import com.khm.snippets.android.data.VaultLockCause
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.core.CoreLibraryQueryEngine
 import com.khm.snippets.android.data.core.CoreSnippetResolver
+import com.khm.snippets.android.feature.editor.EditorNotices
+import com.khm.snippets.android.feature.editor.UnsavedTexts
 import com.khm.snippets.android.feature.git.GitCodePresenter
 import com.khm.snippets.android.feature.git.GitFlow
 import com.khm.snippets.android.feature.icloud.ICloudFlow
@@ -63,10 +65,10 @@ import com.khm.snippets.core.vault.VaultKeyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import com.khm.snippets.android.platform.WindowFocus
 
 /**
  * The app's object graph, built once per process by [com.khm.snippets.android.SnippetsApplication]
@@ -100,8 +102,7 @@ class AppContainer(
     val incoming = IncomingRequests()
     val pendingEdits = PendingEdits()
 
-    /** The activity window has focus: only then does Android answer a clipboard read. */
-    val windowFocus = MutableStateFlow(false)
+    val windowFocus = WindowFocus()
 
     private val privateFolder = privateFolder(appContext)
     private val diagnosticsLog = if (memoryDiagnostics != null) {
@@ -167,7 +168,10 @@ class AppContainer(
     val timeFormatter: TimeFormatter = AndroidTimeFormatter(appContext)
     val shareSheet: ShareSheet = AndroidShareSheet(appContext)
     val documents: Documents = AndroidDocuments(appContext, dispatchers.io)
-    val operations = SnippetOperations(library, vault, resolver, clipboard, recoveryKeys, appScope, diagnostics)
+    val operations = SnippetOperations(library, vault, resolver, clipboard, recoveryKeys, appScope, diagnostics, windowFocus::await)
+
+    val editorNotices = EditorNotices(settings, library, appScope)
+    val unsavedTexts = UnsavedTexts(library, vault, operations, editorNotices, appScope, clock, pendingEdits)
 
     /** What the library is told by content from outside: clear the query, focus the search field. */
     val libraryCommands = LibraryCommands()
@@ -208,6 +212,7 @@ class AppContainer(
     fun onAppForegrounded() {
         isInForeground = true
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.BECAME_ACTIVE))
+        unsavedTexts.onForegrounded()
         appScope.launch { backends.onForegrounded() }
     }
 

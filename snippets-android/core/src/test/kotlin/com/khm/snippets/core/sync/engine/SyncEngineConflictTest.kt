@@ -26,6 +26,7 @@ import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -304,8 +305,28 @@ class SyncEngineConflictTest {
         val edited = conflict.editedCopy()
         for (incoming in listOf(listOf(conflict.winning, edited), listOf(edited, conflict.winning))) {
             val result = fetch(conflict.ancestor, conflict.losing, incoming)
-            assertIdle(result.state)
+            // The copy goes out once more before its edit is taken for known, and all offers were put off.
+            assertIs<SyncEngineState.Offline>(result.state)
             assertEquals(libraryOf(conflict.winning, edited), result.device.library.envelopes, "the order of arrival decides nothing")
+        }
+    }
+
+    /** The same as the app runs it: nothing of it is left to be sent, and no pause is needed to find out. */
+    @Test fun anEditedCopyIsTakenForKnownInTheSameSync() = engineTest {
+        val conflict = PlainConflict(sourceId)
+        for (isCopyFirst in listOf(false, true)) {
+            val backend = InMemoryTransport()
+            backend.seed(listOf(seal(conflict.ancestor)))
+            val device = valueDevice(a, backend)
+            val engine = device.engine(followUpRounds = SyncEngine.PRODUCTION_FOLLOW_UP_ROUNDS)
+            assertIdle(engine.sync())
+            device.library.put(conflict.losing)
+            val incoming = listOf(conflict.winning, conflict.editedCopy())
+            backend.seed((if (isCopyFirst) incoming.reversed() else incoming).map { seal(it) })
+            assertIdle(engine.sync())
+            assertEquals(incoming.toSet(), backend.held().values.toSet())
+            assertEquals(libraryOf(conflict.winning, conflict.editedCopy()), device.library.envelopes)
+            assertTrue(device.journal.isEmpty)
         }
     }
 

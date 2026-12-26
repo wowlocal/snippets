@@ -278,7 +278,7 @@ class IncomingViewModel(
                     libraryCommands = container.libraryCommands,
                     readClipboard = {
                         // Android answers clipboard reads only to a window with focus.
-                        container.windowFocus.first { it }
+                        container.windowFocus.isFocused.first { it }
                         container.clipboard.readText()
                     },
                     diagnostics = container.diagnostics,

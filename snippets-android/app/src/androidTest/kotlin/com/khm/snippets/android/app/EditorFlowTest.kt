@@ -33,6 +33,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.fake.FakeSecureRecord
+import com.khm.snippets.core.merge.LocalMerge
 
 /** The editor on a phone: autosave, keyword help, tags, switches, the secure panel and menu. */
 @RunWith(AndroidJUnit4::class)
@@ -57,6 +60,48 @@ class EditorFlowTest {
         rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Fast reply")
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).name == "Fast reply" }
         rule.onNodeWithTag(EditorTags.FOOTER).assertIsDisplayed()
+    }
+
+    /** Another device changes the body while the keyboard is composing a word in it. */
+    @Test
+    fun aRemoteChangeGoesIntoTheFocusedBodyAndTheNextKeyKeepsIt() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val body = rule.onNodeWithTag(EditorTags.BODY)
+        body.performClick()
+        body.performTextReplacement("one two")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "one two" }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            app.container.fakes.store.mutate {
+                val index = ordinaryIndex(DemoLibrary.id(Demo.QUICK_REPLY))
+                ordinary[index] = ordinary[index].copy(content = "zero one two")
+            }
+        }
+        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("zero one two")).fetchSemanticsNodes().isNotEmpty() }
+        instrumentation.sendStringSync("!")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "zero one two!" }
+    }
+
+    /** The vault is locked, so what was typed has to stay readable, and the editor has to say so. */
+    @Test
+    fun textForASnippetSecuredElsewhereIsAnOrdinaryCopyAndTheEditorSaysSo() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val id = DemoLibrary.id(Demo.QUICK_REPLY)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.fakes.controls.writeError = LibraryError.RecoveryRequired }
+        rule.onNodeWithTag(EditorTags.BODY).performTextReplacement("typed here")
+        app.waitFor(EditorTags.SAVE_ERROR)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.container.fakes.store.mutate {
+                val moved = ordinary.removeAt(ordinaryIndex(id))
+                secure[id] = FakeSecureRecord(moved.copy(content = ""), moved.content)
+            }
+            app.container.fakes.controls.writeError = null
+        }
+        app.waitFor(EditorTags.KEPT_AS_ORDINARY)
+        rule.onNodeWithTag(EditorTags.KEPT_AS_ORDINARY).assertIsDisplayed()
+        assertEquals("typed here", app.container.library.snapshot.value.entry(LocalMerge.typedCopyId(id, "typed here"))?.snippet?.content)
     }
 
     @Test
@@ -91,6 +136,16 @@ class EditorFlowTest {
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("Alpha", "work") }
         rule.onNodeWithTag(TestTags.editorTag("alpha") + TestTags.Field.REMOVE, useUnmergedTree = true).performClick()
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("work") }
+    }
+
+    @Test
+    fun aTypedTagIsKeptWhenTheEditorCloses() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
+        rule.onNodeWithTag(EditorTags.TAGS + TestTags.Field.INPUT).performTextInput("Omega")
+        rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
+        rule.waitUntil(3_000) { "Omega" in snippet(Demo.QUICK_REPLY).tags }
     }
 
     @Test
@@ -236,5 +291,55 @@ class EditorFlowTest {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         val directory = File(app.context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
         File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun anEmptyBodySaysPasteOrTypeAndIsMonospaced() {
+        app.start()
+        rule.onNodeWithTag(TestTags.LIBRARY_FAB).performClick()
+        app.waitFor(EditorTags.BODY)
+        app.waitFor(hasText("Paste or type"))
+        rule.onNodeWithTag(EditorTags.BODY).performTextInput("iiii\nWWWW")
+        rule.onAllNodes(hasText("Paste or type"), useUnmergedTree = true).assertCountEquals(0)
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val node = rule.onNodeWithTag(EditorTags.BODY).fetchSemanticsNode()
+        rule.runOnIdle { node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts) }
+        val layout = layouts.single()
+        assertEquals("every letter is as wide as the others", layout.getLineRight(0), layout.getLineRight(1), 0.5f)
+    }
+
+    /** A hardware Ctrl+Z works on the field's own text; what it brings back is saved like typing. */
+    @Test
+    fun ctrlZInTheBodyTakesBackTheTyping() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val before = snippet(Demo.QUICK_REPLY).content
+        rule.onNodeWithTag(EditorTags.BODY).performClick()
+        InstrumentationRegistry.getInstrumentation().sendStringSync("zz")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
+        repeat(2) {
+            val now = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                InstrumentationRegistry.getInstrumentation().sendKeySync(
+                    android.view.KeyEvent(now, now, action, android.view.KeyEvent.KEYCODE_Z, 0, android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON),
+                )
+            }
+            rule.waitForIdle()
+        }
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == before }
+    }
+
+    @Test
+    fun shareOpensTheSystemsSheetWithTheResolvedText() {
+        app.start()
+        open(Demo.MEETING_NOTES)
+        IntentTrap().use { trap ->
+            rule.onNodeWithTag(EditorTags.MORE).performClick()
+            rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_SHARE_TEXT)).performClick()
+            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("Meeting notes — 2") == true }
+            rule.onNodeWithTag(EditorTags.MORE).performClick()
+            rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_SHARE_LINK)).performClick()
+            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("snippets://") == true }
+        }
     }
 }

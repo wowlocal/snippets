@@ -1,8 +1,20 @@
 package com.khm.snippets.android.data
 
+import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
+
+/** What [LibraryRepository.startEmpty] did. */
+enum class EmptyStart {
+    Started,
+
+    /** The library could be read again. Nothing was replaced. */
+    LibraryIsBack,
+
+    /** Where the file was gone, there is one that cannot be read. Nothing was replaced. */
+    DamagedFileIsBack,
+}
 
 /**
  * The library as the UI reads and changes it: ordinary snippets and the metadata of secure ones,
@@ -33,8 +45,21 @@ interface LibraryRepository {
     /**
      * Applies [edit] to an ordinary entry or to the metadata of a secure one. A no-op edit
      * succeeds without touching `updatedAt`. Duplicate keywords are allowed: the editor warns.
+     *
+     * @param base The ordinary entry as it was when the user began to type, for an edit that waited
+     *   on screen while sync could change the library. The edit wins, and no body is lost: one that
+     *   came meanwhile is kept as a conflict copy, an entry deleted elsewhere comes back, and text
+     *   for an entry that was made secure elsewhere is kept as a conflict copy: a secure one while
+     *   the vault is open, else an ordinary one with one of the [LocalMerge.typedCopyIds], as Swift
+     *   keeps it. An open vault that cannot write refuses the edit with [LibraryError.VaultRefused].
      */
-    suspend fun update(id: UUID, edit: SnippetEdit): Outcome<Unit, LibraryError>
+    suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet? = null): Outcome<Unit, LibraryError>
+
+    /**
+     * [update] for the metadata of a secure entry: tags that came meanwhile stay. An entry that is
+     * gone stays gone, because only [SecureVault.updateBody] has what would bring it back.
+     */
+    suspend fun updateSecure(id: UUID, edit: SnippetEdit, base: Snippet): Outcome<Unit, LibraryError>
 
     /** Waits until every accepted change is written. Call on blur, on leaving a screen, on stop. */
     suspend fun flush(): Outcome<Unit, LibraryError>
@@ -105,6 +130,15 @@ interface LibraryRepository {
      * library stays quarantined until [SyncRecoveryAction.CheckAgain] was performed.
      */
     suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError>
+
+    /**
+     * Starts the quarantined library empty, for whoever fetches the snippets from sync again or
+     * wants none of them. A damaged file stays preserved, secure entries are untouched. A library
+     * that has come back since the user was asked is not replaced: looking for it and starting
+     * empty are one step. As after [recoverWith], [SyncRecoveryAction.CheckAgain] has to follow,
+     * unless the answer is [EmptyStart.DamagedFileIsBack].
+     */
+    suspend fun startEmpty(): Outcome<EmptyStart, LibraryError>
 
     /**
      * What an earlier run of the app could not save before it ended, oldest first. Only copies

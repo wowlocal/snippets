@@ -24,10 +24,12 @@
     <string name="error_title_make_ordinary">Couldn’t Make Snippet Ordinary</string>
     <string name="error_title_reveal">Couldn’t Reveal Secure Content</string>
     <string name="error_title_recovery_required">Library Recovery Required</string>
+    <string name="error_title_sync_off">Couldn’t Turn On Sync</string>
 
     <!-- Error sentences (screens-secure.md §9, D16) -->
     <string name="error_generic">Something went wrong. Nothing was changed. Try again.</string>
     <string name="error_snippet_missing">The snippet no longer exists.</string>
+    <string name="error_clipboard_unreadable">The snippet uses {clipboard}, and Android didn’t let Snippets read the clipboard. Try again.</string>
     <string name="error_library_recovery_required">The ordinary snippet library is missing or could not be read. Whatever is left of it remains preserved. Import a complete Snippets JSON export to recover it.</string>
     <string name="error_library_write_failed">Your changes are still open in Snippets, but they could not be saved yet. Snippets keeps trying.</string>
     <string name="error_library_storage">This device’s storage is full or not available. Your changes are still open in Snippets, which keeps trying. Free some space before you close it.</string>
@@ -58,6 +60,7 @@
     <string name="dialog_clipboard_empty_message">Copy some text, then try again.</string>
     <string name="dialog_start_empty_fetch_title">Start Empty and Fetch from Sync?</string>
     <string name="dialog_start_empty_fetch_message">This device starts with an empty library and fetches your snippets from %1$s again. Ordinary snippets and changes that were not synced yet are gone with the file.</string>
+    <string name="dialog_start_empty_fetch_damaged_message">This device starts with an empty library and fetches your snippets from %1$s again. Nothing is deleted there. The damaged file is kept on this device. Ordinary snippets and changes that were never synced are only in that file.</string>
     <string name="dialog_start_empty_turns_on">%1$s sync will turn on.</string>
     <string name="dialog_start_empty_fetch_confirm">Start Empty and Fetch</string>
     <string name="dialog_start_empty_title">Start with an Empty Library?</string>
@@ -86,8 +89,12 @@
     <string name="snackbar_deleted">Deleted “%1$s”.</string>
     <string name="snackbar_secure_deleted">Secure snippet deleted.</string>
     <string name="snackbar_deleted_elsewhere">“%1$s” was deleted on another device.</string>
+    <string name="snackbar_kept_as_ordinary">A snippet was made secure on another device while you were typing. Your text was kept in an ordinary copy, which isn’t protected.</string>
+    <string name="action_open_copy">Open Copy</string>
     <string name="snackbar_syncing">Syncing…</string>
     <string name="snackbar_start_empty_failed">The new library could not be checked. Review Sync, then choose Check Again.</string>
+    <string name="snackbar_library_is_back">The library file is back, so nothing was replaced.</string>
+    <string name="snackbar_damaged_file_is_back">There is a library file again, but it can’t be read. Nothing was replaced.</string>
     <string name="snackbar_still_unreadable">The library still can’t be read. Import a complete export first.</string>
     <string name="snackbar_connecting">Connecting to %1$s…</string>
     <string name="snackbar_copied_share_link">Copied share link.</string>

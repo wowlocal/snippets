@@ -61,6 +61,8 @@ object RemoteApplication {
         val writeLibraryFirstFor: UUID? = null,
         /** Records that changed on this device. */
         val changedIds: List<UUID> = emptyList(),
+        /** Conflict copies that [apply] put into the vault. This device made them, so they still have to be sent. (Swift does not tell.) */
+        val installedIds: List<UUID> = emptyList(),
         deferredIds: Collection<UUID> = emptyList(),
         incompatibleVaultIds: Collection<UUID> = emptyList(),
         /**
@@ -346,6 +348,7 @@ object RemoteApplication {
         val work = Work(library)
         val deferred = HashSet(prepared.deferredIds)
         val incompatible = HashSet(prepared.incompatibleVaultIds)
+        var installed = emptyList<UUID>()
         if (keyring != null && vault != null) {
             refusing(Problem.SECURE_BODY_REFUSED) {
                 for (envelope in unauthenticated) {
@@ -359,7 +362,7 @@ object RemoteApplication {
                 .filter { intent -> intent.plainSnippet?.let { expectedPrimary[intent.id] == PrimaryState.Plain(it) } == true }
                 .mapTo(HashSet()) { it.id }
             val sources = applicable.filter { it.id in carriesVariants }
-            work.installEvidence(sources, preparedEvidence, plainIntents, keyring, vault.kid)
+            installed = work.installEvidence(sources, preparedEvidence, plainIntents, keyring, vault.kid)
         }
         for (intent in heldCopyIntents.values.sortedWith(compareBy(ConflictCopies.idOrder) { it.id })) work.file(intent)
 
@@ -377,7 +380,7 @@ object RemoteApplication {
             }
         }
         return Applied(
-            work.result(), work.writeLibraryFirstFor(preparedEvidence), work.changed, deferred, incompatible,
+            work.result(), work.writeLibraryFirstFor(preparedEvidence), work.changed, sorted(installed), deferred, incompatible,
             conflictCopyEvidence = sortedEnvelopes(preparedEvidence), appliedEnvelopes = work.applied,
         )
     }

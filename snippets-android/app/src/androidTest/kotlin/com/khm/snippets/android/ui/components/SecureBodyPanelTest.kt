@@ -1,8 +1,15 @@
 package com.khm.snippets.android.ui.components
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -14,10 +21,13 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.ui.model.LockReason
 import com.khm.snippets.android.ui.model.ProtectedCause
 import com.khm.snippets.android.ui.model.SecurePanelState
@@ -168,5 +178,74 @@ class SecureBodyPanelTest {
         rule.onNode(hasText("Open Secure Snippets")).assertExists()
         rule.onNodeWithTag("editor.secure.message")
             .assertTextEquals("This device can’t open this secure snippet yet. Restore the vault key with your recovery key.")
+    }
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    private fun ctrl(code: Int) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            instrumentation.sendKeySync(KeyEvent(now, now, action, code, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON))
+        }
+        rule.waitForIdle()
+    }
+
+    private fun clipboard(): ClipboardManager = instrumentation.targetContext.getSystemService(ClipboardManager::class.java)
+
+    private fun clip(): String? {
+        var text: String? = null
+        instrumentation.runOnMainSync { text = clipboard().primaryClip?.getItemAt(0)?.text?.toString() }
+        return text
+    }
+
+    private fun setLivePanel() {
+        state = SecurePanelState.Revealed(secret)
+        rule.setThemedContent {
+            SecureBodyPanel(state = state, onReveal = {}, onLock = {}, onBodyChange = { state = SecurePanelState.Revealed(it) }, onUnavailableAction = {})
+        }
+        instrumentation.runOnMainSync { clipboard().setPrimaryClip(ClipData.newPlainText(null, "mine")) }
+        rule.onNodeWithTag("editor.secure.body", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+    }
+
+    private val shown get() = (state as SecurePanelState.Revealed).body
+
+    @Test
+    fun theKeyboardSelectsPastesAndDeletesButNeverCopies() {
+        setLivePanel()
+        ctrl(KeyEvent.KEYCODE_A)
+        ctrl(KeyEvent.KEYCODE_C)
+        ctrl(KeyEvent.KEYCODE_X)
+        ctrl(KeyEvent.KEYCODE_INSERT)
+        assertEquals("mine", clip())
+        assertEquals("nothing was cut", secret, shown)
+        ctrl(KeyEvent.KEYCODE_V)
+        assertEquals("mine", shown)
+        ctrl(KeyEvent.KEYCODE_A)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
+        rule.waitForIdle()
+        assertEquals("", shown)
+    }
+
+    @Test
+    fun theToolbarHasNoCopyAndNoCut() {
+        setLivePanel()
+        rule.onNodeWithTag("editor.secure.body", useUnmergedTree = true).performTouchInput { longClick(Offset(60f, 60f)) }
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        fun labels(): Set<String> {
+            val found = HashSet<String>()
+            fun visit(node: AccessibilityNodeInfo?) {
+                if (node == null) return
+                node.text?.let { found += it.toString() }
+                node.contentDescription?.let { found += it.toString() }
+                for (index in 0 until node.childCount) visit(node.getChild(index))
+            }
+            automation.windows.forEach { visit(it.root) }
+            return found
+        }
+        rule.waitUntil(5_000) { "Paste" in labels() }
+        val offered = labels()
+        assertTrue(offered.toString(), "Copy" !in offered && "Cut" !in offered && "Share" !in offered)
     }
 }

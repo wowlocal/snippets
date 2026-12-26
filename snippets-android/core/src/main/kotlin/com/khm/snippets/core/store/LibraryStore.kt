@@ -10,6 +10,7 @@ import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.library.LibraryWriter
 import com.khm.snippets.core.library.SyncHistory
+import com.khm.snippets.core.merge.FieldMerge
 import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
@@ -336,18 +337,71 @@ class LibraryStore(
      * that changes nothing leaves `updatedAt` alone. A keyword that another snippet has is
      * allowed: the editor warns.
      *
+     * @param base the ordinary snippet the user made the changes on, for text that waited on
+     *   screen while sync could change the library underneath it. Then the changes are merged
+     *   ([LocalMerge.mergeEdit]): a body that nobody has seen here becomes a conflict copy, a
+     *   snippet that was deleted meanwhile comes back, and typing for one that has moved into the
+     *   vault is kept as a copy, one however often it is offered. Without it the changes go over
+     *   whatever is there.
+     * @param keepSecurely puts such typing into the vault as a copy beside the snippet, and answers
+     *   whether it did: `false` when the vault is not open, and then the copy is ordinary. What it
+     *   throws refuses the whole edit. Blocks; runs inside the change.
+     * @param comesBack whether a snippet that was deleted meanwhile does, as an ordinary one: not one
+     *   that was secure, whose body only the vault can bring back.
      * @return [StoreFailure.NotAvailableForSecure] when [changes] has a body for a secure
-     *   snippet; nothing is changed then.
+     *   snippet and there is no [base]; nothing is changed then.
      */
-    suspend fun update(id: UUID, changes: SnippetChanges): StoreResult<Unit> =
-        changeRow(id, secure = { shell -> changeSecure(shell, changes) }) { index ->
+    suspend fun update(
+        id: UUID,
+        changes: SnippetChanges,
+        base: Snippet? = null,
+        comesBack: Boolean = true,
+        keepSecurely: ((id: UUID, typed: Snippet) -> Boolean)? = null,
+    ): StoreResult<Unit> {
+        val seen = base?.wellFormed()
+        val edit = seen?.with(changes)
+        return changeRow(
+            id,
+            secure = { shell ->
+                if (seen == null || edit == null) return@changeRow changeSecure(shell, changes)
+                if (!FoundationText.canonicalEquals(edit.content, seen.content)) {
+                    var isSecured = false
+                    vaultChange { isSecured = keepSecurely?.invoke(id, edit) == true }?.let { return@changeRow it }
+                    if (isSecured) vaultDidChange() else addTypedCopy(id, edit)
+                }
+                val tags = changes.tags?.let { FieldMerge.mergeTags(seen.tags, edit.tags, shell.tags, localWins = true) }
+                changeSecure(shell, changes.copy(content = null, tags = tags))
+            },
+            missing = {
+                val restored = if (seen == null || edit == null || !comesBack) null else LocalMerge.mergeEdit(seen, edit, current = null).first
+                if (restored == null) return@changeRow failure(StoreFailure.NotFound)
+                history.willEdit(snippets)
+                commit(listOf(restored.copy(updatedAt = now())) + snippets, urgent = false, restored = setOf(id))
+                success(Unit)
+            },
+        ) { index ->
             val existing = snippets[index]
-            val updated = existing.with(changes)
-            if (updated == existing) return@changeRow success(Unit)
+            val isUnseen = seen != null && !LocalMerge.payloadEquals(seen, existing)
+            val (updated, copy) = if (isUnseen) LocalMerge.mergeEdit(seen!!, edit!!, existing) else existing.with(changes) to null
+            if (updated == null || updated == existing) return@changeRow success(Unit)
             history.willEdit(snippets)
-            commit(replacing(index, updated.copy(updatedAt = now())), urgent = false)
+            val next = replacing(index, updated.copy(updatedAt = now()))
+            commit(if (copy == null || next.any { it.id == copy.id }) next else next + copy, urgent = false)
             success(Unit)
         }
+    }
+
+    /** Unless it is there already. A copy that was edited or made secure since is another snippet. */
+    private fun addTypedCopy(id: UUID, typed: Snippet) {
+        val copyId = LocalMerge.typedCopyIds(id, typed.content).first { candidate ->
+            val existing = snippets.firstOrNull { it.id == candidate }
+            if (existing != null) existing.content == typed.content else shells.none { it.id == candidate }
+        }
+        if (snippets.any { it.id == copyId }) return
+        val copy = LocalMerge.typedCopy(id, typed, now(), copyId)
+        history.willEdit(snippets)
+        commit(snippets + copy, restored = setOf(copy.id))
+    }
 
     /** As [update], as an action of its own: one undo step and an immediate write. */
     suspend fun setPinned(id: UUID, pinned: Boolean): StoreResult<Unit> = act(id) { SnippetChanges(isPinned = pinned) }
@@ -756,6 +810,48 @@ class LibraryStore(
         }
     }
 
+    /** What [startEmptyLibrary] did. In every case the library stays quarantined until Check Again. */
+    enum class EmptyStart {
+        /** The library is empty. A damaged file is kept beside it. */
+        STARTED,
+
+        /** A library that can be read was there. It was read, and nothing was replaced. */
+        LIBRARY_IS_BACK,
+
+        /**
+         * Where there was no file, there is one now, and it cannot be read. It stays as it is, and
+         * the library is no longer [LibraryState.isMissing]: the user has to be asked about that one.
+         */
+        DAMAGED_FILE_IS_BACK,
+    }
+
+    /**
+     * Starts the quarantined library empty. Looking for a file and writing one are one step: a
+     * library that came back since the user was asked is never replaced.
+     */
+    suspend fun startEmptyLibrary(): StoreResult<EmptyStart> = withContext(dispatcher) {
+        writes.withLock {
+            memory.withLock {
+                notQuarantined()?.let { return@withLock it }
+                val isStarted = try {
+                    primary.startEmpty(replacesDamaged = !wasMissing, timing.lockTimeoutMillis)
+                } catch (refused: PrimaryFile.Refused) {
+                    return@withLock failure(StoreFailure.WriteFailed(WriteFailure(refused.reason, 1)))
+                }
+                success(
+                    when {
+                        isStarted -> EmptyStart.STARTED.also { adoptCandidate(emptyList(), ChangeOrigin.LOCAL) }
+                        adoptPresent() -> EmptyStart.LIBRARY_IS_BACK
+                        else -> EmptyStart.DAMAGED_FILE_IS_BACK.also {
+                            wasMissing = false
+                            publish(contentChanged = false)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     /**
      * Reads a library that was put back while this one is quarantined
      * (`adoptRecoveredLibraryIfPresent`), for Check Again. It does not end the quarantine.
@@ -764,19 +860,20 @@ class LibraryStore(
      */
     suspend fun adoptRecoveredLibrary(): Boolean = withContext(dispatcher) {
         writes.withLock {
-            memory.withLock {
-                if (phase != LibraryPhase.QUARANTINED) return@withLock phase == LibraryPhase.READY
-                val found = try {
-                    primary.read()
-                } catch (_: LibraryWriter.Failure.Unreadable) {
-                    return@withLock false
-                }
-                if (!found.fileExisted) return@withLock false
-                primary.remember(found)
-                if (found.snippets != snippets) adoptCandidate(found.snippets, ChangeOrigin.EXTERNAL)
-                true
-            }
+            memory.withLock { if (phase != LibraryPhase.QUARANTINED) phase == LibraryPhase.READY else adoptPresent() }
         }
+    }
+
+    private fun adoptPresent(): Boolean {
+        val found = try {
+            primary.read()
+        } catch (_: LibraryWriter.Failure.Unreadable) {
+            return false
+        }
+        if (!found.fileExisted) return false
+        primary.remember(found)
+        if (found.snippets != snippets) adoptCandidate(found.snippets, ChangeOrigin.EXTERNAL)
+        return true
     }
 
     /**
@@ -968,13 +1065,14 @@ class LibraryStore(
     private suspend fun <T> changeRow(
         id: UUID,
         secure: (shell: Snippet) -> StoreResult<T>,
+        missing: () -> StoreResult<T> = { failure(StoreFailure.NotFound) },
         ordinary: (index: Int) -> StoreResult<T>,
     ): StoreResult<T> = withContext(inOrder) {
         fun attempt(withVault: Boolean): StoreResult<T>? = memory.withLock {
             notReady()?.let { return@withLock it }
             val index = snippets.indexOfFirst { it.id == id }
             if (index >= 0) return@withLock ordinary(index)
-            val shell = shells.firstOrNull { it.id == id } ?: return@withLock failure(StoreFailure.NotFound)
+            val shell = shells.firstOrNull { it.id == id } ?: return@withLock missing()
             if (withVault) secure(shell) else null
         }
         attempt(withVault = false) ?: writes.withLock { checkNotNull(attempt(withVault = true)) }

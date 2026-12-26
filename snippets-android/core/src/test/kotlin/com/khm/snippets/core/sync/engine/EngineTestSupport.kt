@@ -154,6 +154,9 @@ internal class TestDisk : DurableFileIo, VaultFileIo {
 
     @Synchronized
     fun bytes(file: File): ByteArray? = contents[file.absoluteFile]
+
+    @Synchronized
+    fun files(): Set<File> = HashSet(contents.keys)
 }
 
 /** `FakeLibrary` of the Swift suites: a map of envelopes. What it holds survives a restart. */

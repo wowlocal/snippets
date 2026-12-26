@@ -227,15 +227,20 @@ class StoreLibraryBridge(
         }
 
     private suspend fun file(decide: (LibrarySnapshot, VaultKey) -> RemoteApplication.Applied): ApplyOutcome = withVaultKey { key ->
-        change {
+        val applied = change {
             val applied = transact { library ->
                 val applied = decide(library, key)
                 val marker = applied.writeLibraryFirstFor?.let { LibraryTransaction.CrashMarker.Demoting(it) }
                 Decision(applied.library, applied, marker ?: LibraryTransaction.CrashMarker.None)
             }
             if (applied.appliedEnvelopes.isNotEmpty()) metadata.update { it.afterApplying(applied.appliedEnvelopes) }
-            ApplyOutcome(applied.changedIds, applied.deferredIds, applied.incompatibleVaultIds, applied.retryIds)
+            applied
         }
+        // A keyword that came with it turned another snippet off. Nobody typed that, and it has to be sent.
+        val shown = store.state.value.ordinary.associateBy { it.id }
+        val turnedOff = applied.library.snippets.filter { it.isEnabled && shown[it.id]?.isEnabled == false }.map { it.id }
+        val changed = applied.changedIds.union(applied.installedIds).union(turnedOff).toList()
+        ApplyOutcome(changed, applied.deferredIds, applied.incompatibleVaultIds, applied.retryIds)
     }
 
     override suspend fun resolveConflictCarriers(resolutions: List<SyncJournal.ConflictCarrierResolution>): ApplyOutcome = change {

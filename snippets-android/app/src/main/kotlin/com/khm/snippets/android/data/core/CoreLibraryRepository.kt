@@ -2,6 +2,7 @@ package com.khm.snippets.android.data.core
 
 import com.khm.snippets.android.data.Deletion
 import com.khm.snippets.android.data.ImportConflict
+import com.khm.snippets.android.data.EmptyStart
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.LibraryRepository
@@ -62,10 +63,12 @@ import com.khm.snippets.core.store.ImportConflict as StoreConflict
  * take effect in that order: a [flush] covers the edits called before it.
  *
  * @param scope Follows the store for as long as the process lives.
+ * @param keepSecurely Puts text typed for an entry that is secure now into the vault, if that is open.
  */
 class CoreLibraryRepository(
     private val store: LibraryStore,
     scope: CoroutineScope,
+    private val keepSecurely: (id: UUID, typed: Snippet) -> Boolean,
     private val diagnostics: Diagnostics = Diagnostics.None,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val tagOrder: () -> Comparator<String> = { SnippetLibraryProjection.collatingTagOrder(Locale.getDefault()) },
@@ -99,14 +102,18 @@ class CoreLibraryRepository(
     override suspend fun create(draft: NewSnippet): Outcome<UUID, LibraryError> =
         changing { store.create(draft.name, draft.content, draft.tags, draft.keyword, draft.isEnabled) }
 
-    override suspend fun update(id: UUID, edit: SnippetEdit): Outcome<Unit, LibraryError> {
+    override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> {
         val changes = SnippetChanges(edit.name, edit.keyword, edit.content, edit.tags, edit.isEnabled, edit.isPinned)
-        val result = changing { store.update(id, changes) }
-        // The entry moved into the vault while its editor still had the ordinary body.
+        val result = changing { store.update(id, changes, base, keepSecurely = keepSecurely) }
+        // Without a base there is nothing to keep the body for. The entry moved into the vault while its editor still had the ordinary body.
         if (edit.content != null && result == Outcome.Failure(LibraryError.NotAvailableForSecure)) {
             return changing { store.update(id, changes.copy(content = null)) }
         }
         return result
+    }
+
+    override suspend fun updateSecure(id: UUID, edit: SnippetEdit, base: Snippet): Outcome<Unit, LibraryError> = changing {
+        store.update(id, SnippetChanges(edit.name, edit.keyword, null, edit.tags, edit.isEnabled, edit.isPinned), base, comesBack = false)
     }
 
     override suspend fun flush(): Outcome<Unit, LibraryError> = store.flush().toOutcome()
@@ -150,6 +157,17 @@ class CoreLibraryRepository(
     override suspend fun checkRecovery(snippets: List<Snippet>): Outcome<Int, LibraryError> = store.checkRecoveryCandidate(snippets).toOutcome()
 
     override suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError> = changing { store.replaceQuarantinedLibrary(snippets) }
+
+    override suspend fun startEmpty(): Outcome<EmptyStart, LibraryError> = when (val result = changing { store.startEmptyLibrary() }) {
+        is Outcome.Failure -> result
+        is Outcome.Success -> Outcome.Success(
+            when (result.value) {
+                LibraryStore.EmptyStart.STARTED -> EmptyStart.Started
+                LibraryStore.EmptyStart.LIBRARY_IS_BACK -> EmptyStart.LibraryIsBack
+                LibraryStore.EmptyStart.DAMAGED_FILE_IS_BACK -> EmptyStart.DamagedFileIsBack
+            },
+        )
+    }
 
     override suspend fun unsavedLibraries(): List<UnsavedLibrary> =
         store.unsavedCopies().map { UnsavedLibrary(AppleTime.fromUnixMillis(it.savedAtMillis), it.snippets.size, it) }

@@ -49,9 +49,9 @@ class FakeSecureVaultTest {
         assertEquals(VaultState.KeyMissing(VaultOwner.GitLibrary), vault.state.value)
         authenticator.isDeviceSecure = false
         vault.refresh()
-        assertEquals(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock), vault.state.value)
+        assertEquals(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, VaultOwner.GitLibrary), vault.state.value)
         vault.setUnreadable(true)
-        assertEquals(VaultState.Unavailable(VaultUnavailableCause.Unreadable), vault.state.value)
+        assertEquals(VaultState.Unavailable(VaultUnavailableCause.Unreadable, VaultOwner.GitLibrary), vault.state.value)
     }
 
     @Test
@@ -119,7 +119,8 @@ class FakeSecureVaultTest {
         val vault = seededVault()
         assertEquals(VaultResult.Failure(VaultError.Locked), vault.updateBody(id(1), "x"))
         vault.reveal(id(1))
-        assertEquals(VaultResult.Success(Unit), vault.updateBody(id(1), "x"))
+        val saved = vault.updateBody(id(1), "x")
+        assertEquals(VaultResult.Success(vault.bodyVersion(id(1))), saved)
         assertEquals("x", store.read { secure.getValue(id(1)).body })
     }
 

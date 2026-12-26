@@ -163,7 +163,8 @@ internal class SyncSession(
     fun activated() {
         val pacing = transport.roundPacing
         val last = lastSync
-        if (isPacingAChange) return
+        // One that runs, or is about to, asks for the news as well.
+        if (isPacingAChange || running != null) return
         if (pacing != null && last != null && engine.state.value is SyncEngineState.Idle &&
             now() - last in 0.0..pacing.activationRefreshInterval
         ) {

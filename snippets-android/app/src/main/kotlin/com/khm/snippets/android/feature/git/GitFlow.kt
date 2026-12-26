@@ -128,7 +128,6 @@ class GitFlow(
         finishSteps()
         sync.connectionsChanged()
         finish(R.string.git_outcome_keys_replaced)
-        scope.launch { sync.syncNow() }
     }
 
     fun setUpSecureSnippets() = run(GitOperation.SecureSetup) {
@@ -194,9 +193,7 @@ class GitFlow(
             false
         }
         finish(if (needsCode) R.string.git_outcome_connected_needs_code else R.string.git_outcome_connected)
-        if (isActive()) {
-            scope.launch { sync.syncNow() }
-        } else {
+        if (!isActive()) {
             setup.finish()
             switcher.request(SyncProviderKind.Git)
         }

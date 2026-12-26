@@ -25,14 +25,24 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.max
 
 /** What one round did. */
 internal class RoundOutcome {
     var uploaded = 0
     var downloaded = 0
-    var merged = 0
     var quarantined = 0
     var fullResync = false
+
+    /** Records of the library that the round changed. */
+    val changed = HashSet<UUID>()
+    var merged = 0
+        private set
+
+    fun changes(ids: Collection<UUID>) {
+        merged += ids.size
+        changed += ids
+    }
 
     /** Records that wait for the vault or its key. */
     val waiting = HashSet<UUID>()
@@ -46,8 +56,20 @@ internal class RoundOutcome {
      */
     var settledOffers = 0
 
-    /** Records a busy backend did not take. It is not asked again at once. */
-    var retryableRejections = 0
+    /**
+     * The longest pause, in seconds, that the backend asked for with a record it put off; `null`
+     * when it put off none. It is not asked again before.
+     */
+    var putOffFor: Double? = null
+
+    /** What this device had to send when the round read the library. Later changes are the next round's. */
+    var known: Map<UUID, SyncEnvelope> = emptyMap()
+
+    /** Offers the backend did not take. */
+    var refused: Set<UUID> = emptySet()
+
+    /** Whether the round got to its end: what was fetched is applied, or named as waiting. */
+    var isThrough = false
 }
 
 /**
@@ -90,6 +112,7 @@ internal class RoundRunner(
         if (!prepare(scope, round)) return round
         val push = push(scope, round) ?: return round
         fetchAndApply(scope, push, round)
+        round.isThrough = true
         return round
     }
 
@@ -140,7 +163,7 @@ internal class RoundRunner(
         if (outcome.incompatibleVaultIds.isNotEmpty()) {
             throw SafetyStop(HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT_CONFLICT_COPY)
         }
-        merged += outcome.changedIds.size
+        changes(outcome.changedIds)
         waiting += outcome.deferredIds
         if (outcome.retryIds.isNotEmpty()) retryNeeded = true
         return outcome.isComplete
@@ -218,6 +241,7 @@ internal class RoundRunner(
     private suspend fun push(scope: RoundScope, round: RoundOutcome): Push? {
         val current = reconcileWithIntents { it.rebaseIdenticalSourceOffers(base).recoverAcceptedPrerequisiteOffers(base) }
         if (!retireCarriers(current, round)) return null
+        round.known = context.journal.entries.mapValues { it.value.desired }
 
         val push = Push()
         val pending = context.sendable()
@@ -294,7 +318,7 @@ internal class RoundRunner(
                     if (remote != null && remote.id == result.id) push.conflicts.add(remote) else push.unexplained.add(result.id)
                 }
                 // Not proof that an earlier attempt, whose reply was lost, was refused as well.
-                is SyncRejection.RateLimited -> round.retryableRejections += 1
+                is SyncRejection.RateLimited -> round.putOffFor = longerPause(round.putOffFor, rejection.retryAfter)
                 is SyncRejection.AuthenticationRequired -> signIn = signIn ?: SyncTransportFailure.Rejected(rejection)
                 is SyncRejection.Permanent -> {
                     push.refusal = push.refusal ?: BackendRefusal(rejection.detail)
@@ -302,6 +326,7 @@ internal class RoundRunner(
                 }
             }
         }
+        round.refused = push.rejected
 
         val folded = context.compute { context.base.foldingAccepted(push.offered, submission.results) }
         val accepted = folded.acceptedIds
@@ -319,6 +344,9 @@ internal class RoundRunner(
         signIn?.let { throw it }
         // The cursor of a submission is behind records nobody has fetched yet. It is not used.
     }
+
+    /** A number the backend made up counts as none. */
+    private fun longerPause(known: Double?, asked: Double): Double = max(known ?: 0.0, if (asked.isNaN()) 0.0 else asked)
 
     // Fetch
 
@@ -432,20 +460,35 @@ internal class RoundRunner(
             store.persist(context.journal.settlingArrivals())
             if (opened.unreadable.isEmpty() && push.unexplained.isEmpty()) {
                 adopt(fetched)
-                context.transport.acknowledgeFetched(fetched.cursor)
             }
+            finishDeletionReview(round)
+            if (opened.unreadable.isEmpty() && push.unexplained.isEmpty()) context.transport.acknowledgeFetched(fetched.cursor)
         } else {
             val merge = merge(opened, reading, push)
             unmerged = merge.held
             otherVault = apply(fetched, opened, reading, merge, push, round)
         }
-        context.held.value = push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + context.heldBack() + unmerged
+        context.held.value = context.heldBack(push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + unmerged)
 
         push.refusal?.let { throw it }
         if (push.unexplained.isNotEmpty()) throw SyncTransportFailure.Unreachable("a conflict without the record behind it")
         if (otherVault.isNotEmpty()) {
             throw SafetyStop(HaltReason.VAULT_UNREADABLE, SyncHaltCode.OTHER_VAULT.detail("records" to otherVault.size))
         }
+    }
+
+    /**
+     * The deletion the user agreed to is applied, confirmed and on disk, or there was none any more.
+     * Nothing that fails after this, in this round or in those that follow it, may bring the question
+     * back: agreeing again would change nothing. (Swift asks until a whole round succeeds.) What the
+     * vault keeps waiting comes with a later fetch, which is judged like any other.
+     */
+    private suspend fun finishDeletionReview(round: RoundOutcome) {
+        val review = approvals.deletionReview ?: return
+        // Nothing was applied, and what the user allowed still stands.
+        if (round.retryNeeded) return
+        if (!withContext(NonCancellable) { context.halts.finish(review) }) throw AlreadyHalted()
+        approvals.finishDeletion()
     }
 
     private suspend fun adopt(fetched: Fetched) {
@@ -496,7 +539,7 @@ internal class RoundRunner(
             val outcome = library.applyRemote(batch)
             val waiting = classified.deferredIds + outcome.deferredIds
             otherVault += outcome.incompatibleVaultIds
-            round.merged += outcome.changedIds.size
+            round.changes(outcome.changedIds)
             round.waiting += waiting
             if (outcome.retryIds.isNotEmpty()) {
                 round.retryNeeded = true
@@ -511,7 +554,7 @@ internal class RoundRunner(
             // The library still has what arrived before, and that is no edit of the user's either.
             val stillThere = earlierArrivals.filterKeys { it in notApplied }.values
             if (stillThere.isNotEmpty()) store.persist(context.journal.expectingArrivals(stillThere))
-            confirm(fetched, opened, applicable, notApplied, push, round)
+            confirm(fetched, opened, applicable, notApplied, push, round).also { finishDeletionReview(round) }
         }
         if (isComplete) context.transport.acknowledgeFetched(fetched.cursor)
         return otherVault

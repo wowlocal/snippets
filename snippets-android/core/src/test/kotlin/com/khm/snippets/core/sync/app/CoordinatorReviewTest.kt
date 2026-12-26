@@ -324,6 +324,42 @@ class CoordinatorReviewTest {
         app.assertSynced()
     }
 
+    /** The user agrees to a deletion, has to sign in before it can begin, and does. Only then is it carried out, after the same question. */
+    @Test fun aDeletionIsAskedAboutAgainAfterSigningIn() = phoneTest {
+        val cloud = Cloud()
+        val phone = git(cloud)
+        val app = phone.launchSynced()
+        val ids = (1..20).map { app.add("text $it") }
+        app.sync.syncByHand()
+        val away = git(cloud, "bbbbbbb2").launchSynced()
+        // Without the user's mark, as if the other device had lost its library.
+        away.store.syncDelegate = null
+        ids.drop(2).forEach { away.delete(it) }
+        away.sync.syncByHand()
+        app.sync.syncByHand()
+        assertEquals(SyncRecoveryAction.APPLY_REMOTE_DELETIONS, app.sync.status.value.recoveryAction)
+
+        val expired = phone.git.transport
+        phone.git.beforeCall = { if (phone.git.transport === expired) throw SyncTransportFailure.Rejected(SyncRejection.AuthenticationRequired("expired")) }
+        app.sync.performRecovery(SyncRecoveryAction.APPLY_REMOTE_DELETIONS)
+        assertIs<SyncEngineState.NeedsAuthentication>(app.engineState)
+        assertEquals(20, app.bodies.size)
+        app.sync.connectionsChanged()
+        settle()
+        assertEquals(HaltReason.MASS_DELETION, assertIs<SyncEngineState.Halted>(app.engineState).reason)
+        assertEquals(20, app.bodies.size)
+        val asked = ArrayList<SyncRecoveryAction>()
+        while (asked.size < 5) {
+            val action = app.sync.status.value.recoveryAction ?: break
+            asked += action
+            app.sync.performRecovery(action)
+            settle()
+        }
+        assertEquals(1, asked.count { it == SyncRecoveryAction.APPLY_REMOTE_DELETIONS }, "$asked")
+        assertEquals(setOf("text 1", "text 2"), app.bodies)
+        app.assertSynced()
+    }
+
     /** "It stays in sight although sync was switched off for it." */
     @Test fun aStopThatSwitchedSyncOffStaysInSight() = phoneTest {
         val cloud = Cloud().apply { account = 1 }

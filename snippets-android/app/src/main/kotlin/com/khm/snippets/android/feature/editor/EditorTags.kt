@@ -14,6 +14,7 @@ object EditorTags {
     const val PREVIEW_TEXT = "editor.preview.text"
     const val FOOTER = "editor.footer"
     const val SAVE_ERROR = "editor.save-error"
+    const val KEPT_AS_ORDINARY = "editor.kept-as-ordinary"
     const val KEYWORD = "editor.keyword"
     const val KEYWORD_EXISTING = "editor.keyword.existing"
     const val TAGS = "editor.tags"

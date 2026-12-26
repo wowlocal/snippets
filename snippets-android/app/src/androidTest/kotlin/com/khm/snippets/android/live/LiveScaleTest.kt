@@ -19,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import androidx.compose.ui.text.input.TextFieldValue
 
 /**
  * How long a change takes in a large library. The numbers go to the instrumentation output
@@ -96,7 +97,7 @@ class LiveScaleTest {
         repeat(40) { n ->
             app.instrumentation.runOnMainSync {
                 val start = SystemClock.elapsedRealtimeNanos()
-                editor.onBodyChange("typing character number $n")
+                editor.onBodyChange(TextFieldValue("typing character number $n"), editor.textVersion)
                 keys += (SystemClock.elapsedRealtimeNanos() - start) / 1e6
             }
             Thread.sleep(90)

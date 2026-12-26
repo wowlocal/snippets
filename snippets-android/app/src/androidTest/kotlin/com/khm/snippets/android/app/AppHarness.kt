@@ -3,10 +3,13 @@ package com.khm.snippets.android.app
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -39,6 +42,12 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     var size: DpSize by mutableStateOf(PHONE)
     var fontScale: Float by mutableFloatStateOf(1f)
 
+    /** Stands in for the on-screen keyboard's controller. */
+    var keyboard: SoftwareKeyboardController? by mutableStateOf(null)
+
+    /** False starts as with a hardware keyboard in use. The device keeps the mode of the test before. */
+    var isTouch = true
+
     /** Builds the container on the main thread, lets [configure] seed the fakes, shows the app. */
     fun start(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
         prepare(demo, offer, configure)
@@ -48,6 +57,7 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
 
     /** [start] without setting the content, for a test that composes [App] itself. */
     fun prepare(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(isTouch)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             container = AppContainer(context, hermetic = true, offer = offer)
             if (demo) container.fakes.seed(DemoLibrary.standard())
@@ -58,7 +68,9 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     @Composable
     fun App() {
         DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale)) {
-            SnippetsApp(container)
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides (keyboard ?: LocalSoftwareKeyboardController.current)) {
+                SnippetsApp(container)
+            }
         }
     }
 
@@ -126,6 +138,15 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
 
         /** `library.row.<id>` of demo entry [number] (see [DemoLibrary]). */
         fun rowTag(number: Int): String = TestTags.row(DemoLibrary.id(number).toString())
+    }
+}
+
+/** Counts instead of touching the emulator's keyboard, which a hardware keyboard may keep away. */
+internal class RecordingKeyboard : SoftwareKeyboardController {
+    var hides = 0
+    override fun show() = Unit
+    override fun hide() {
+        hides += 1
     }
 }
 

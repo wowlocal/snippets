@@ -1551,4 +1551,45 @@ class SecureSnippetStoreTest {
         assertFalse(identity.toString().contains("k-secret-id"))
         assertEquals(32, filled(1, 32).size)
     }
+
+    @Test fun aBodyTypedOverAnOlderVersionLosesNeither() = withComponents("body-base") { c ->
+        c.createVault()
+        c.session.unlock(c.reveal).fill(0)
+        val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), listOf("work"), true, true)
+        val base = SecureSnippetStore.BodyBase(c.store.record(id)!!.contentHash, c.store.record(id)!!.shell)
+        c.store.setContent("theirs", id)
+        val hash = c.store.setContent("typed", id, base)
+        assertEquals(hash, c.store.record(id)!!.contentHash)
+        assertEquals("typed", c.store.content(id))
+        val copy = c.store.document!!.records.single { it.id != id }
+        assertEquals("theirs", c.store.content(copy.id))
+        assertEquals(listOf("", false, false, listOf("work", "conflict")), listOf(copy.keyword, copy.isEnabled, copy.isPinned, copy.tags))
+        assertEquals(c.store.document, c.vaultOnDisk())
+
+        // Seen by now, the same text, and nothing to keep: no further copy.
+        c.store.setContent("typed more", id, SecureSnippetStore.BodyBase(hash, base.shell))
+        c.store.setContent("typed more", id, base)
+        assertEquals(2, c.store.document!!.records.size)
+
+        // Deleted on another device: the typing brings it back under its own id.
+        c.store.delete(id)
+        c.store.setContent("typed again", id, base)
+        assertEquals(listOf("typed again", "Token", "tok"), listOf(c.store.content(id), c.store.record(id)!!.name, c.store.record(id)!!.keyword))
+
+        c.session.lock()
+        assertFailsWith<VaultSession.Failure.Locked> { c.store.setContent("x", id, base) }
+    }
+
+    @Test fun aBodyTypedForASnippetMadeOrdinaryElsewhereStaysSecure() = withComponents("body-demoted") { c ->
+        c.createVault()
+        c.session.unlock(c.reveal).fill(0)
+        val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), emptyList(), true, false)
+        val base = SecureSnippetStore.BodyBase(c.store.record(id)!!.contentHash, c.store.record(id)!!.shell)
+        c.store.demote(id)
+        c.store.setContent("typed", id, base)
+        assertNull(c.store.record(id))
+        val copy = c.store.document!!.records.single()
+        assertEquals("typed", c.store.content(copy.id))
+        assertFalse("typed" in c.libraryText())
+    }
 }

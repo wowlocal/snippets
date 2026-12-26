@@ -147,10 +147,7 @@ class SyncSettingsViewModel(
                 is SyncProvider.Git -> uiText(R.string.sync_provider_git_location, provider.location)
                 else -> SyncPresentation.providerName(provider)
             },
-            providerIcon = when (status.provider) {
-                null, is SyncProvider.Git -> SnippetsIcon.Commit
-                else -> SnippetsIcon.Cloud
-            },
+            providerIcon = SyncPresentation.providerIcon(status.provider),
             isEnabled = status.isEnabled,
             enabledDetail = uiText(enabledDetail(status.provider)),
             status = SyncPresentation.sentence(status, time),

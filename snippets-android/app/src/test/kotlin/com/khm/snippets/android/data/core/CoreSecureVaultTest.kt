@@ -19,7 +19,9 @@ import com.khm.snippets.android.testing.RealLibrary
 import com.khm.snippets.android.testing.realLibraryTest
 import com.khm.snippets.android.testing.value
 import com.khm.snippets.core.crypto.RecoveryKey
+import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.store.StoreResult
+import com.khm.snippets.core.vault.VaultAuthenticationReason
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
@@ -28,6 +30,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
+import com.khm.snippets.android.data.BodyBase
+import com.khm.snippets.android.data.Outcome
 
 /** [CoreSecureVault] and [CoreLibraryBackup] over the real vault, real files and real cryptography. */
 class CoreSecureVaultTest {
@@ -138,6 +142,75 @@ class CoreSecureVaultTest {
             h.vault.lock()
             save.await().value()
         }
+    }
+
+    /** The snippet became secure after the user had begun to type in it. */
+    @Test
+    fun textForASecuredSnippetGoesIntoTheVaultWhileThatIsOpen() = realLibraryTest { h ->
+        h.setUp()
+        val id = h.library.create(NewSnippet(name = "Mail", content = "seen")).value()
+        val base = h.library.snapshot.value.entry(id)!!.snippet
+        h.vault.makeSecure(id).value()
+        h.library.update(id, SnippetEdit(name = "Renamed", content = "typed while open"), base).value()
+        h.library.flush().value()
+        assertFalse("nothing in the clear", "typed while open" in h.diskText())
+        val copy = h.library.snapshot.value.entries.single { it.id != id }
+        assertTrue(copy.isSecure)
+        assertEquals("typed while open", h.vault.reveal(copy.id).value())
+        assertEquals("Renamed", h.library.snapshot.value.entry(id)!!.snippet.name)
+
+        // A copy to the clipboard opens the vault for itself alone.
+        h.vault.withBodyOnce(id, BodyPurpose.Copy) { h.library.update(id, SnippetEdit(content = "typed meanwhile"), base).value() }.value()
+        h.library.update(id, SnippetEdit(content = "typed while locked"), base).value()
+        for (text in listOf("typed meanwhile", "typed while locked")) {
+            assertEquals(false, h.library.snapshot.value.entry(LocalMerge.typedCopyId(id, text))?.isSecure)
+        }
+    }
+
+    /** A copy or a backup opens the session for itself: text that comes then must not go through it, nor end it. */
+    @Test
+    fun aSessionOpenForOneOperationTakesNoTypedText() = realLibraryTest { h ->
+        val id = h.secureSnippet()
+        val typed = h.library.snapshot.value.entry(id)!!.snippet.copy(content = "typed meanwhile")
+        val isKept = h.vault.withOwnerOnce {
+            h.vault.session.withOneUseAuthentication(VaultAuthenticationReason.Copy("Token")) {
+                assertTrue(h.vault.session.isUnlocked)
+                h.vault.keepIfOpen(id, typed)
+            }
+        }
+        assertFalse(isKept)
+        assertEquals(listOf(id), h.library.snapshot.value.entries.map { it.id })
+        h.vault.unlock("Token").value()
+        assertTrue(h.vault.keepIfOpen(id, typed))
+    }
+
+    /** What the vault refused while it was open is offered again by its last lock, through the library. */
+    @Test
+    fun theLockWaitsForTextThatGoesThroughTheLibrary() = realLibraryTest { h ->
+        h.setUp()
+        val id = h.library.create(NewSnippet(name = "Mail", content = "seen")).value()
+        val base = h.library.snapshot.value.entry(id)!!.snippet
+        h.vault.makeSecure(id).value()
+        h.vault.addPreLockHook { h.library.update(id, SnippetEdit(content = "typed"), base).value() }
+        h.vault.lock(VaultLockCause.LeftApp)
+        assertTrue(h.vault.state.value is VaultState.Locked)
+        assertFalse("nothing in the clear", "typed" in h.library.exportableSnippets().value().map { it.content })
+        assertEquals(2, h.library.snapshot.value.entries.count { it.isSecure })
+    }
+
+    @Test
+    fun unsavedTextOpensTheVaultWithoutItsEntry() = realLibraryTest { h ->
+        val id = h.secureSnippet()
+        val base = BodyBase(h.vault.bodyVersion(id)!!, h.library.snapshot.value.entry(id)!!.snippet)
+        h.library.delete(id).value()
+        h.vault.lock()
+        h.owner.answer = AuthResult.Cancelled
+        assertEquals(VaultResult.Cancelled, h.vault.unlock("Token"))
+        h.owner.answer = AuthResult.Success
+        h.vault.unlock("Token").value()
+        assertEquals(AuthReason.RevealSnippet("Token"), h.owner.requests.last())
+        h.vault.updateBody(id, "typed", base).value()
+        assertEquals("typed", h.vault.reveal(id).value())
     }
 
     @Test
@@ -278,5 +351,37 @@ class CoreSecureVaultTest {
             val opened = (other.backup.open(file.data, "password one".toCharArray()) as BackupResult.Success).value
             assertEquals(BackupResult.Failure(BackupError.DifferentVault), other.backup.restore(opened))
         }
+    }
+
+    /** Typed here and changed by sync at the same time, over real files and real cryptography. */
+    @Test
+    fun aBodySyncBroughtIsKeptBesideTheTyping() = realLibraryTest { h ->
+        val id = h.secureSnippet("first")
+        val base = BodyBase(h.vault.bodyVersion(id)!!, h.library.snapshot.value.entry(id)!!.snippet)
+        h.vault.updateBody(id, "from the Mac").value()
+        val version = h.vault.updateBody(id, "typed here", base).value()
+        assertEquals(version, h.vault.bodyVersion(id))
+        // The store follows the vault a moment later.
+        val copy = h.library.snapshot.first { it.entries.size == 2 }.entries.single { it.id != id }
+        assertTrue(copy.isSecure)
+        assertEquals("from the Mac", h.vault.reveal(copy.id).value())
+        assertEquals("typed here", h.vault.reveal(id).value())
+        assertFalse("from the Mac" in h.diskText() || "typed here" in h.diskText())
+
+        h.vault.updateBody(id, "typed here, more", BodyBase(version, base.shell)).value()
+        assertEquals(2, h.library.snapshot.value.entries.size)
+    }
+
+    @Test
+    fun aSecureEntryIsPinnedLikeAnyOtherAndNeverDuplicated() = realLibraryTest { h ->
+        h.setUp()
+        val id = h.secureSnippet()
+        h.library.setPinned(id, true).value()
+        assertTrue(h.library.snapshot.value.entry(id)!!.snippet.isPinned)
+        assertTrue(h.library.snapshot.value.entry(id)!!.isSecure)
+        assertTrue(h.library.duplicate(id) is Outcome.Failure)
+        assertEquals(1, h.library.snapshot.value.entries.size)
+        assertEquals("s3cret", h.vault.reveal(id).value())
+        assertFalse(h.diskText().contains("s3cret"))
     }
 }

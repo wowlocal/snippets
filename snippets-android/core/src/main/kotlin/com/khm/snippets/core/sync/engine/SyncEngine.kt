@@ -118,7 +118,7 @@ class SyncEngine private constructor(
     /**
      * Runs a round, and what directly follows from it: one more when the library changed
      * under the merge, and up to [Companion.PRODUCTION_FOLLOW_UP_ROUNDS] more while a round settled
-     * something that newer changes were waiting behind.
+     * something that newer changes were waiting behind; for a longer conflict a few more.
      *
      * Does nothing while sync is stopped, while a round is running, or before the time of a
      * back-off, unless [bypassingBackoff] (the user asked).
@@ -162,24 +162,16 @@ class SyncEngine private constructor(
             var last = rounds.run().also { report += it }
             // Once: somebody who types without a pause must not keep the engine busy. The
             // scheduler comes back for the rest.
-            if (last.retryNeeded) last = rounds.run().also { report += it }
+            if (last.retryNeeded && last.putOffFor == null) last = rounds.run().also { report += it }
             // The user's newest edit, or a conflict copy, may have waited behind an offer that is
             // settled only now. Leaving it for the next poll while saying "synced" would let the
             // other devices go on from the old version.
             var followUps = 0
-            while (followUps < followUpRounds && last.settledOffers > 0 && last.retryableRejections == 0 &&
-                last.waiting.isEmpty() && !last.retryNeeded && hasPendingChanges()
-            ) {
+            while (last.putOffFor == null && last.waiting.isEmpty() && !last.retryNeeded && mayFollow(last, followUps)) {
                 followUps += 1
                 last = rounds.run().also { report += it }
             }
-            // A reviewed deletion is over only now that all of it is durable.
-            if (approvals.deletionReview?.let { halts.finish(it) } != false) {
-                consecutiveFailures = 0
-                halts.show(
-                    if (last.waiting.isEmpty()) SyncEngineState.Idle(context.now()) else SyncEngineState.WaitingForVault(last.waiting.size),
-                )
-            }
+            end(last, hasProgress = report.uploaded > 0)
         } catch (failure: Exception) {
             if (currentCoroutineContext().isActive) {
                 // Also a stray `CancellationException`, such as a timeout inside the transport:
@@ -195,6 +187,46 @@ class SyncEngine private constructor(
             events.roundFinished(report)
         }
     }
+
+    /**
+     * Shows what the rounds came to. [SyncEngineState.Idle] means "synced" to everybody: only when
+     * each change the last round knew of is confirmed, or named in [heldRecords]. (Swift says it
+     * also when the backend put records off, and when it said nothing about them.)
+     */
+    private suspend fun end(last: RoundOutcome, hasProgress: Boolean) {
+        // Not finished by the round: it did not get that far, or its batch has to be applied again.
+        approvals.deletionReview?.let { return halts.show(halted(it)) }
+        val asked = last.putOffFor
+        when {
+            // What was put off may have lost to a version that came with the fetch.
+            asked != null && context.hasUnsentChanges() -> backOff(asked, hasProgress)
+            // Fetched and not applied: the library changed under it twice.
+            last.retryNeeded -> backOff(asked, hasProgress)
+            last.waiting.isNotEmpty() -> {
+                consecutiveFailures = 0
+                halts.show(SyncEngineState.WaitingForVault(last.waiting.size))
+            }
+            !last.isThrough -> backOff()
+            // Who asked for single rounds knows that a conflict takes more than one.
+            (followUpRounds > 0 || last.settledOffers == 0 && last.changed.isEmpty()) && context.isLeftOver(last) -> backOff(hasProgress = hasProgress)
+            else -> {
+                consecutiveFailures = 0
+                halts.show(SyncEngineState.Idle(context.now()))
+            }
+        }
+    }
+
+    /**
+     * Swift stops after [followUpRounds], also in the middle of a conflict, and says "synced". Such a
+     * chain is followed to its end here, as long as each round does a part of it: some of it can be
+     * sent only after the next reading of the library. The first part may be that reading alone: a losing
+     * version came back with a snippet the user restored, and nothing was offered yet. What the user types
+     * meanwhile is no such chain.
+     */
+    private suspend fun mayFollow(last: RoundOutcome, followUps: Int): Boolean =
+        last.settledOffers > 0 && followUps < followUpRounds && hasPendingChanges() ||
+            (last.settledOffers > 0 || last.changed.isNotEmpty() || followUps == 0 && last.refused.isEmpty()) && followUpRounds > 0 && followUps < LONGEST_CHAIN &&
+            context.isLeftOver(last)
 
     private suspend fun hasPendingChanges(): Boolean = context.sendable().isNotEmpty()
 
@@ -235,15 +267,20 @@ class SyncEngine private constructor(
         }
         if (stop != null) return halts.enter(stop.reason, stop.detail, stop.context)
 
-        // The deletion the user is reviewing is still undecided, whatever else happened.
-        approvals.deletionReview?.let { return halts.show(halted(it)) }
+        // The deletion the user is reviewing is still undecided, whatever else happened. What only the
+        // user can put right is shown instead: agreeing again would never get past it. The stop is
+        // still on disk, and the question comes back with the next round.
+        val needsTheUser = failure is SyncTransportFailure.PushUnsupported || failure is SyncTransportFailure.Rejected &&
+            (failure.rejection is SyncRejection.AuthenticationRequired || failure.rejection is SyncRejection.Permanent)
+        if (!needsTheUser) approvals.deletionReview?.let { return halts.show(halted(it)) }
         when (failure) {
             is BackendRefusal -> halts.show(SyncEngineState.NeedsAttention(Cause.BackendRefused(failure.detail)))
             is SyncTransportFailure.PushUnsupported -> halts.show(SyncEngineState.NeedsAttention(Cause.PushUnsupported))
             is SyncTransportFailure.Rejected -> when (val rejection = failure.rejection) {
                 is SyncRejection.AuthenticationRequired -> halts.show(SyncEngineState.NeedsAuthentication(rejection.detail))
                 is SyncRejection.Permanent -> halts.show(SyncEngineState.NeedsAttention(Cause.BackendRefused(rejection.detail)))
-                is SyncRejection.Conflict, is SyncRejection.RateLimited -> backOff()
+                is SyncRejection.RateLimited -> backOff(rejection.retryAfter)
+                is SyncRejection.Conflict -> backOff()
             }
             else -> {
                 if (failure !is SyncTransportFailure.Unreachable && failure !is ProtocolFileBusy) events.roundFailedUnexpectedly(failure)
@@ -252,12 +289,22 @@ class SyncEngine private constructor(
         }
     }
 
-    /** 2, 4, 8 … seconds and never more than five minutes: mostly the network is back when the user is. */
-    private fun backOff() {
-        consecutiveFailures += 1
+    /**
+     * 2, 4, 8 … seconds and never more than five minutes: mostly the network is back when the user is.
+     *
+     * @param asked how many seconds the backend asked for. It knows best, and its word is taken as it
+     *   is; only while it refuses everything again and again does the pause grow past it.
+     * @param hasProgress some of it went through, so the failures before do not count any more.
+     */
+    private fun backOff(asked: Double? = null, hasProgress: Boolean = false) {
+        val before = if (hasProgress) 0 else consecutiveFailures
+        consecutiveFailures = if (hasProgress && asked != null) 0 else before + 1
         var delay = 1.0
-        repeat(min(consecutiveFailures, 30)) { delay *= 2 }
-        halts.show(SyncEngineState.Offline(context.now() + min(delay, MAXIMUM_BACKOFF_SECONDS)))
+        repeat(min(if (asked == null) before + 1 else before, 30)) { delay *= 2 }
+        delay = min(delay, MAXIMUM_BACKOFF_SECONDS)
+        // Written so that not-a-number counts as nothing asked for.
+        if (asked != null && asked > delay) delay = min(asked, LONGEST_PAUSE_SECONDS)
+        halts.show(SyncEngineState.Offline(context.now() + delay))
     }
 
     // Stops
@@ -305,7 +352,13 @@ class SyncEngine private constructor(
         /** The longest ordinary chain: a conflict copy, and then the record it was split from. */
         const val PRODUCTION_FOLLOW_UP_ROUNDS = 2
 
+        /** So that two devices which answer each other's edits do not keep a round going for ever. */
+        private const val LONGEST_CHAIN = 8
+
         private const val MAXIMUM_BACKOFF_SECONDS = 300.0
+
+        /** The most a backend can ask for. */
+        private const val LONGEST_PAUSE_SECONDS = 86_400.0
 
         /**
          * Reads the provider's files and the stop an earlier launch left, and returns the

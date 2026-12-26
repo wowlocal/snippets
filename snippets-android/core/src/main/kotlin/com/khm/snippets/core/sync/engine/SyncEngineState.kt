@@ -18,7 +18,10 @@ sealed class SyncEngineState {
         override fun toString(): String = "Syncing"
     }
 
-    /** The backend did not answer. An automatic round before [retryAfter] does nothing. */
+    /**
+     * The backend did not answer, or did not take everything: something of this device is still to
+     * be sent. An automatic round before [retryAfter] does nothing.
+     */
     data class Offline(val retryAfter: Double) : SyncEngineState()
 
     /** @param detail the transport's own words or closed code; data, never shown as it is. */

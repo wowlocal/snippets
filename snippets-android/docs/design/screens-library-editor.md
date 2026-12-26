@@ -104,7 +104,7 @@ The FAB is hidden while the IME is visible, while the library shows the first-ru
 
 | Action | Ordinary entry | Secure entry |
 |---|---|---|
-| Copy | Resolve placeholders (`{clipboard}` is read at this moment), write the clip, row `Copied` state, haptic `Confirm`. Resolved text empty: snackbar `“%s” has no content to copy.`, haptic `Reject`, nothing written | `BiometricPrompt` every time (`screens-secure.md` §2). On success: placeholders resolved, clip written with the sensitive flag, row `Copied` state, countdown row, haptic `Confirm`. Cancel: silent. Body empty: same snackbar |
+| Copy | Resolve placeholders (`{clipboard}` is read at this moment; after a system prompt the app waits up to 3 s for the window focus, without which Android answers no read, and then says so instead of inserting nothing: `Couldn’t Copy Snippet`), write the clip, row `Copied` state, haptic `Confirm`. Resolved text empty: snackbar `“%s” has no content to copy.`, haptic `Reject`, nothing written | `BiometricPrompt` every time (`screens-secure.md` §2). On success: placeholders resolved, clip written with the sensitive flag, row `Copied` state, countdown row, haptic `Confirm`. Cancel: silent. Body empty: same snackbar |
 | Edit | Open `editor/{id}` | Same; the body opens locked |
 | Pin / Unpin | Toggle; the row animates to its place; haptic `ToggleOn` / `ToggleOff` | Same (no authentication) |
 | Duplicate | Name gets the suffix ` Copy` (a blank name stays blank); keyword, content, tags and pin are copied; the copy is created disabled when the source was enabled and has a keyword; it is inserted directly after the source and opens in the editor | Not offered |
@@ -123,8 +123,8 @@ Disabled entries can be copied. An entry that no longer exists when the action r
 | Empty, sync on and has synced | `description` | `Your Library Is Empty` | `%s You can also create a snippet on this device.` (`%s` = status sentence) | none | shown |
 | Empty, first fetch running | spinner | `Fetching Your Library` | `Checking %s for the library from your other devices.` or, before the first round starts, `Preparing the first %s fetch. Your local library will stay empty until it finishes.` | none | shown |
 | Empty, first fetch stalled | `cloud_off` | `Library Hasn’t Been Fetched` | `The first fetch has not finished. %s` (`%s` = status sentence) | One button: the recovery action title, else `Open Sync Settings` when sync needs attention, else `Try Again` | shown |
-| Library quarantined | `error` (`error` tint) | `Library Recovery Required` | `The ordinary snippet library could not be read and remains preserved. Import a complete Snippets JSON export, then review Sync and choose Check Again. %s` | `Import…` | hidden |
-| Library file gone (Android only) | as above | as above | `The file with your ordinary snippets is gone from this device. Nothing is deleted from your other devices. Import a complete Snippets JSON export, or start with an empty library. %s` | `Import…`; text button `Start Empty and Fetch from Sync`, without a connected provider `Start with an Empty Library`. Both ask first (`dialog.start-empty`). No text button while an import waits for Check Again | hidden |
+| Library quarantined | `error` (`error` tint) | `Library Recovery Required` | `The ordinary snippet library could not be read and remains preserved. Import a complete Snippets JSON export, then review Sync and choose Check Again. %s` | `Import…`; with a connected provider also the text button `Start Empty and Fetch from Sync` *(Android)*. It asks first (`dialog.start-empty`) and says that the damaged file is kept and that what was never synced is only in it. No text button while an import waits for Check Again | hidden |
+| Library file gone (Android only) | as above | as above | `The file with your ordinary snippets is gone from this device. Nothing is deleted from your other devices. Import a complete Snippets JSON export, or start with an empty library. %s` | `Import…`; text button `Start Empty and Fetch from Sync`, without a connected provider `Start with an Empty Library`. A file that has come back since is not replaced (`The library file is back, so nothing was replaced.`). Both ask first (`dialog.start-empty`). No text button while an import waits for Check Again | hidden |
 | Search, no match | `search_off` | `No Results` | `Try a different search.` · with filters: `Try changing the search or clearing a tag filter.` · note `Secure snippet bodies are not searched.` | with filters: `Clear Filters` | shown |
 | Filters, no match | `filter_list` | `No Snippets Match` | `Clear a tag filter to see more snippets.` | `Clear Filters` | shown |
 | Loading (store not ready, < 300 ms typical) | — | — | Nothing is drawn for the first 300 ms; after that a centred 24 dp spinner with description `Loading library` | — | hidden |
@@ -384,7 +384,7 @@ Help while the field has focus (a strip directly under the field, replacing the 
 |---|---|
 | Comma, Enter, IME `Done`, focus leaving the field | Commits the pending text as a tag |
 | Paste containing commas or newlines | Becomes several tags |
-| Enter while a completion exists | Accepts the first completion |
+| Enter or a hardware Tab while a completion exists | Accepts the first completion; Tab then stays in the field |
 | Backspace in an empty input | Removes the last tag |
 | Tap `×` on a chip | Removes that tag (description `Remove tag %s`) |
 
@@ -411,7 +411,11 @@ Content: Name → (Next) body. Details: Keyword → (Next) Tags → (Done). Two-
 | Secure body | Saved 300 ms after the last keystroke and on blur, on leaving the screen and when the vault locks |
 | Failure | A banner pinned under the tab row (compact) or top bar (two-pane): `errorContainer`, `error` icon, `Couldn’t save: %s` or `Secure edit wasn’t saved: %s`; assertive announcement; the footer shows the same text in `error`. It clears on the next successful save. Tag `editor.save-error` |
 | Failure seen from the library *(Android)* | The same banner under the search bar and tag row, `Couldn’t save: %s`, tag `library.save-error`, for as long as accepted changes are not on disk |
-| Remote change to the open entry | Applied field by field; a field with focus keeps its caret; a field being edited is not overwritten until it loses focus |
+| Remote change to the open entry | Applied field by field, also to the field with focus, which keeps its caret (as iOS does). A field with typing that is not saved yet keeps it: the typing wins, and another version of the body is kept as a conflict copy (`(conflict …)`, disabled, no keyword, tag `conflict`). A revealed secure body locks instead, after its unsaved typing was saved the same way; without typing nothing is written |
+| Made secure on another device while text is unsaved *(Android)* | With the vault open the text becomes a secure conflict copy beside the snippet. If the open vault cannot write, the failure banner shows and the text is offered for a minute and once more by the lock, also after the editor closed; it is never put in the clear while the vault is open. With the vault locked it becomes an ordinary conflict copy, as in Swift, and a banner in the place of the failure banner (`warningContainer`, `warning` icon, assertive; announced 1 s after it appears, because TalkBack reads the element it goes to when the body field gives way to the secure panel, and that would cut it short) says so until the editor closes: `This snippet was made secure on another device while you were typing. The vault was locked, so your text was kept in an ordinary copy, which isn’t protected.` Tag `editor.kept-as-ordinary` |
+| …and nobody sees the banner *(Android)* | The editor was left before its last save, or before its banner had been on the screen for 4 s, or the app was: a snackbar on the screen the user is on, once no other snackbar shows and the window has the focus: `A snippet was made secure on another device while you were typing. Your text was kept in an ordinary copy, which isn’t protected.` with action `Open Copy`. An editor that is still open keeps it for its banner, and so does the next editor of the snippet that opens before it was told. It is told again if something cuts the snackbar short, and at the next start if no screen was there: until then the settings (not backed up) hold the kind of notice and the ID of the copy, never a name or text. (The ID is a hash that includes the text, and the same one the library file has.) A copy that has been deleted or made secure since is not mentioned |
+| Opened again before everything is saved *(Android)* | The editor shows what the last one could not save yet, with its failure banner; the secure body as in `screens-secure.md` §3.2 |
+| Typing when the entry is deleted elsewhere | The typing brings it back: an edit beats a delete |
 | Entry deleted elsewhere while open | Compact: pop to `library`. Two-pane: detail shows `editor.empty`. Snackbar `“%s” was deleted on another device.` *(Android)* |
 | Leaving | Flush; lock a revealed secure body; discard a blank draft. Back is never intercepted |
 | Undo | Text fields support Ctrl+Z / Ctrl+Shift+Z through the platform text undo |
@@ -531,9 +535,9 @@ Shortcuts are active on every window size when a hardware keyboard is attached. 
 | Ctrl+N | `Create New Snippet` | §2.2 |
 | Ctrl+Shift+N | `New from Clipboard` | §2.2 |
 | Ctrl+E | `Edit Snippet` | Two-pane: focus the editor's body (Name for a secure entry). Compact: open the editor for the focused row |
-| Ctrl+Backspace, Delete | `Delete Snippet` | Delete the selected or focused entry (§2.3) |
-| Tab / Shift+Tab | `Next Field` / `Previous Field` | Standard focus traversal |
-| Esc | `Return to Snippet List` | In the editor: two-pane moves focus to the list; compact goes back. In the search field: keeps the query and moves focus to the list |
+| Ctrl+Backspace, Delete | `Delete Snippet` | List focus: delete the focused entry (§2.3), as on iOS. Nothing from anywhere else |
+| Tab / Shift+Tab | `Next Field` / `Previous Field` | Standard focus traversal, also out of the body: Tab never types a tab |
+| Esc | `Return to Snippet List` | In the editor: two-pane moves focus to the selected row, scrolled into view; compact goes back. In the search field: keeps the query and moves focus to the list |
 | Ctrl+Shift+I / Ctrl+Shift+E | `Import` / `Export` | Import flow / Export for Sharing |
 | Ctrl+Z / Ctrl+Shift+Z | `Undo` / `Redo` | In a text field: text undo. With list focus while the `Undo` snackbar is showing: undo the delete |
 | ↓ / ↑ | `Next Snippet` / `Previous Snippet` | Move list focus; in two-pane the selection follows focus |

@@ -138,7 +138,7 @@ class CoreSync(
     /** Sync begins, if it is on. Once, when everything else that [open] was needed for is there. */
     suspend fun start() {
         val coordinator = opened.await()
-        coordinator.start()
+        coordinator.start(isInForeground.value)
         // In order and one at a time: what leaving started never overtakes a return.
         scope.launch(dispatchers.default) { isInForeground.collect(coordinator::setForeground) }
         scope.launch(dispatchers.io) { status.map { it.isEnabled }.distinctUntilChanged().collect(schedule::setOn) }

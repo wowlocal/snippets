@@ -34,7 +34,7 @@ class ClipboardOnDeviceTest {
     /** Reading the clipboard needs a focused window. */
     private fun inFocus(block: () -> Unit) {
         ActivityScenario.launch<MainActivity>(Intent(application, MainActivity::class.java)).use {
-            waitUntil { container.windowFocus.value }
+            waitUntil { container.windowFocus.isFocused.value }
             block()
         }
     }
@@ -88,12 +88,12 @@ class ClipboardOnDeviceTest {
     @Test
     fun aSecureClipIsClearedWhileTheAppIsInTheBackground() {
         ActivityScenario.launch<MainActivity>(Intent(application, MainActivity::class.java)).use { scenario ->
-            waitUntil { container.windowFocus.value }
+            waitUntil { container.windowFocus.isFocused.value }
             onMain { container.clipboard.copySecure("Atlas API token", "s3cret", 1_500) }
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
             Thread.sleep(2_000)
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-            waitUntil { container.windowFocus.value }
+            waitUntil { container.windowFocus.isFocused.value }
             assertNull(text())
         }
     }

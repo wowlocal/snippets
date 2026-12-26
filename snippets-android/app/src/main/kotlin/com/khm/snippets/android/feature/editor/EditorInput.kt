@@ -1,5 +1,7 @@
 package com.khm.snippets.android.feature.editor
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.KeywordAdvice
 import com.khm.snippets.android.feature.shared.UiText
@@ -8,6 +10,8 @@ import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
+import java.text.BreakIterator
+import java.util.Locale
 
 /** The editor's typing rules (screens-library-editor.md §6.5), as pure functions. */
 object EditorInput {
@@ -42,6 +46,39 @@ object EditorInput {
         var index = 0
         while (index < old.length && old[index] == new[index]) index += 1
         return if (new.regionMatches(index + 1, old, index, old.length - index)) index else null
+    }
+
+    /**
+     * [shown] with the library's [text] in it, for a field the user may be in: the change is taken
+     * as one replaced stretch, and the cursor keeps its place around it. As iOS does it
+     * (`SecureUIKit.swift`, `selection(_:mappedFrom:to:)`), an input method's composition ends.
+     */
+    fun replaced(shown: TextFieldValue, text: String): TextFieldValue {
+        val old = shown.text
+        if (old == text) return shown
+        val limit = minOf(old.length, text.length)
+        var prefix = 0
+        while (prefix < limit && old[prefix] == text[prefix]) prefix += 1
+        var suffix = 0
+        while (suffix < limit - prefix && old[old.length - 1 - suffix] == text[text.length - 1 - suffix]) suffix += 1
+        fun mapped(offset: Int): Int {
+            val moved = when {
+                offset <= prefix -> offset
+                offset >= old.length - suffix -> offset + text.length - old.length
+                else -> text.length - suffix
+            }.coerceIn(0, text.length)
+            return characterEnd(text, moved)
+        }
+        val start = mapped(shown.selection.min)
+        val end = maxOf(start, mapped(shown.selection.max))
+        return TextFieldValue(text, if (shown.selection.reversed) TextRange(end, start) else TextRange(start, end))
+    }
+
+    /** [offset], or the end of the character it is inside of. */
+    private fun characterEnd(text: String, offset: Int): Int {
+        if (offset == 0 || offset == text.length) return offset
+        val characters = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
+        return if (characters.isBoundary(offset)) offset else characters.following(offset)
     }
 
     /** The result of an edit of the tag input. */
@@ -107,6 +144,37 @@ object EditorInput {
 
     private val TAG_SEPARATORS = charArrayOf(',', '\n', '\r')
     private const val MAX_TAG_COMPLETIONS = 8
+}
+
+/**
+ * The texts another device's changes took out of one field, each with the last
+ * [EditorDraft.textVersion] that showed it. A keystroke or a moved cursor can still come from a
+ * field that was drawn before the change; this tells what it was typed over. It empties with the
+ * next edit, which the field answers for from then on.
+ */
+internal class ReplacedTexts {
+    private val texts = ArrayDeque<Pair<Int, String>>()
+
+    fun add(version: Int, text: String) {
+        texts.addLast(version to text)
+        while (texts.size > REMEMBERED) texts.removeFirst()
+    }
+
+    /**
+     * What a field drawn in [version] showed, or null when it shows that still. Without a version
+     * only a [typed] text that equals the one replaced last is known to be late.
+     */
+    fun under(version: Int, typed: String): String? {
+        if (version == EditorActions.UNKNOWN_VERSION) return texts.lastOrNull()?.second?.takeIf { it == typed }
+        return texts.firstOrNull { it.first >= version }?.second
+    }
+
+    fun clear() = texts.clear()
+
+    private companion object {
+        /** A field is drawn again within a frame. */
+        const val REMEMBERED = 8
+    }
 }
 
 /** A keyword message and its level: info is plain supporting text, a warning is coloured. */

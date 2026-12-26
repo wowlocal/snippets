@@ -38,13 +38,26 @@ object GitBinary {
         get() = listOfNotNull(path?.let { File(it).parent }, execPath, "/usr/bin", "/bin", "/usr/sbin", "/sbin")
             .distinct().joinToString(":")
 
-    /** Nothing inherited: no user or system git configuration, no prompts. */
+    /**
+     * The only configuration that tests use. After a push or a commit git would otherwise start
+     * `git maintenance --detach`, which packs a repository as soon as two loose objects are in
+     * `objects/17`: with random content that is a matter of luck, and it takes folders away while
+     * a test counts or deletes them.
+     */
+    private val configuration: File by lazy {
+        File.createTempFile("git-config-", null).apply {
+            deleteOnExit()
+            writeText("[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n")
+        }
+    }
+
+    /** Nothing inherited: no user or system git configuration, no prompts, nothing in the background. */
     fun isolatedEnvironment(home: File): Map<String, String> {
         val environment = linkedMapOf(
             "HOME" to home.path,
             "PATH" to searchPath,
             "GIT_CONFIG_NOSYSTEM" to "1",
-            "GIT_CONFIG_GLOBAL" to "/dev/null",
+            "GIT_CONFIG_GLOBAL" to configuration.path,
             "GIT_TERMINAL_PROMPT" to "0",
         )
         System.getenv("DEVELOPER_DIR")?.let { environment["DEVELOPER_DIR"] = it }

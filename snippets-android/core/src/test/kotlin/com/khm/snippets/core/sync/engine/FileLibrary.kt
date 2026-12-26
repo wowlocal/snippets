@@ -110,7 +110,7 @@ internal class FileLibrary(
             val next = (sidecar ?: ProjectionSidecar.EMPTY).afterApplying(applied.appliedEnvelopes)
             disk.step("library:sidecar") { sidecar = next }
         }
-        return ApplyOutcome(applied.changedIds, applied.deferredIds, applied.incompatibleVaultIds, applied.retryIds)
+        return ApplyOutcome(applied.changedIds.union(applied.installedIds).toList(), applied.deferredIds, applied.incompatibleVaultIds, applied.retryIds)
     }
 
     override suspend fun resolveConflictCarriers(resolutions: List<SyncJournal.ConflictCarrierResolution>): ApplyOutcome {

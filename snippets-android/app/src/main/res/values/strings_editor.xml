@@ -18,6 +18,9 @@
     <string name="editor_footer_saved">Saved %1$s at %2$s</string>
     <string name="editor_save_error">Couldn’t save: %1$s</string>
     <string name="editor_secure_save_error">Secure edit wasn’t saved: %1$s</string>
+    <string name="editor_secure_edit_waits">Your secure edit isn’t saved yet. Reveal the body to save it.</string>
+    <string name="editor_secure_edit_dropped">A secure edit couldn’t be saved and was removed from memory.</string>
+    <string name="editor_kept_as_ordinary">This snippet was made secure on another device while you were typing. The vault was locked, so your text was kept in an ordinary copy, which isn’t protected.</string>
 
     <!-- Details tab: keyword (§6.5) -->
     <string name="editor_keyword_caption">Keyword</string>

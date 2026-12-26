@@ -1,5 +1,6 @@
 package com.khm.snippets.android.live
 
+import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import androidx.compose.ui.test.hasTestTag
@@ -11,12 +12,14 @@ import com.khm.snippets.android.data.VaultOwner
 import com.khm.snippets.android.data.VaultState
 import com.khm.snippets.android.data.VaultUnavailableCause
 import com.khm.snippets.android.feature.editor.EditorTags
+import com.khm.snippets.android.feature.shared.InsertResult
 import com.khm.snippets.android.platform.security.AuthenticationBinding
 import com.khm.snippets.android.platform.security.ScreenLock
 import com.khm.snippets.android.platform.security.SystemPrompt
 import com.khm.snippets.android.platform.security.shell
 import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.core.crypto.RecoveryKey
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -130,6 +133,25 @@ class LiveVaultTest {
         assertEquals(second, app.entries().single().snippet.content)
     }
 
+    /**
+     * The clipboard is read right after the prompt, when Android does not answer yet: the focus comes
+     * back about 100 ms later. Without the wait most of these texts had nothing in the placeholder.
+     * Not through the screens: the Compose rule waits for idleness, and that hides the fault.
+     */
+    @Test
+    fun aClipboardPlaceholderIsFilledRightAfterThePrompt() {
+        secureSnippet("before {clipboard} after")
+        val id = app.entries().single().id
+        val clipboard = app.application.getSystemService(ClipboardManager::class.java)
+        val texts = (1..CLIPBOARD_ROUNDS).map { round ->
+            app.instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other", "value $round")) }
+            val inserted = app.container.appScope.async { app.container.operations.textToInsert(id) { } }
+            prompt.approve("Insert “$NAME”")
+            (runBlocking { inserted.await() } as? InsertResult.Text)?.text
+        }
+        assertEquals((1..CLIPBOARD_ROUNDS).map { "before value $it after" }, texts)
+    }
+
     @Test
     fun withoutAScreenLockTheVaultWaitsAndTheRecoveryKeyBringsItBack() {
         secureSnippet("sk-kept")
@@ -168,6 +190,7 @@ class LiveVaultTest {
 
     private companion object {
         const val NAME = "Atlas token"
+        const val CLIPBOARD_ROUNDS = 6
 
         /** The keyboard and the focus arrive a few frames after the body. Nothing can ask for that: the field has no semantics. */
         const val FOCUS_MILLIS = 1_500L

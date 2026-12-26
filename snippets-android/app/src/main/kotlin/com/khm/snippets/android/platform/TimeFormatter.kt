@@ -1,9 +1,17 @@
 package com.khm.snippets.android.platform
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.text.format.DateFormat
+import androidx.core.content.ContextCompat
 import com.khm.snippets.android.R
 import com.khm.snippets.core.clock.AppleTime
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -44,6 +52,9 @@ interface TimeFormatter {
     fun mediumDate(appleSeconds: Double): String
 
     fun isToday(appleSeconds: Double): Boolean
+
+    /** Emits at once, and again whenever [rowTime] may say something else: a new day, clock or time zone. */
+    val changes: Flow<Unit> get() = flowOf(Unit)
 }
 
 class AndroidTimeFormatter(
@@ -70,6 +81,21 @@ class AndroidTimeFormatter(
 
     override fun isToday(appleSeconds: Double): Boolean =
         rowTimeKind(AppleTime.displayUnixMillis(appleSeconds), nowMillis(), ZoneId.systemDefault()) == RowTimeKind.Today
+
+    override val changes: Flow<Unit> = callbackFlow {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(Unit)
+            }
+        }
+        val events = IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(appContext, receiver, events, ContextCompat.RECEIVER_NOT_EXPORTED)
+        send(Unit)
+        awaitClose { appContext.unregisterReceiver(receiver) }
+    }
 
     private fun locale(): Locale = appContext.resources.configuration.locales[0]
 }

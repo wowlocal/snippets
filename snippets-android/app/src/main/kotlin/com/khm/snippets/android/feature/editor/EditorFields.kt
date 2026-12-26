@@ -70,6 +70,7 @@ import com.khm.snippets.android.ui.components.SecureBodyPanel
 import com.khm.snippets.android.ui.components.SwitchRow
 import com.khm.snippets.android.ui.components.TagField
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
+import com.khm.snippets.android.ui.components.tabMovesFocus
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
@@ -176,9 +177,10 @@ private fun WindowLayout.formMargin(isTwoPane: Boolean): Dp = if (isTwoPane) Dim
 
 @Composable
 private fun NameField(state: EditorUiState, draft: EditorDraft, actions: EditorActions, focus: EditorFocus) {
+    val textVersion = draft.textVersion
     LabeledField(
-        value = draft.name,
-        onValueChange = actions::onNameChange,
+        value = draft.nameField,
+        onValueChange = { actions.onNameChange(it, textVersion) },
         caption = stringResource(R.string.editor_name_caption),
         modifier = Modifier
             .focusRequester(focus.name)
@@ -206,6 +208,7 @@ private fun BodyField(state: EditorUiState, draft: EditorDraft, actions: EditorA
             onBodyChange = actions::onSecureBodyChange,
             onUnavailableAction = actions::onSecureUnavailableAction,
             bodyModifier = Modifier
+                .tabMovesFocus()
                 .focusRequester(focus.secureBody)
                 .onFocusChanged { actions.onFieldFocusChanged(EditorField.SecureBody, it.isFocused) },
         )
@@ -213,11 +216,13 @@ private fun BodyField(state: EditorUiState, draft: EditorDraft, actions: EditorA
     }
     val tint = MaterialTheme.colorScheme.primary
     val transformation = remember(state.bodyPlaceholders, tint) { PlaceholderTint(state.bodyPlaceholders, tint) }
+    val textVersion = draft.textVersion
     LabeledField(
-        value = draft.body,
-        onValueChange = actions::onBodyChange,
+        value = draft.bodyField,
+        onValueChange = { actions.onBodyChange(it, textVersion) },
         caption = stringResource(R.string.editor_body_caption),
         modifier = Modifier
+            .tabMovesFocus()
             .focusRequester(focus.body)
             .onFocusChanged { actions.onFieldFocusChanged(EditorField.Body, it.hasFocus) },
         tag = EditorTags.BODY,
@@ -300,9 +305,10 @@ private fun Footer(state: EditorUiState) {
 @Composable
 private fun KeywordInput(state: EditorUiState, draft: EditorDraft, actions: EditorActions, focus: EditorFocus) {
     val message = state.keywordMessage
+    val textVersion = draft.textVersion
     KeywordField(
         value = draft.keyword,
-        onValueChange = actions::onKeywordChange,
+        onValueChange = { actions.onKeywordChange(it, textVersion) },
         caption = stringResource(R.string.editor_keyword_caption),
         modifier = Modifier
             .focusRequester(focus.keyword)
@@ -387,6 +393,7 @@ private fun TagsInput(state: EditorUiState, draft: EditorDraft, actions: EditorA
         tag = EditorTags.TAGS,
         inputModifier = Modifier.focusRequester(focus.tags),
         onEnterKey = actions::onTagEnter,
+        onTabKey = actions::onTagTab,
     )
     if (state.tagCompletions.isNotEmpty()) {
         Row(

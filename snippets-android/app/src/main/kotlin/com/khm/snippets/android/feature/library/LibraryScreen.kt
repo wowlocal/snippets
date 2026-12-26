@@ -72,6 +72,9 @@ fun LibraryScreen(
     searchFocus: FocusRequester,
     firstRowFocus: FocusRequester,
     onRowFocused: (String?) -> Unit,
+    returnRow: String?,
+    returnFocus: FocusRequester,
+    onRowLeft: (String) -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
@@ -153,6 +156,9 @@ fun LibraryScreen(
                             if (state.showFab) Dimens.listBottomPaddingWithFab else Dimens.listBottomPadding,
                         firstRowFocus = firstRowFocus,
                         onRowFocused = onRowFocused,
+                        returnRow = returnRow,
+                        returnFocus = returnFocus,
+                        onRowLeft = onRowLeft,
                     )
                     is LibraryContent.Empty -> LibraryEmpty(
                         reason = content.reason,

@@ -12,12 +12,14 @@ import com.khm.snippets.android.platform.AuthResult
  *   and a scripted prompt (`ui-testing-reset=true`).
  * @param authAnswer What the scripted prompt answers (`ui-testing-auth=approve|cancel|fail`).
  * @param secureClipSeconds Lifetime of a copied secure body (`ui-testing-secure-clip-seconds`).
+ * @param recoveryClipSeconds Lifetime of a copied recovery key or code (`ui-testing-recovery-clip-seconds`).
  */
 data class LaunchOptions(
     val seed: List<SeedEntry>? = null,
     val reset: Boolean = false,
     val authAnswer: AuthResult? = null,
     val secureClipSeconds: Int? = null,
+    val recoveryClipSeconds: Int? = null,
 ) {
     companion object {
         val Default = LaunchOptions()

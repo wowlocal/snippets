@@ -100,6 +100,21 @@ The body returns to `locked` (plaintext leaves composition and is wiped from the
 
 Switching between the `Content` and `Details` tabs does not lock. Returning to the app shows the locked panel; there is no prompt and no interstitial.
 
+**A secure edit that could not be written before the lock** *(Android)* (disk full, or a sync round that holds the
+file for seconds) is not thrown away, because it is the only copy of what the user typed. It stays in memory, never on
+the locked panel and never in saved state, and goes into the vault as soon as that is open and takes it, also after
+the screen was left. A reveal authenticates first and then shows it. The failure banner says `Your secure edit isn’t
+saved yet. Reveal the body to save it.` It waits for 30 minutes after the lock and is then dropped (`A secure edit
+couldn’t be saved and was removed from memory.`): 30 minutes is also the most that one authentication keeps a revealed
+body in memory, and a secret must not stay for as long as Android keeps the process. Sealing it without the vault key
+would need a key beside it, which protects nothing. Only deleting the snippet here ends it earlier. The time includes
+deep sleep, and is asked again when the app comes back, before anything is shown. The text belongs to the snippet and
+not to the screen: the next editor of the snippet has the same banner and reveals the same text. Typing that goes on
+with it takes its place; typing that replaces it leaves it beside the snippet as a secure conflict copy. If the editor
+has gone by the time the text is dropped, or nobody sees it, the sentence comes as a snackbar on the screen the user
+is on, or at the next start (`screens-library-editor.md` §6.7). If Android ends the process during the 30 minutes, the
+text is gone without a word.
+
 ### 3.3 Session, as the user experiences it
 
 - A session opens on reveal or on making an entry secure. It lasts 5 minutes without secure use and 30 minutes at most, and ends at once when the app leaves the foreground.

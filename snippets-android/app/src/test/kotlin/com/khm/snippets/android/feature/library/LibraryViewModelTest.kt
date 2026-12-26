@@ -2,8 +2,10 @@ package com.khm.snippets.android.feature.library
 
 import androidx.lifecycle.SavedStateHandle
 import com.khm.snippets.android.R
+import com.khm.snippets.android.data.EmptyStart
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.SyncFailureCode
+import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncRecoveryAction
 import com.khm.snippets.android.data.SyncState
@@ -58,6 +60,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.khm.snippets.android.platform.TimeFormatter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import com.khm.snippets.android.feature.shared.LibrarySyncUi
+import com.khm.snippets.android.feature.shared.SyncCardAction
+import com.khm.snippets.android.ui.icons.SnippetsIcon
+import com.khm.snippets.android.data.LibraryQuery
+import com.khm.snippets.android.data.LibraryQueryEngine
+import com.khm.snippets.android.data.LibraryQueryResult
+import com.khm.snippets.android.data.LibrarySnapshot
 
 class LibraryViewModelTest {
     @get:Rule val main = MainDispatcherRule()
@@ -75,17 +87,17 @@ class LibraryViewModelTest {
         val transfers = TransferRequests()
         val commands = LibraryCommands()
 
-        fun library(savedState: SavedStateHandle = SavedStateHandle()): LibraryViewModel {
+        fun library(savedState: SavedStateHandle = SavedStateHandle(), time: TimeFormatter = FakeTimeFormatter(), engine: (LibraryQueryEngine) -> LibraryQueryEngine = { it }): LibraryViewModel {
             val dispatcher = StandardTestDispatcher(scope.testScheduler)
             val viewModel = LibraryViewModel(
                 savedState = savedState,
                 library = fakes.library,
-                queryEngine = CoreLibraryQueryEngine(dispatcher),
+                queryEngine = engine(CoreLibraryQueryEngine(dispatcher)),
                 sync = fakes.sync,
                 settings = fakes.settings,
                 operations = operations,
                 clipboard = service,
-                time = FakeTimeFormatter(),
+                time = time,
                 transfers = transfers,
                 commands = commands.flow,
                 defaultDispatcher = dispatcher,
@@ -214,6 +226,95 @@ class LibraryViewModelTest {
         library.onConfirmDialog(dialog)
         runCurrent()
         assertTrue(h.fakes.sync.status.value.isEnabled)
+    }
+
+    private fun Harness.quarantined(provider: SyncProvider?, isMissing: Boolean, enabled: Boolean = true) {
+        fakes.store.setAvailability(LibraryAvailability.Quarantined, isMissing)
+        if (provider != null) fakes.sync.connect(provider, enabled)
+        fakes.sync.setStatus(
+            fakes.sync.status.value.copy(
+                state = SyncState.Halted(if (isMissing) SyncHaltReason.LocalLibraryMissing else SyncHaltReason.LocalLibraryQuarantined),
+                recoveryAction = SyncRecoveryAction.CheckAgain,
+            ),
+        )
+    }
+
+    private fun TestScope.startEmpty(library: LibraryViewModel): AppDialog.StartEmpty {
+        library.onEmptyAction(1)
+        val dialog = library.uiState.value.dialog as AppDialog.StartEmpty
+        library.onConfirmDialog(dialog)
+        runCurrent()
+        return dialog
+    }
+
+    /** Sync can bring everything back, so an import is not the only way out. The question says what it costs. */
+    @Test
+    fun aDamagedLibraryCanBeFetchedAgainWhenSyncIsConnected() = runTest {
+        for (enabled in listOf(true, false)) {
+            val h = harness()
+            h.quarantined(git, isMissing = false, enabled)
+            val library = h.library()
+            val empty = library.empty() as LibraryEmptyUi.Quarantined
+            assertTrue(empty.missing == null && empty.canFetchInstead)
+            assertEquals(AppDialog.StartEmpty(gitName, turnsSyncOn = !enabled, isDamaged = true), startEmpty(library))
+            assertEquals(LibraryAvailability.Ready, h.fakes.library.snapshot.value.availability)
+            assertTrue(h.fakes.sync.status.value.isEnabled)
+        }
+    }
+
+    /** What an import has brought waits for its review here too. */
+    @Test
+    fun aDamagedLibraryWithAnImportThatWaitsCannotStartEmpty() = runTest {
+        val h = harness(mail)
+        h.quarantined(git, isMissing = false)
+        assertFalse((h.library().empty() as LibraryEmptyUi.Quarantined).canFetchInstead)
+    }
+
+    @Test
+    fun aLibraryThatCameBackIsNotReplacedAndSyncStaysOff() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        val library = h.library()
+        h.fakes.library.nextEmptyStart = EmptyStart.LibraryIsBack
+        library.onEmptyAction(1)
+        h.fakes.seed(listOf(mail))
+        library.onConfirmDialog(library.uiState.value.dialog!!)
+        runCurrent()
+        assertEquals(listOf(uiText(R.string.snackbar_library_is_back)), h.snackbars().map { it.message })
+        assertEquals(listOf(SyncRecoveryAction.CheckAgain), h.fakes.sync.performedRecoveries)
+        assertFalse(h.fakes.sync.status.value.isEnabled)
+    }
+
+    /** The empty library of an earlier try, whose check failed, is not one that came back. */
+    @Test
+    fun startingEmptyAgainAfterAFailedCheckGoesOn() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        h.fakes.library.nextEmptyStart = EmptyStart.LibraryIsBack
+        startEmpty(h.library())
+        assertTrue(h.fakes.sync.status.value.isEnabled)
+        assertEquals(emptyList<SnackbarRequest>(), h.snackbars())
+    }
+
+    @Test
+    fun aDamagedFileThatCameBackIsAskedAboutAgain() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        h.fakes.library.nextEmptyStart = EmptyStart.DamagedFileIsBack
+        startEmpty(h.library())
+        assertEquals(listOf(uiText(R.string.snackbar_damaged_file_is_back)), h.snackbars().map { it.message })
+        assertEquals(LibraryAvailability.Quarantined, h.fakes.library.snapshot.value.availability)
+        assertTrue(h.fakes.sync.performedRecoveries.isEmpty() && !h.fakes.sync.status.value.isEnabled)
+    }
+
+    @Test
+    fun aNewLibraryThatCouldNotBeCheckedIsTold() = runTest {
+        val h = harness()
+        h.quarantined(git, isMissing = true, enabled = false)
+        h.fakes.sync.failNextRecovery = true
+        startEmpty(h.library())
+        assertEquals(listOf(uiText(R.string.snackbar_start_empty_failed)), h.snackbars().map { it.message })
+        assertFalse("not with a library that waits", h.fakes.sync.status.value.isEnabled)
     }
 
     /** What was imported waits for its review: starting empty would throw it away. */
@@ -613,5 +714,99 @@ class LibraryViewModelTest {
             listOf(TransferRequest.Import, TransferRequest.ExportForSharing, TransferRequest.EncryptedBackup),
             h.transfers.flow.take(3).toList(),
         )
+    }
+
+    @Test
+    fun rowTimesFollowTheDay() = runTest {
+        val h = harness(mail)
+        val days = MutableStateFlow(0)
+        val time = object : TimeFormatter by FakeTimeFormatter() {
+            override fun rowTime(appleSeconds: Double) = if (days.value == 0) "14:02" else "Yesterday"
+            override val changes = days.map { }
+        }
+        val library = h.library(time = time)
+        assertEquals("14:02", library.uiState.value.others.single().time)
+        days.value = 1
+        runCurrent()
+        assertEquals("Yesterday", library.uiState.value.others.single().time)
+    }
+
+    @Test
+    fun theListKnowsWhereARowIs() = runTest {
+        val h = harness(mail, notes, seed(snippet(4, name = "Pinned").copy(isPinned = true)))
+        val listing = h.library().uiState.value
+        val order = listing.others.map { it.id }
+        assertEquals(listOf(4), listing.pinned.map { java.util.UUID.fromString(it.id).leastSignificantBits.toInt() })
+        assertEquals("under the header", 1, listing.listIndexOf(listing.pinned.single().id))
+        assertEquals("and the divider", listOf(3, 4), order.map { listing.listIndexOf(it) })
+        assertNull(listing.listIndexOf(id(99).toString()))
+    }
+
+    @Test
+    fun tryAgainOnTheCardStartsARound() = runTest {
+        val h = harness(mail)
+        h.fakes.sync.setStatus(
+            SyncStatus(isEnabled = true, provider = SyncProvider.ICloud, state = SyncState.NeedsAttention(SyncFailureCode("internal_error")), hasFetchedLibrary = true),
+        )
+        val library = h.library()
+        val card = library.uiState.value.sync as LibrarySyncUi.Card
+        assertEquals(SyncCardAction.TryAgain, card.action)
+        assertEquals(SnippetsIcon.Cloud, library.uiState.value.syncSheet?.providerIcon)
+        library.onSyncCardAction()
+        advanceUntilIdle()
+        assertEquals(1, h.fakes.sync.manualRounds)
+    }
+
+    @Test
+    fun aSearchThatWasOvertakenShowsNothing() = runTest {
+        val h = harness(mail, notes)
+        val slow = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finished = mutableListOf<String>()
+        val library = h.library(
+            engine = { real ->
+                object : LibraryQueryEngine by real {
+                    override suspend fun search(snapshot: LibrarySnapshot, query: LibraryQuery): LibraryQueryResult {
+                        if (query.text == "mail") slow.await()
+                        return real.search(snapshot, query).also { finished += query.text }
+                    }
+                }
+            },
+        )
+        library.onQueryChange("mail")
+        runCurrent()
+        library.onQueryChange("notes")
+        runCurrent()
+        assertEquals(listOf("Notes"), library.uiState.value.others.map { it.name })
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("Notes"), library.uiState.value.others.map { it.name })
+        assertFalse("the old search was cancelled", "mail" in finished)
+    }
+
+    @Test
+    fun aCopiedShareLinkIsSaidWhereTheSystemDoesNot() = runTest {
+        for ((sdk, expected) in listOf(30 to listOf(SnackbarRequest(uiText(R.string.snackbar_copied_share_link))), 35 to emptyList())) {
+            val h = harness(mail, sdk = sdk)
+            h.library().onRowAction(id(1).toString(), SnippetRowAction.CopyShareLink)
+            advanceUntilIdle()
+            assertEquals(expected, h.snackbars())
+            assertTrue(h.clipboard.readText()!!.startsWith("snippets://"))
+        }
+    }
+
+    @Test
+    fun theTabletMenuDisablesAndSecures() = runTest {
+        val h = harness(mail, token)
+        val library = h.library()
+        library.onRowAction(id(1).toString(), SnippetRowAction.ToggleEnabled)
+        advanceUntilIdle()
+        assertFalse(h.fakes.library.snapshot.value.entry(id(1))!!.snippet.isEnabled)
+        library.onRowAction(id(1).toString(), SnippetRowAction.ToggleSecure)
+        advanceUntilIdle()
+        assertTrue(h.fakes.library.snapshot.value.entry(id(1))!!.isSecure)
+        library.onRowAction(id(3).toString(), SnippetRowAction.ToggleSecure)
+        advanceUntilIdle()
+        assertEquals(AppDialog.MakeOrdinary(id(3).toString(), plainTextLibrary = false), library.uiState.value.dialog)
+        assertTrue("asked first", h.fakes.library.snapshot.value.entry(id(3))!!.isSecure)
     }
 }
