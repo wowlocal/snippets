@@ -1,6 +1,7 @@
 package com.khm.snippets.core.sync.engine
 
 import com.khm.snippets.core.merge.MergeRandom
+import com.khm.snippets.core.projection.TestVault
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,7 +31,10 @@ class EngineSimulationTest {
         options: SimulatedWorld.Options,
         steps: IntRange = 10..34,
         converges: Boolean = true,
+        /** One history of this kind takes as long as so many of the others. */
+        cost: Int = 1,
     ) {
+        val count = maxOf(count / cost, minOf(count, 5))
         if (replayed != null) return println(play(name, replayed, devices, options, steps, converges).joinToString("\n"))
         val next = AtomicLong(1)
         val failure = AtomicReference<Throwable>()
@@ -106,6 +110,34 @@ class EngineSimulationTest {
     /** Beside an app that attaches losing versions again whose copies exist already. */
     @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
         simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45)
+
+    @Test fun besideADeviceWithoutAVault() =
+        simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40)
+
+    @Test fun besideADeviceWithAnotherVault() =
+        simulate("another vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, TestVault.RIVAL)), steps = 15..40)
+
+    @Test fun threeDevicesWithDifferentVaults() = simulate(
+        "different vaults", 3, SimulatedWorld.Options(secure = true, vaults = listOf(null, TestVault.SHARED, TestVault.RIVAL)), steps = 20..60,
+    )
+
+    @Test fun differentVaultsThroughResets() = simulate(
+        "different vaults, resets", 2, SimulatedWorld.Options(secure = true, resets = true, vaults = listOf(null, TestVault.SHARED)),
+        steps = 15..45,
+    )
+
+    /** Records around the size limit: too large, just small enough while their conflict copies are not, and half as large. */
+    @Test fun largeRecords() = simulate("large", 2, SimulatedWorld.Options(large = true, maximumRecords = 3), steps = 10..30, cost = 20)
+
+    @Test fun largeRecordsWithAVault() =
+        simulate("large, vault", 2, SimulatedWorld.Options(secure = true, large = true, maximumRecords = 3), steps = 10..30, cost = 20)
+
+    @Test fun largeRecordsOnThreeDevices() =
+        simulate("large, three devices", 3, SimulatedWorld.Options(large = true, maximumRecords = 3), steps = 15..40, cost = 20)
+
+    @Test fun largeRecordsThroughResets() = simulate(
+        "large, resets", 2, SimulatedWorld.Options(secure = true, resets = true, large = true, maximumRecords = 3), steps = 15..40, cost = 20,
+    )
 
     /**
      * Two devices that change the tags of one record at the same time may never agree on them,
