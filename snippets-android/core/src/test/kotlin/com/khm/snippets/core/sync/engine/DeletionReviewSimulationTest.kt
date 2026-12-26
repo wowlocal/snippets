@@ -231,9 +231,10 @@ class DeletionReviewSimulationTest {
             }
             assertIdle(engine.state.value)
             assertEquals(null, device.halt)
-            // Another batch than the one of the open question is another question.
+            // Another batch is another question, and so is the same one when the library has grown:
+            // the first rounds may still make a conflict copy each.
             val asked = watched.asked.drop(before)
-            check(asked.size == asked.toSet().size && asked.size <= 3) { "asked again about the same: $asked" }
+            check(asked.size == asked.toSet().size && asked.size <= 6) { "asked again about the same: $asked" }
             assertEquals(backend.held().filterValues { !it.deleted }.keys, device.library.envelopes.keys)
         } catch (failure: Throwable) {
             throw AssertionError("seed $seed: ${failure.message}\n" + log.takeLast(25).joinToString("\n"), failure)
