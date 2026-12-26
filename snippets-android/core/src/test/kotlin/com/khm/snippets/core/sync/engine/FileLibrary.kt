@@ -68,7 +68,8 @@ internal class FileLibrary(
         if (projected.sidecar != sidecar) disk.step("library:sidecar") { sidecar = projected.sidecar }
         return SyncLibrarySnapshot(
             projected.envelopes, projected.installedConflictPrerequisiteHashes,
-            projected.sidecar.envelopes.filterValues { it.deleted }.keys, files.vault?.kid, projected::primaryState,
+            projected.sidecar.envelopes.filterValues { it.deleted }.keys, vaultKeyId = files.vault?.kid,
+            primaryStates = projected::primaryState,
         )
     }
 

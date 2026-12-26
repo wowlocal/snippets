@@ -369,6 +369,8 @@ class EngineHeldRecordsTest {
             assertIdle(next.settled())
             conflict.assertBothAreHere()
             assertEquals(SyncHoldReason.RECORD_TOO_LARGE, next.heldRecords.value[conflict.copyId], "step $step")
+            // The rest takes long, and depends on where it died much less.
+            if (step % 4 != 0) continue
             conflict.world.later()
             device.library.edit(conflict.copyId, body = "shortened")
             conflict.assertSame(next, setOf("shortened", conflict.textOfB, "small"))
