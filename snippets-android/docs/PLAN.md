@@ -56,10 +56,10 @@ Orchestrator's running plan. Updated as waves finish.
 | `wire`, `sync.transport`, `sync.testing`, `state`, `sync.base`, `library`, `merge`, `search`, `placeholders`, `assist`, `interchange`, `settings` | done, independent review running |
 | `vault`, `backup` | done; on `LibraryTransaction` |
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
-| `sync.engine` | done; compared with the real Swift engine; review findings fixed, being verified |
+| `sync.engine` | done; compared with the real Swift engine; review findings fixed and verified |
 | `git` (SSH connector, setup) | done, with screens; HTTPS and SSH setup tested on the emulator against local servers |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | core done, review findings fixed and being verified; being wired to the app (`android/coordinator`) |
+| `sync.app` (bridge, coordinator, provider selection) | core done, review findings fixed and verified; being wired to the app (`android/coordinator`) |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
 | `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; missing: the coordinator behind them |
@@ -116,8 +116,12 @@ Orchestrator's running plan. Updated as waves finish.
   once the snippet is ordinary again (Swift saves in the same order; read, not reproduced there).
 - A library file that is missing at launch probably counts as deletions in Swift (read; the Kotlin port of the
   same behaviour deleted four snippets from the backend without a review). Android will stop and ask.
-- Under investigation: a Swift device in a mixed shared-library run stopped with "an incoming secure conflict
-  snapshot was malformed" after one device made a secure snippet ordinary while two others edited it.
+- **Swift sync can stop for good** ("an incoming secure conflict snapshot was malformed") with Apple devices
+  only: a device still owes the copy of an earlier conflict when a new secure conflict of the same snippet
+  arrives. `heldConflictCopyIntents` returns the copies of all conflicts of that snippet, and
+  `SnippetLibraryBridge.applyRemote` accepts only those carried by the batch. Three devices; 12 of 450
+  conflict-heavy random histories, none with two devices. Check Again does not help; no text is lost. A fix of
+  a few lines with a failing test is ready for the owner's decision. Kotlin filters these copies.
 - Needs a rule shared by Swift, Linux and Kotlin: a deleted secure record of another vault stops a device
   that has a different vault for good.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
