@@ -28,6 +28,8 @@ class BaselineProfileGenerator {
 
     private val target = checkNotNull(InstrumentationRegistry.getArguments().getString("targetAppId")) { "no targetAppId" }
 
+    private var isFilled = false
+
     @Test
     fun startup() = rule.collect(packageName = target, includeInStartupProfile = true) {
         pressHome()
@@ -36,8 +38,9 @@ class BaselineProfileGenerator {
     }
 
     @Test
-    fun journeys() = rule.collect(packageName = target) {
-        if (iteration == 0) for (number in 1..SNIPPETS) share(number)
+    fun journeys() = rule.collect(packageName = target, maxIterations = 6) {
+        if (!isFilled) for (number in 1..SNIPPETS) share(number)
+        isFilled = true
         pressHome()
         startActivityAndWait()
 
@@ -45,7 +48,8 @@ class BaselineProfileGenerator {
             // Swipes that start at the edge would be the system's.
             setGestureMargin(device.displayWidth / 5)
             fling(Direction.DOWN)
-            fling(Direction.UP)
+            // Not back to the top: from there it would be a pull to refresh.
+            scroll(Direction.UP, 0.4f)
         }
 
         waitFor("library.search").click()
@@ -64,7 +68,8 @@ class BaselineProfileGenerator {
         waitFor("topbar.back").click()
 
         waitFor("library.more").click()
-        waitFor("menu.item.settings").click()
+        // The menu is a window of its own, where tags are not resource names.
+        checkNotNull(device.wait(Until.findObject(By.text("Settings")), TIMEOUT)) { "no Settings in the menu" }.click()
         waitFor("settings.row.sync").click()
         waitFor("settings.sync")
         device.pressBack()
@@ -75,6 +80,8 @@ class BaselineProfileGenerator {
 
     private fun MacrobenchmarkScope.share(number: Int) {
         val text = "Checklist $number\n- Pack the charger\n- Send the notes to {name}\n- Book the room for {date}"
+        // An intent like the one before would only bring the task to the front.
+        killProcess()
         startActivityAndWait(
             Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(target)
                 .putExtra(Intent.EXTRA_SUBJECT, "Travel checklist $number").putExtra(Intent.EXTRA_TEXT, text)
@@ -92,11 +99,14 @@ class BaselineProfileGenerator {
     }
 
     private fun MacrobenchmarkScope.waitFor(tag: String): UiObject2 =
-        checkNotNull(device.wait(Until.findObject(By.res(tag)), TIMEOUT)) { "no $tag on screen" }
+        checkNotNull(device.wait(Until.findObject(By.res(tag)), TIMEOUT)) {
+            "no $tag on screen, but " + device.findObjects(By.res(TAG)).map { it.resourceName }.distinct().take(12)
+        }
 
     private companion object {
         const val SNIPPETS = 14
         const val TIMEOUT = 10_000L
+        val TAG: java.util.regex.Pattern = java.util.regex.Pattern.compile("(library|editor|topbar|settings|dialog)\\..*")
         val ROW: java.util.regex.Pattern = java.util.regex.Pattern.compile("library\\.row\\.[0-9a-fA-F-]{36}")
     }
 }

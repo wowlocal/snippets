@@ -32,3 +32,10 @@ dependencies {
     implementation(libs.androidx.uiautomator)
     implementation(libs.androidx.benchmark.macro)
 }
+
+androidComponents {
+    onVariants { variant ->
+        val loader = variant.artifacts.getBuiltArtifactsLoader()
+        variant.instrumentationRunnerArguments.put("targetAppId", variant.testedApks.map { checkNotNull(loader.load(it)).applicationId })
+    }
+}
