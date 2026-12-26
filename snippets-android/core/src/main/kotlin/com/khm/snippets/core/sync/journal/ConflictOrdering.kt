@@ -253,12 +253,11 @@ private fun refreshed(
     return dependency.with(snapshot, requirements, sourceOffered)
 }
 
-internal fun JournalDraft.releaseUnsealable(current: Map<UUID, SyncEnvelope>, vaultKeyId: String?) {
+internal fun JournalDraft.releaseUnsealable(vaultKeyId: String?) {
     for ((sourceId, dependency) in dependencies.toList()) {
         val unsealable = dependency.requirements.values.filter { requirement ->
             val carrier = requirement.carrierValue
-            carrier != null && requirement.snapshot == null && !isOfVault(carrier, vaultKeyId) &&
-                current[sourceId]?.x?.containsKey(requirement.carrierKey) != true
+            carrier != null && requirement.snapshot == null && !isOfVault(carrier, vaultKeyId)
         }
         if (unsealable.isEmpty()) continue
         val requirements = dependency.requirements - unsealable.mapTo(HashSet()) { it.fingerprint }
