@@ -10,6 +10,7 @@ import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.VaultWait
 import com.khm.snippets.android.testing.FakeTimeFormatter
+import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.SyncGlyph
 import com.khm.snippets.android.ui.model.SyncReviewKind
 import org.junit.Assert.assertEquals
@@ -144,6 +145,23 @@ class SyncPresentationTest {
         assertEquals(SyncReviewKind.HaltedDataAtRisk, mass.kind)
         assertEquals(SyncCardAction.Recovery(SyncRecoveryAction.ApplyRemoteDeletions), mass.action)
         assertEquals(true, mass.isHalt)
+    }
+
+    /** screens-settings-data.md §4: nothing in Settings would help. */
+    @Test
+    fun aFailureThatOnlyAnotherRoundCanAnswerOffersTryAgain() {
+        val iCloud = SyncStatus(isEnabled = true, provider = SyncProvider.ICloud, hasFetchedLibrary = true)
+        fun action(code: String) =
+            (SyncPresentation.libraryRow(iCloud.copy(state = SyncState.NeedsAttention(SyncFailureCode(code))), false, time) as LibrarySyncUi.Card).action
+        assertEquals(SyncCardAction.TryAgain, action("internal_error"))
+        assertEquals(SyncCardAction.TryAgain, action("startup_prerequisite_unavailable"))
+        assertEquals(SyncCardAction.OpenSyncSettings, action("quota_exceeded"))
+    }
+
+    @Test
+    fun theProviderHasItsOwnIcon() {
+        assertEquals(SnippetsIcon.Commit, SyncPresentation.providerIcon(git))
+        assertEquals(SnippetsIcon.Cloud, SyncPresentation.providerIcon(SyncProvider.ICloud))
     }
 
     @Test

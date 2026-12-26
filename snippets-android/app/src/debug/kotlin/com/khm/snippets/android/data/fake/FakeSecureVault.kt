@@ -94,9 +94,9 @@ class FakeSecureVault(
     fun refresh() {
         val deadline = sessionDeadline
         published.value = when {
-            unreadable -> VaultState.Unavailable(VaultUnavailableCause.Unreadable)
+            unreadable -> VaultState.Unavailable(VaultUnavailableCause.Unreadable, details.owner)
             !vaultExists -> VaultState.NoVault
-            !authenticator.isDeviceSecure -> VaultState.Unavailable(VaultUnavailableCause.NoScreenLock)
+            !authenticator.isDeviceSecure -> VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, details.owner)
             !keyOnDevice -> VaultState.KeyMissing(details.owner)
             deadline != null -> VaultState.Unlocked(details, deadline)
             else -> VaultState.Locked(details, lastLock)

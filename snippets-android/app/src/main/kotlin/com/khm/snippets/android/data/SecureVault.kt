@@ -40,7 +40,7 @@ sealed interface VaultState {
     /** A vault exists but this device has no key for it. Secure entries stay listed and synced. */
     data class KeyMissing(val owner: VaultOwner) : VaultState
 
-    data class Unavailable(val cause: VaultUnavailableCause) : VaultState
+    data class Unavailable(val cause: VaultUnavailableCause, val owner: VaultOwner = VaultOwner.Device) : VaultState
 }
 
 enum class VaultUnavailableCause {

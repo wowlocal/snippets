@@ -311,6 +311,18 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun aSecureEditIsSavedAtOnceWhenTheFieldLosesTheFocus() = runTest {
+        val h = harness(secure)
+        val editor = h.editor(id(2))
+        editor.onReveal()
+        runCurrent()
+        editor.onSecureBodyChange("left")
+        editor.onFieldFocusChanged(EditorField.SecureBody, false)
+        runCurrent()
+        assertEquals("left", h.secureBody(id(2)))
+    }
+
+    @Test
     fun aPendingSecureEditIsSavedBeforeTheVaultLocks() = runTest {
         val h = harness(secure)
         val editor = h.editor(id(2))

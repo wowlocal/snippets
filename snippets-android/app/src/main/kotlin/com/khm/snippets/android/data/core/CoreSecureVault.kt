@@ -189,9 +189,9 @@ class CoreSecureVault(
 
     private fun current(): VaultState {
         val secureStore = secure ?: return VaultState.NoVault
-        if (secureStore.isUnreadable) return VaultState.Unavailable(VaultUnavailableCause.Unreadable)
+        if (secureStore.isUnreadable) return VaultState.Unavailable(VaultUnavailableCause.Unreadable, owner.value)
         if (!secureStore.hasVault) return VaultState.NoVault
-        if (!isDeviceSecure) return VaultState.Unavailable(VaultUnavailableCause.NoScreenLock)
+        if (!isDeviceSecure) return VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, owner.value)
         val owner = owner.value
         val details = VaultDetails(owner, hasRecoveryKey = secureStore.hasRecoveryKey)
         if (session.state.value == VaultSession.State.NO_KEY) return VaultState.KeyMissing(owner)

@@ -276,7 +276,7 @@ Halts:
 | `checkpoint_unreadable` | `the local sync checkpoint could not be read` | `Repair keeps this device's current library, replaces only the unreadable local scheduler checkpoint, and performs a full merge.` | `Repair Sync` | `Repair Sync` | `Repair Sync` (no confirmation needed; runs directly from cards) |
 | `remote_data_reset` (iCloud: `Check Again` only, `screens-icloud.md` §8) | `the remote cloud library was reset` (Git: `the remote library was reset` *(Android)*) | `No local data was deleted or re-uploaded. Choose Restore only on the device whose current library should repopulate the cloud.` | `Restore Cloud Library` | `Restore Cloud from This Device?` | `Restore from This Device` |
 | `backend_refused` | `the cloud service refused a snippet` | `Usually the cloud service is not configured for this app, the account is out of space, or one snippet is too large. None of them is fixed by waiting.` | `Try Again` | `Try Again` | `Try Again` (runs directly) |
-| `local_library_quarantined` | `the snippet library could not be read` | `Restore a valid exported library or quarantined backup, reopen Snippets, then choose Check Again. Snippets will not treat the missing library as an empty one.` | `Check Again` | `Check Again` | `Check Again` (runs directly) |
+| `local_library_quarantined` | `the snippet library could not be read` | `Import an exported library or a backup, then choose Check Again. The library that could not be read stays as it is.` *(Android: importing repairs it here, nothing has to be reopened)* | `Check Again` | `Check Again` | `Check Again` (runs directly) |
 | `vault_unreadable` | `the secure vault could not be read` | `Restore or repair the secure vault, then choose Check Again.` | `Check Again` | `Check Again` | `Check Again` |
 | `manifest_integrity_failed` | `the backend failed an integrity check` | — | `Check Again` | `Check Again` | `Check Again` |
 | `schema_too_new` | `a newer version of Snippets wrote this library` | `Update Snippets on this device.` | none | `Update Snippets` | none (`Close`) |
@@ -478,7 +478,7 @@ Changes apply at once without restarting the activity (theme cross-fade 200 ms; 
 
 Privacy notice (the Android field list; it must match what the Android logger writes and be reviewed with the logging schema, see `open-questions.md`):
 
-`Plaintext JSON Lines. Operation counts and durations, sync states and failure codes, Git round and key-replacement outcomes, sign-in stages and HTTP status codes, authentication and copy outcomes, text-action outcomes, and secure-snippet keywords may be included; bodies, clipboard contents, selected text, names, tags, IDs, paths, repository addresses, account keys, account IDs, tokens, recovery codes, keys and ciphertext are excluded.`
+`Plaintext JSON Lines. Operation counts and durations, sync states and failure codes, authentication and copy outcomes, text-action outcomes, and secure-snippet keywords may be included; bodies, clipboard contents, selected text, names, tags, IDs, paths, repository addresses, account keys, account IDs, tokens, recovery codes, keys and ciphertext are excluded.`
 
 | Dialog | Title | Message | Buttons |
 |---|---|---|---|

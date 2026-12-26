@@ -49,9 +49,9 @@ class FakeSecureVaultTest {
         assertEquals(VaultState.KeyMissing(VaultOwner.GitLibrary), vault.state.value)
         authenticator.isDeviceSecure = false
         vault.refresh()
-        assertEquals(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock), vault.state.value)
+        assertEquals(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, VaultOwner.GitLibrary), vault.state.value)
         vault.setUnreadable(true)
-        assertEquals(VaultState.Unavailable(VaultUnavailableCause.Unreadable), vault.state.value)
+        assertEquals(VaultState.Unavailable(VaultUnavailableCause.Unreadable, VaultOwner.GitLibrary), vault.state.value)
     }
 
     @Test
