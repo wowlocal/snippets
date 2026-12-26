@@ -56,10 +56,10 @@ Orchestrator's running plan. Updated as waves finish.
 | `wire`, `sync.transport`, `sync.testing`, `state`, `sync.base`, `library`, `merge`, `search`, `placeholders`, `assist`, `interchange`, `settings` | done, independent review running |
 | `vault`, `backup` | done; on `LibraryTransaction` |
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
-| `sync.engine` | done; compared with the real Swift engine; independent review running |
+| `sync.engine` | done; compared with the real Swift engine; five review findings being fixed (`android/engine-fixes`) |
 | `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | in progress (`android/coordinator`) |
+| `sync.app` (bridge, coordinator, provider selection) | core done, independent review running; not wired to the app yet |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
 | `:app` | runs on the real store, vault, backup and Keystore; missing: coordinator, and the Sync, Git and iCloud screens |
@@ -110,6 +110,10 @@ Orchestrator's running plan. Updated as waves finish.
     reproduced in Swift).
   - Repairs and key changes forget confirmed ancestors; a new halt can be dropped or cleared by an
     unrelated recovery.
+- One snippet over the record size limit stops sync for the whole library, and the stop does not name it
+  (same rule in Swift; read, not reproduced there). Kotlin will hold back only that record.
+- A device without a vault that edits a snippet another device has just secured probably waits for ever
+  once the snippet is ordinary again (Swift saves in the same order; read, not reproduced there).
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
   Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
   Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
