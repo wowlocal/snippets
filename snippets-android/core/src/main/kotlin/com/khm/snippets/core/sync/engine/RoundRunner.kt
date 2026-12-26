@@ -468,7 +468,7 @@ internal class RoundRunner(
             unmerged = merge.held
             otherVault = apply(fetched, opened, reading, merge, push, round)
         }
-        context.held.value = push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + context.heldBack() + unmerged
+        context.held.value = context.heldBack(push.tooLarge.associateWith { SyncHoldReason.RECORD_TOO_LARGE } + unmerged)
 
         push.refusal?.let { throw it }
         if (push.unexplained.isNotEmpty()) throw SyncTransportFailure.Unreachable("a conflict without the record behind it")

@@ -47,11 +47,15 @@ internal class EngineContext(
     suspend fun sendable(): List<SyncEnvelope> =
         compute { journal.pending(base).filterNot(ConflictCopies::exceedsWireBudget) }
 
-    /** The records this device has something to send of and cannot. */
-    suspend fun heldBack(): Map<UUID, SyncHoldReason> = compute {
+    /**
+     * The records this device has something to send of and cannot.
+     *
+     * @param known what the round holds back for another reason. More can wait behind it.
+     */
+    suspend fun heldBack(known: Map<UUID, SyncHoldReason> = emptyMap()): Map<UUID, SyncHoldReason> = compute {
         val unsent = journal.entries.values.map { it.desired }.filter { !it.deleted && !sameVersion(it, base.envelope(it.id)) }
-        val held = HashMap<UUID, SyncHoldReason>()
-        for (envelope in unsent) if (RemoteMerge.isTooLargeToSend(envelope)) held[envelope.id] = SyncHoldReason.RECORD_TOO_LARGE
+        val held = HashMap(known)
+        for (envelope in unsent) if (RemoteMerge.isTooLargeToSend(envelope)) held.putIfAbsent(envelope.id, SyncHoldReason.RECORD_TOO_LARGE)
         if (held.isEmpty()) return@compute held
 
         // First the copies of a conflict go out, then its source, and then what became of the
