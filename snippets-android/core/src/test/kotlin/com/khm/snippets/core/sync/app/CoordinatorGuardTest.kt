@@ -150,7 +150,8 @@ class CoordinatorGuardTest {
                 repeat(steps) { yield() }
                 action()
             }
-            val reading = app.scope.async { if (isDeletedFirst) late {}; bridge.snapshot(SyncBase.EMPTY) }
+            // From there too, as the engine does.
+            val reading = app.scope.async(elsewhere) { if (isDeletedFirst) late {}; bridge.snapshot(SyncBase.EMPTY) }
             app.scope.launch { if (!isDeletedFirst) late {}; app.store.delete(id) }
             val snapshot = reading.await()
             val isThere = snapshot.envelopes[id]?.deleted == false
@@ -425,6 +426,25 @@ class CoordinatorGuardTest {
         finish(app)
         assertEquals("after", sealed())
         assertTrue(phone.isJournalEmpty)
+    }
+
+    /** Locking the vault comes right before removing it, and must not be what the removal is refused for. */
+    @Test fun lookingAfterTheProviderIsNoWorkOfSync() = phoneTest {
+        val phone = git(Cloud(), vault = TestVault.SHARED)
+        val app = phone.launchSynced()
+        app.unlock()
+        app.sync.setEnabled(false)
+        settle()
+        var looks = 0
+        phone.git.before = {
+            looks += 1
+            assertNotNull(app.selection.activity.holdOff(), "$it counts as work").close()
+        }
+        app.session.lock()
+        settle()
+        phone.git.before = {}
+        assertTrue(looks > 0)
+        app.vault.forgetEverything()
     }
 
     // Records that cannot be sent
