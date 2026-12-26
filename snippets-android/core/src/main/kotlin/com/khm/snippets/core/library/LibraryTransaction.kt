@@ -224,10 +224,12 @@ class LibraryTransaction(
      * if either moved (only possible for a writer that bypassed the guard), the body runs
      * again on the new contents.
      *
+     * @param adopt given the vault that is on disk now, before the guard is released. A copy
+     *   in memory that is replaced here can never be older than one another writer left.
      * @throws Failure
      */
     @Throws(Failure::class)
-    fun <T> perform(lockTimeoutMillis: Long, body: (Contents) -> Change<T>): Outcome<T> {
+    fun <T> perform(lockTimeoutMillis: Long, adopt: (VaultDocument?) -> Unit = {}, body: (Contents) -> Change<T>): Outcome<T> {
         val held = guard.acquire(lockTimeoutMillis) ?: throw Failure.Busy()
         try {
             for (attempt in 1..MAXIMUM_ATTEMPTS) {
@@ -241,6 +243,7 @@ class LibraryTransaction(
                 val vaultChanged = change.vault != before
                 if (!libraryChanged && !vaultChanged) {
                     synchronizeUnchanged(library.fileExisted, before != null)
+                    adopt(change.vault)
                     return Outcome(change.value, change.snippets, change.vault, false, false, attempt)
                 }
 
@@ -286,6 +289,7 @@ class LibraryTransaction(
 
                 // Both halves are on disk: the move is no longer in flight.
                 writeMarker(held, CrashMarker.None)
+                adopt(change.vault)
                 return Outcome(change.value, change.snippets, change.vault, libraryChanged, vaultChanged, attempt)
             }
             throw Failure.Busy()
