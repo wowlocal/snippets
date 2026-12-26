@@ -123,6 +123,7 @@ class SeenVersionReviewTest {
     private suspend fun EngineTestScope.recovered(
         before: Before,
         change: Change,
+        isNoted: Boolean,
         copy: (List<Snippet>) -> List<Snippet>,
     ): Pair<Set<String>, Set<String>> {
         val backend = InMemoryTransport()
@@ -137,8 +138,11 @@ class SeenVersionReviewTest {
         backend.seed(listOf(seal(theirs("theirs", later))))
         dyingAt(device)
         assertEquals("theirs", device.library.body(id))
-        offlineRound(device, backend, device.make(change))
-        assertNotNull(device.journal.entry(id)?.seen, "there is nothing to test")
+        val deleted = device.make(change)
+        if (isNoted) {
+            offlineRound(device, backend, deleted)
+            assertNotNull(device.journal.entry(id)?.seen, "there is nothing to test")
+        }
 
         device.library.replaceSnippets(copy(older))
         device.marker.write()
@@ -152,9 +156,9 @@ class SeenVersionReviewTest {
 
     private fun everythingKeepsTheirs(copy: (List<Snippet>) -> List<Snippet>) = engineTest {
         val lost = ArrayList<String>()
-        for (before in Before.entries) for (change in Change.entries) {
-            val (here, there) = recovered(before, change, copy)
-            if ("theirs" !in here || "theirs" !in there) lost.add("$before, $change: here $here, there $there")
+        for (before in Before.entries) for (change in Change.entries) for (isNoted in listOf(false, true)) {
+            val (here, there) = recovered(before, change, isNoted, copy)
+            if ("theirs" !in here || "theirs" !in there) lost.add("$before, $change, noted $isNoted: here $here, there $there")
         }
         assertEquals(emptyList(), lost)
     }
@@ -296,6 +300,29 @@ class SeenVersionReviewTest {
             assertIdle(engine.state.value)
             assertTrue("three" in device.library.bodies().values, "$case: ${device.library.bodies()}")
             assertTrue("three" in backends[1].held().values.map(::contentOf), "$case")
+        }
+    }
+
+    /** The other account has the very version that was deleted here. That account's snippet is another one. */
+    @Test fun aDeletionInOneAccountDeletesNothingInAnother() = engineTest {
+        for (case in cases.filter { it.change == Change.DELETION }) {
+            val backends = listOf(InMemoryTransport(), InMemoryTransport())
+            val accounts = Accounts(backends)
+            val device = fileDevice(a, accounts, TestVault.SHARED)
+            if (case.isKnown) backends[0].seed(listOf(seal(theirs("one", 1_000))))
+            assertIdle(device.engine(follows).sync())
+            for (backend in backends) backend.seed(listOf(seal(theirs("two", later))))
+            dyingAt(device, case.step)
+            val deleted = device.make(case.change)
+            if (case.isLate) offlineRound(device, accounts, deleted)
+            accounts.account = 1
+            val engine = device.relaunched(follows)
+            assertHalted(engine.sync(), HaltReason.ACCOUNT_CHANGED)
+            engine.performRecovery(SyncRecoveryAction.USE_CURRENT_ACCOUNT)
+            repeat(3) { engine.sync() }
+            assertIdle(engine.state.value)
+            assertEquals("two", contentOf(backends[1].held().getValue(id)), "$case")
+            assertEquals(setOf("two"), device.library.bodies().values.toSet(), "$case")
         }
     }
 
