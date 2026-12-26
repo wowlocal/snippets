@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ListItem
@@ -34,6 +33,7 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.currentRecomposeScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -284,7 +284,7 @@ fun LabeledField(
         textStyle = textStyle, visualTransformation = visualTransformation, description = description,
         interactionSource = interactionSource, prefix = prefix, trailing = trailing,
     ) { fieldModifier, resolvedStyle, cursor, source, decorationBox ->
-        BasicTextField(
+        SteadyTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier,
@@ -339,7 +339,7 @@ fun LabeledField(
         textStyle = textStyle, visualTransformation = visualTransformation, description = description,
         interactionSource = interactionSource, prefix = prefix, trailing = trailing,
     ) { fieldModifier, resolvedStyle, cursor, source, decorationBox ->
-        BasicTextField(
+        SteadyTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier,
@@ -734,7 +734,7 @@ fun CodeField(
     Column(modifier = modifier) {
         FieldCaption(caption = caption, tag = tag)
         SecretTextInput {
-            BasicTextField(
+            SteadyTextField(
                 value = fieldValue,
                 onValueChange = { edited ->
                     val (raw, caret) = CodeFormat.sanitizeEdit(edited.text, edited.selection.end)
@@ -839,6 +839,7 @@ fun TagField(
     val colors = MaterialTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    val typing = rememberTyping<String>(currentRecomposeScope)
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val shape = MaterialTheme.shapes.medium
     Column(modifier = modifier) {
@@ -866,9 +867,12 @@ fun TagField(
                 tags.forEach { item ->
                     EditableTagChip(tag = item, onRemove = { onRemoveTag(item) }, enabled = enabled)
                 }
-                BasicTextField(
+                SteadyTextField(
                     value = input,
-                    onValueChange = onInputChange,
+                    onValueChange = {
+                        typing.onTyped(it, input)
+                        onInputChange(it)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .widthIn(min = Dimens.tagFieldInputMinWidth)
@@ -880,7 +884,7 @@ fun TagField(
                         }
                         .onPreviewKeyEvent { event ->
                             when {
-                                event.key == Key.Backspace && input.isEmpty() -> {
+                                event.key == Key.Backspace && typing.over(input).isEmpty() -> {
                                     if (event.type == KeyEventType.KeyDown) onRemoveLastTag()
                                     true
                                 }

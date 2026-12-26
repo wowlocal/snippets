@@ -130,7 +130,7 @@ secure body: when another one opens, or reveals it, the panel of the first locks
 | `saving.content`: on its way into the library | ends | goes back | ends with the answer | – | ends with the answer | ends with the answer | ends with the answer | ends with the answer |
 | `agreed.content`: the ordinary body that was typed over | is the library's; empty for a secure snippet | stays with `pending` | ends with `pending` | gone since the lock ¹ | ends | stays with `pending` | stays | ends with the holder |
 | `securePanel` | stays, revealed | stays | ends | – | ends | ends | ends; its own after a reveal | ends |
-| the text field on screen: its text, what the keyboard is connected to, and its undo history with what was deleted from it (up to 100,000 characters), a secure body | stay | stay | end with the next frame, also in the background | – | end | end | end; its own after a reveal | end |
+| the text field on screen: its text, what was typed since the last frame (`SteadyTextField`), what the keyboard is connected to, and its undo history with what was deleted from it (up to 100,000 characters), a secure body | stay | stay | end with the next frame, also in the background | – | end | end | end; its own after a reveal | end |
 | the same, an ordinary body | stay; end as soon as the snippet is secure | | | | end with the editor | end with the editor | its own | end with the editor |
 | `bodyField`, `replacedBodies`, title, preview, keyword advice: an ordinary body | stay; empty as soon as the snippet is secure | | | | end with the editor | end with the editor | its own | end with the editor |
 
