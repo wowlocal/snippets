@@ -8,6 +8,9 @@ import com.khm.snippets.core.diagnostics.Diagnostics
 import com.khm.snippets.core.vault.VaultAuthenticationReason
 import com.khm.snippets.core.vault.VaultAuthenticationResult
 import com.khm.snippets.core.vault.VaultAuthenticator
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 
 /**
  * The authenticator the app uses: [system], unless a test puts a [scripted] one in its place
@@ -21,15 +24,26 @@ class AppAuthenticator(
     @Volatile var scripted: DeviceAuthenticator? = null,
 ) : DeviceAuthenticator {
     private val active: DeviceAuthenticator get() = scripted ?: system
+    private val prompts = MutableStateFlow(0)
 
     override val isDeviceSecure: Boolean get() = active.isDeviceSecure
     override val isPromptAnActivity: Boolean get() = active.isPromptAnActivity
 
     override suspend fun authenticate(reason: AuthReason): AuthResult {
         val startedAt = clock.nowMillis()
-        val result = active.authenticate(reason)
+        prompts.update { it + 1 }
+        val result = try {
+            active.authenticate(reason)
+        } finally {
+            prompts.update { it - 1 }
+        }
         diagnostics.record(DiagnosticEvent.Authentication(purposeOf(reason), outcomeOf(result), clock.nowMillis() - startedAt))
         return result
+    }
+
+    /** Returns when no prompt is up, or has been answered. */
+    suspend fun awaitNoPrompt() {
+        prompts.first { it == 0 }
     }
 
     private fun purposeOf(reason: AuthReason): DiagnosticAuthenticationPurpose = when (reason) {
