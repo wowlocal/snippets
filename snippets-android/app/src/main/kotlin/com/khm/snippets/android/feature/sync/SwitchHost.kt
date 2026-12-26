@@ -36,6 +36,7 @@ import com.khm.snippets.android.ui.components.ProgressSteps
 import com.khm.snippets.android.ui.model.StepState
 import com.khm.snippets.android.ui.model.StepUi
 import com.khm.snippets.android.ui.theme.Spacing
+import kotlinx.coroutines.Dispatchers
 
 /** ALERT-SWITCH, -PROGRESS and -ATTENTION (screens-settings-data.md §5), over whatever screen is open. */
 @Composable
@@ -60,7 +61,7 @@ fun SwitchHost(container: AppContainer) {
         is SwitchState.Confirm -> SwitchConfirmDialog(shown, switcher::confirm, switcher::dismiss)
         is SwitchState.Running -> SwitchProgressDialog(shown)
         is SwitchState.NeedsAttention -> {
-            val status by container.sync.status.collectAsStateWithLifecycle()
+            val status by container.sync.status.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
             ConfirmDialog(
                 tag = SyncTags.DIALOG_SWITCH_ATTENTION,
                 title = stringResource(R.string.switch_attention_title),

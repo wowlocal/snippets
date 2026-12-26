@@ -79,7 +79,8 @@ class ProviderSwitcher(
         scope.launch {
             val result = overlays.whileWorking {
                 sync.switchTo(provider.kind) { phase ->
-                    current.update { if (it is SwitchState.Running) it.copy(phase = phase) else it }
+                    // Phases begin on whatever thread sync works; what is shown changes on this one.
+                    scope.launch { current.update { if (it is SwitchState.Running) it.copy(phase = phase) else it } }
                 }
             }
             when (result) {

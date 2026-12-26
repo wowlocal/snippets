@@ -3,6 +3,7 @@ package com.khm.snippets.android.live
 import android.content.Intent
 import android.os.StrictMode
 import android.os.strictmode.Violation
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
@@ -62,7 +63,7 @@ internal object NoSchedule : SyncSchedule {
  * @param schedule Null: WorkManager, whose work runs in the container that is the application's then.
  */
 internal class LiveApp(
-    private val rule: ComposeTestRule,
+    val rule: ComposeTestRule,
     private val keys: VaultKeyStore? = InMemoryVaultKeyStore(),
     private val schedule: SyncSchedule? = NoSchedule,
 ) : AutoCloseable {
@@ -135,7 +136,11 @@ internal class LiveApp(
 
     fun waitForText(tag: String, text: String) = waitFor(hasTestTag(tag) and hasText(text))
 
-    fun waitUntil(what: String, condition: () -> Boolean) = rule.waitUntil(what, TIMEOUT, condition)
+    fun waitUntil(what: String, timeoutMillis: Long = TIMEOUT, condition: () -> Boolean) = try {
+        rule.waitUntil(what, timeoutMillis, condition)
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("$what: ${container.sync.status.value.state}, ${entries().size} snippets", timeout)
+    }
 
     fun tap(tag: String) {
         waitFor(tag)
