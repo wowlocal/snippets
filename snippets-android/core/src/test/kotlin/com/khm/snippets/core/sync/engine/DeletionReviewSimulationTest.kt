@@ -17,7 +17,8 @@ import kotlin.test.assertEquals
 /**
  * Random orders of deletions from elsewhere, failures, crashes and answers of the user, against one
  * rule: a deletion nobody marked goes into the library only while no question is open and it is small,
- * or when it is exactly what the user has agreed to since, once.
+ * or when it is what the user has agreed to since, once: the same records, from a library that is
+ * no smaller than it was then.
  *
  * `-Pengine.simulations=20000` runs more of them, `-Pengine.seed=17` one.
  */
@@ -61,7 +62,11 @@ class DeletionReviewSimulationTest {
         private fun check(gone: Set<UUID>, before: Map<UUID, SyncEnvelope>, isOpen: Boolean) {
             if (gone.isEmpty()) return
             val facts = RecoveryContext.MassDeletion(before.size, gone.size, DeletionSafety.fingerprint(gone))
-            if (facts == agreed) {
+            // Written out, not `covers`: this is the rule that one is held to.
+            val isAgreed = agreed?.let {
+                it.batchFingerprint == facts.batchFingerprint && it.requestedDeletions == gone.size && it.liveCount <= before.size
+            }
+            if (isAgreed == true) {
                 check(isOpen) { "the stop is off the disk before the deletion is done" }
                 agreed = null
                 carriedOut += 1
@@ -231,10 +236,10 @@ class DeletionReviewSimulationTest {
             }
             assertIdle(engine.state.value)
             assertEquals(null, device.halt)
-            // Another batch is another question, and so is the same one when the library has grown:
-            // the first rounds may still make a conflict copy each.
+            // Another batch is another question. The same one is not, also when the library has grown
+            // by a conflict copy.
             val asked = watched.asked.drop(before)
-            check(asked.size == asked.toSet().size && asked.size <= 6) { "asked again about the same: $asked" }
+            check(asked.distinctBy { it.batchFingerprint }.size == asked.size) { "asked again about the same: $asked" }
             assertEquals(backend.held().filterValues { !it.deleted }.keys, device.library.envelopes.keys)
         } catch (failure: Throwable) {
             throw AssertionError("seed $seed: ${failure.message}\n" + log.takeLast(25).joinToString("\n"), failure)

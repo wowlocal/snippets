@@ -66,6 +66,17 @@ class HaltTest {
     }
 
     @Test
+    fun anAgreementCoversTheSameDeletionsFromALibraryThatIsNoSmaller() {
+        val agreed = RecoveryContext.MassDeletion(40, 30, "a".repeat(64))
+        assertTrue(agreed.covers(agreed))
+        assertTrue(agreed.covers(agreed.copy(liveCount = 41)))
+        assertFalse(agreed.covers(agreed.copy(liveCount = 39)), "a larger part of the library")
+        assertFalse(agreed.covers(agreed.copy(batchFingerprint = "b".repeat(64))), "other records")
+        assertFalse(agreed.covers(agreed.copy(requestedDeletions = 29)))
+        assertFalse(agreed.covers(agreed.copy(liveCount = 41, requestedDeletions = 31)))
+    }
+
+    @Test
     fun haltDetailIsBoundedTypedData() {
         assertFailsWith<IllegalArgumentException> { HaltDetail.of("a sentence, not a code") }
         assertFailsWith<IllegalArgumentException> { HaltDetail.of("") }

@@ -663,7 +663,7 @@ internal class RoundRunner(
      * for the count of the others.
      *
      * While the user is reviewing deletions, any other batch than the reviewed one asks again,
-     * however small it is.
+     * however small it is ([RecoveryContext.MassDeletion.covers]).
      *
      * @return the reviewed batch, when that is what may go ahead. It is used up.
      */
@@ -684,7 +684,7 @@ internal class RoundRunner(
         val decision = DeletionGuard.evaluate(remaining, unexplained.size)
         if (decision.isAllowed && approvals.deletionReview == null) return null
         val facts = RecoveryContext.MassDeletion(remaining, unexplained.size, DeletionSafety.fingerprint(unexplained))
-        if (facts == reviewed) return facts
+        if (reviewed?.covers(facts) == true) return reviewed
         val code = if (decision.isAllowed) SyncHaltCode.MASS_DELETION_CHANGED else SyncHaltCode.MASS_DELETION
         val detail = code.detail(
             "live" to remaining, "deletions" to unexplained.size, "allowed" to DeletionGuard.allowedDeletions(remaining),
