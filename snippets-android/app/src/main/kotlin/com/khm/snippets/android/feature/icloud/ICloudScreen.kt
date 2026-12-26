@@ -51,6 +51,7 @@ import com.khm.snippets.android.ui.components.FullScreenDialogScaffold
 import com.khm.snippets.android.ui.components.ProblemCard
 import com.khm.snippets.android.ui.components.ProgressSteps
 import com.khm.snippets.android.ui.components.SectionHeader
+import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.SnippetsButton
@@ -224,6 +225,7 @@ private fun Linked(linked: ICloudLinkedUi, state: ICloudUiState, actions: ICloud
 @Composable
 private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
     modifier = Modifier
+        .bringIntoViewWhen(state.flow.isBlocking, state.flow.outcome, state.flow.problem)
         .fillMaxWidth()
         .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
     verticalArrangement = Arrangement.spacedBy(Spacing.s),
@@ -327,6 +329,7 @@ private fun LinkCodeDialog(decision: ICloudDecision.LinkCode, readyCode: () -> S
                 value = symbols,
                 onValueChange = change,
                 caption = stringResource(R.string.icloud_code_caption),
+                modifier = Modifier.bringIntoViewWhen(problem),
                 expectedLength = RecoveryKey.CHARACTER_COUNT,
                 onPasteClick = rememberClipboardPaste(change),
                 tag = ICloudTags.CODE_FIELD,

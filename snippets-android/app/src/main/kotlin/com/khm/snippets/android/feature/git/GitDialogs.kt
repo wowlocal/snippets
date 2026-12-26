@@ -33,6 +33,7 @@ import com.khm.snippets.android.ui.components.FullScreenDialogScaffold
 import com.khm.snippets.android.ui.components.SecretBlock
 import com.khm.snippets.android.ui.components.SnippetsButton
 import com.khm.snippets.android.ui.components.SnippetsHaptic
+import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.components.rememberClipboardPaste
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.icons.Glyph
@@ -239,6 +240,7 @@ private fun CodeEntryDialog(decision: GitDecision.CodeEntry, onAnswer: (GitAnswe
                 value = symbols,
                 onValueChange = change,
                 caption = stringResource(R.string.git_code_entry_caption),
+                modifier = Modifier.bringIntoViewWhen(problem),
                 expectedLength = RecoveryKey.CHARACTER_COUNT,
                 onPasteClick = rememberClipboardPaste(change),
                 tag = GitTags.CODE_ENTRY_FIELD,

@@ -130,7 +130,8 @@ fun FullScreenDialogScaffold(
                         .testTag(TestTags.TOPBAR_TITLE)
                         .semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
+                    // One line at ordinary sizes; a large font needs the second.
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 topAction?.invoke()

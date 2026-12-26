@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
+import com.khm.snippets.android.feature.icloud.ICloudFlowState
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.AppNavigator
@@ -57,6 +58,8 @@ import com.khm.snippets.android.ui.components.SnippetsSnackbarHost
 import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The `settings` entry: the list pane on large windows, a screen of its own on a phone. */
 @Composable
@@ -65,6 +68,10 @@ fun SettingsHomeDestination(container: AppContainer, navigator: AppNavigator, la
     val viewModel: SettingsHomeViewModel = viewModel(factory = SettingsHomeViewModel.factory(container, resources::getString))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    val git by container.gitFlow.state.collectAsStateWithLifecycle()
+    val iCloud by (container.iCloudFlow?.state ?: NoICloudFlow).collectAsStateWithLifecycle()
+    // The steps run in the pane beside it, which must not be left meanwhile (screens-git.md §1).
+    val isLocked = layout.isTwoPane && (git.isRunning || iCloud.isBlocking)
     val selected = if (layout.isTwoPane) SettingsPane.entries.firstOrNull { it.route == navigator.settingsPane } else null
 
     // Two panes never show an empty one: Sync is preselected, also after a phone grew into one.
@@ -78,6 +85,7 @@ fun SettingsHomeDestination(container: AppContainer, navigator: AppNavigator, la
         results = viewModel.results,
         layout = layout,
         selected = selected,
+        isLocked = isLocked,
         onQueryChange = viewModel::onQueryChange,
         onOpen = { navigator.openSettingsPane(it.route, layout.isTwoPane) },
         onOpenResult = { result ->
@@ -88,6 +96,8 @@ fun SettingsHomeDestination(container: AppContainer, navigator: AppNavigator, la
         onBack = { if (layout.isTwoPane) navigator.leaveSettings() else navigator.back(isTwoPane = false) },
     )
 }
+
+private val NoICloudFlow: StateFlow<ICloudFlowState> = MutableStateFlow(ICloudFlowState())
 
 /**
  * SET (screens-settings-data.md §1, §2): the search field, then the sections with live
@@ -105,6 +115,7 @@ fun SettingsHomeScreen(
     onOpen: (SettingsPane) -> Unit,
     onOpenResult: (SettingsResultUi) -> Unit,
     onBack: () -> Unit,
+    isLocked: Boolean = false,
 ) {
     val title = stringResource(R.string.settings_title)
     val scroll = rememberScrollState()
@@ -127,7 +138,7 @@ fun SettingsHomeScreen(
                                 .semantics { heading() },
                         )
                     },
-                    navigationIcon = { UpButton(onBack) },
+                    navigationIcon = { UpButton(onBack, if (isLocked) stringResource(R.string.git_back_blocked) else null) },
                     colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 )
                 SearchField(
@@ -164,14 +175,14 @@ fun SettingsHomeScreen(
                     .fillMaxWidth()
                     .padding(bottom = Dimens.listBottomPadding),
             ) {
-                if (query.isBlank()) SettingsSections(state, selected, onOpen) else SettingsResults(query, results, onOpenResult)
+                if (query.isBlank()) SettingsSections(state, selected, isLocked, onOpen) else SettingsResults(query, results, isLocked, onOpenResult)
             }
         }
     }
 }
 
 @Composable
-private fun SettingsSections(state: SettingsHomeUiState, selected: SettingsPane?, onOpen: (SettingsPane) -> Unit) {
+private fun SettingsSections(state: SettingsHomeUiState, selected: SettingsPane?, isLocked: Boolean, onOpen: (SettingsPane) -> Unit) {
     for (section in SettingsSection.entries) {
         SectionHeader(stringResource(section.titleRes))
         for (pane in section.panes) {
@@ -191,7 +202,11 @@ private fun SettingsSections(state: SettingsHomeUiState, selected: SettingsPane?
                     key = pane.key,
                     title = stringResource(pane.titleRes),
                     modifier = if (selected != null) Modifier.semantics { this.selected = isSelected } else Modifier,
-                    kind = if (row?.needsAttention == true) SettingsRowKind.Attention else SettingsRowKind.Navigation,
+                    kind = when {
+                        isLocked -> SettingsRowKind.Disabled
+                        row?.needsAttention == true -> SettingsRowKind.Attention
+                        else -> SettingsRowKind.Navigation
+                    },
                     icon = pane.icon,
                     detail = row?.detail?.resolve(),
                     detailIsError = row?.isError == true,
@@ -204,7 +219,7 @@ private fun SettingsSections(state: SettingsHomeUiState, selected: SettingsPane?
 }
 
 @Composable
-private fun SettingsResults(query: String, results: List<SettingsResultUi>, onOpen: (SettingsResultUi) -> Unit) {
+private fun SettingsResults(query: String, results: List<SettingsResultUi>, isLocked: Boolean, onOpen: (SettingsResultUi) -> Unit) {
     if (results.isEmpty()) {
         Text(
             text = stringResource(R.string.settings_search_empty, query.trim()),
@@ -223,7 +238,7 @@ private fun SettingsResults(query: String, results: List<SettingsResultUi>, onOp
         ListItem(
             headlineContent = { Text(result.title) },
             modifier = Modifier
-                .clickable(role = Role.Button) { onOpen(result) }
+                .clickable(enabled = !isLocked, role = Role.Button) { onOpen(result) }
                 .testTag(SettingsTags.result(result.key)),
             supportingContent = { Text(result.paneTitle) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),

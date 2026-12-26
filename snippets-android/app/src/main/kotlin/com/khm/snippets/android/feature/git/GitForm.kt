@@ -175,7 +175,7 @@ private fun TokenField(
         if (state.showsTokenHelp && form.tokenPage != null) {
             SettingsRow(
                 key = GitTags.TOKEN_LINK, title = stringResource(R.string.git_token_link, form.hostName), kind = SettingsRowKind.Link,
-                tag = GitTags.TOKEN_LINK, onClick = actions::onOpenTokenPage,
+                tag = GitTags.TOKEN_LINK, startInset = Dimens.marginCompact, onClick = actions::onOpenTokenPage,
             )
         }
     }

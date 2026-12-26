@@ -13,6 +13,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.khm.snippets.android.app.SyncSeams
+import com.khm.snippets.android.platform.security.KeystoreKeys
+import com.khm.snippets.android.platform.security.KeystoreSecretStore
+import com.khm.snippets.android.platform.security.KeystoreSshSigner
+import com.khm.snippets.android.platform.sync.GitServices
 import com.khm.snippets.android.MainActivity
 import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.app.AppContainer
@@ -47,14 +52,22 @@ internal class FullDisk : DurableFileIo by DurableFileIo.Default {
  * process on the same files: a fresh container, nothing carried over in memory.
  *
  * @param keys Null: the Android Keystore.
+ * @param sync Runs the rounds; a test about a provider passes its own.
  */
-internal class LiveApp(private val rule: ComposeTestRule, private val keys: VaultKeyStore? = InMemoryVaultKeyStore()) : AutoCloseable {
+internal class LiveApp(
+    private val rule: ComposeTestRule,
+    private val keys: VaultKeyStore? = InMemoryVaultKeyStore(),
+    private val sync: () -> SyncSeams = { SyncSeams.None },
+) : AutoCloseable {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val application = instrumentation.targetContext.applicationContext as SnippetsApplication
     val root = File(application.cacheDir, "live-${System.nanoTime()}")
     var disk = FullDisk()
         private set
     val owner = FakeDeviceAuthenticator()
+
+    /** The installation's SSH key, in the Android Keystore. */
+    val sshKey = KeystoreSshSigner("snippets.test.ssh-${System.nanoTime()}")
     val diagnostics = FakeDiagnosticsArchive()
     lateinit var container: AppContainer
         private set
@@ -72,7 +85,12 @@ internal class LiveApp(private val rule: ComposeTestRule, private val keys: Vaul
         instrumentation.runOnMainSync {
             val previous = if (::container.isInitialized) container else null
             container = AppContainer(application, memoryDiagnostics = AppDiagnostics(diagnostics, diagnostics)) { services ->
-                CoreBackends(services, root = root, vaultKeys = keys, settings = FakeAppSettings(), io = disk, backupIterations = 1_000)
+                // Real keys in the Android Keystore, in a folder and under a name of this app only.
+                val secrets = KeystoreSecretStore(File(root, "Secrets"), diagnostics, KeystoreKeys(), "snippets.test.secrets")
+                CoreBackends(
+                    services, root = root, vaultKeys = keys, settings = FakeAppSettings(), seams = sync(), io = disk, backupIterations = 1_000,
+                    git = GitServices(secrets, File(root, "Git"), File(root, "GitScratch"), allowsLoopback = true, signer = sshKey),
+                )
             }
             previous?.appScope?.cancel()
             if (!systemPrompt) container.authenticator.scripted = owner
@@ -85,6 +103,12 @@ internal class LiveApp(private val rule: ComposeTestRule, private val keys: Vaul
         prepare(systemPrompt)
         scenario = ActivityScenario.launch(intent.setClass(application, MainActivity::class.java))
         rule.waitUntil(TIMEOUT) { container.library.snapshot.value.availability != LibraryAvailability.Loading }
+    }
+
+    /** Its window goes, so that another installation can have the screen. */
+    fun leave() {
+        scenario?.close()
+        scenario = null
     }
 
     fun entries() = container.library.snapshot.value.entries
@@ -120,6 +144,7 @@ internal class LiveApp(private val rule: ComposeTestRule, private val keys: Vaul
     override fun close() {
         scenario?.close()
         root.deleteRecursively()
+        sshKey.delete()
     }
 
     companion object {

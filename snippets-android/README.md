@@ -31,6 +31,10 @@ scripts/check.sh                      # the tests above, the API 28 check and li
 `local.properties` (git-ignored) must hold `sdk.dir=` followed by your Android SDK path
 (usually `$HOME/Library/Android/sdk`), unless `ANDROID_HOME` is set.
 
+For iCloud sync a build needs an API token of the CloudKit container, one per environment, also in
+`local.properties`: `snippets.icloud.apiToken.development=` for debug builds and
+`snippets.icloud.apiToken.production=` for release builds. Without one the app has no iCloud.
+
 ## Devices
 
 Use the dedicated emulator `emulator-5556` (AVD `snippets-api35`, API 35, 192 MB app heap) and
@@ -53,6 +57,13 @@ $ADB -s emulator-5556 install -r app/build/outputs/apk/debug/app-debug.apk
 $ADB -s emulator-5556 shell am start -W -n com.khm.snippets.android.debug/com.khm.snippets.android.MainActivity
 
 ANDROID_SERIAL=emulator-5556 ./gradlew :app:connectedDebugAndroidTest
+```
+
+The Git tests need a server on this machine, reached from the emulator through `adb reverse`:
+
+```sh
+ANDROID_SERIAL=emulator-5556 tools/git-host/run.sh ./gradlew :app:connectedDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class=com.khm.snippets.android.live.LiveGitTest
 ```
 
 `connectedDebugAndroidTest` uninstalls the debug app when it finishes, which also deletes

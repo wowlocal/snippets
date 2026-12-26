@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
@@ -29,6 +28,7 @@ import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.ui.components.ProblemCard
 import com.khm.snippets.android.ui.components.ProgressSteps
 import com.khm.snippets.android.ui.components.SectionHeader
+import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.icons.Glyph
@@ -67,8 +67,8 @@ fun GitScreen(
         if (state.connected != null && state.rows != null) {
             SectionHeader(stringResource(R.string.git_connected_header))
             GitSummary(state.connected)
-            GitRows(state, state.rows, isBusy, actions)
             GitStatusArea(state, form, actions)
+            GitRows(state, state.rows, isBusy, actions)
             if (state.showsForm) {
                 SectionHeader(stringResource(R.string.git_change_header), tag = GitTags.CHANGE_HEADER)
                 GitForm(state, form, actions, focus, isChange = true)
@@ -93,6 +93,7 @@ fun GitScreen(
 private fun GitStatusArea(state: GitUiState, form: GitViewModel, actions: GitActions) {
     Column(
         modifier = Modifier
+            .bringIntoViewWhen(state.flow.operation, state.flow.outcome, state.flow.problem)
             .fillMaxWidth()
             .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
@@ -207,7 +208,6 @@ private fun GitRows(state: GitUiState, rows: GitRowsUi, isBusy: Boolean, actions
         key = tag, title = stringResource(title), kind = if (isBusy) SettingsRowKind.Disabled else kind, detail = detail, working = working,
         tag = tag, onClick = onClick,
     )
-    Spacer(Modifier.height(Spacing.s))
     if (rows.reconnect) Row(GitTags.ROW_RECONNECT, R.string.git_row_reconnect, actions::onReconnect)
     if (rows.secureSetup) Row(GitTags.ROW_SECURE_SETUP, R.string.git_row_secure_setup, actions::onSetUpSecureSnippets)
     if (rows.isActive) {

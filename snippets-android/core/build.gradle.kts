@@ -63,7 +63,8 @@ val deviceTestJar by tasks.registering(Jar::class) {
         include("com/khm/snippets/core/crypto/**")
         include("com/khm/snippets/core/canonical/**")
         include("com/khm/snippets/core/text/**")
-        include("com/khm/snippets/core/review/**")
+        include("com/khm/snippets/core/review/crypto/**")
+        include("com/khm/snippets/core/review/foundation/**")
         include("com/khm/snippets/core/json/SwiftVectors*")
         include("fixtures/foundation/**", "fixtures/linux/**", "fixtures/review-*/**", "vectors/swift/**")
         // Starts a second JVM.
