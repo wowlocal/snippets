@@ -125,7 +125,7 @@ class EngineReviewTest {
     /** A device with a clock of its own. */
     private fun EngineTestScope.phone(name: String, transport: SyncTransport, vault: TestVault?, time: () -> Long): SimpleFileDevice {
         lateinit var device: SimpleFileDevice
-        device = TestDevice(name, transport, sealer, dispatcher) { disk ->
+        device = TestDevice(name, transport, sealer, dispatcher) { disk, _ ->
             FileLibrary(disk, name, vault, { AppleTime.fromUnixMillis(time()) }) {
                 if (device.hasBase) device.journal.projectionKnowledge(device.base).envelopes else emptyMap()
             }
