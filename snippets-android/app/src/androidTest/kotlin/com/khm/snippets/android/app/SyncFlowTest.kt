@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -123,6 +124,7 @@ class SyncFlowTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         app.waitUntilGone(TestTags.REVIEW_SCREEN)
         node(SyncTags.SCREEN).assertIsDisplayed()
+        node(SettingsTags.SCREEN).assertIsDisplayed()
     }
 
     @Test
@@ -210,6 +212,7 @@ class SyncFlowTest {
         // No browser in this test: the address comes from the fake.
         rule.waitUntil(5_000) { app.container.iCloudFlow!!.state.value.isBrowserOpen }
         rule.runOnIdle { app.container.iCloudFlow!!.onCallback(FakeICloudLinking.CALLBACK) }
+        app.waitFor(hasTestTag(ICloudTags.STATUS_AREA) and isFocused())
         type(ICloudTags.CODE_FIELD, FakeICloudLinking.CODE)
         tap(ICloudTags.CODE_SUBMIT)
         app.waitFor(SyncTags.DIALOG_SWITCH)
@@ -269,5 +272,40 @@ class SyncFlowTest {
         app.waitFor(SyncTags.SCREEN)
         node(TestTags.settingsRow("status") + TestTags.Settings.DETAIL)
             .assertTextEquals("Git needs attention: The Git host didn’t accept the access token. It may have expired; enter a new one in Sync settings.")
+    }
+
+    @Test
+    fun theTokenHelpFollowsTheHost() {
+        app.start { fakes.git.saved = null }
+        openGit()
+        IntentTrap().use { trap ->
+            type(GitTags.REPOSITORY, "https://github.com/me/library")
+            app.waitFor(hasText("Use a fine-grained token limited to this repository, with Contents: Read and write."))
+            app.waitFor(hasText("Create a Token on github.com…"))
+            tap(GitTags.TOKEN_LINK)
+            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.data?.host == "github.com" }
+            type(GitTags.REPOSITORY, "https://gitlab.com/me/library")
+            app.waitFor(hasText("Create a Token on gitlab.com…"))
+            type(GitTags.REPOSITORY, "https://git.example.com/me/library")
+            app.waitFor(hasText("Use a token that can read and write this repository. On Gitea and Forgejo: write:repository."))
+        }
+    }
+
+    @Test
+    fun theDeviceKeyIsCopiedSharedAndTakenToTheHost() {
+        app.start { fakes.git.saved = null }
+        app.clearClipboard()
+        openGit()
+        type(GitTags.REPOSITORY, "git@github.com:me/library.git")
+        app.waitFor(GitTags.SSH_PUBLIC_KEY)
+        val key = app.container.fakes.git.publicKey
+        tap(GitTags.SSH_COPY)
+        rule.waitUntil(3_000) { app.clipboardText() == key }
+        IntentTrap().use { trap ->
+            tap(GitTags.SSH_SHARE)
+            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT) == key }
+            tap(GitTags.SSH_DEPLOY_LINK)
+            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.data?.toString()?.startsWith("https://github.com/me/library/settings/keys") == true }
+        }
     }
 }
