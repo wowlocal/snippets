@@ -551,7 +551,10 @@ class SyncJournal private constructor(
         deviceId: String,
         now: Double,
         userInitiatedDeletionIds: Set<UUID> = emptySet(),
-    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds) }
+    ): SyncJournal = change {
+        reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds)
+        releaseEdgesWithoutSource(current, confirmed)
+    }
 
     /**
      * Records what the user has made of the [arrivals] since. For every reading of a library

@@ -156,7 +156,7 @@ abstract class SimulatedHistories internal constructor(
     @Test fun oneDeviceThroughResets() = simulate("one device, resets", 1, SimulatedWorld.Options(resets = true), steps = 15..40)
 
     @Test fun twoDevicesThroughResets() =
-        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40)
+        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40, known = listOf(339202))
 
     /** Library files that are lost at any moment, and older ones, parts or nothing in their place. */
     @Test fun twoDevicesWithOlderLibraries() =
@@ -182,7 +182,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun differentVaultsThroughResets() = simulate(
         "different vaults, resets", 2, SimulatedWorld.Options(secure = true, resets = true, vaults = listOf(null, TestVault.SHARED)),
-        steps = 15..45, known = listOf(307600, 317844),
+        steps = 15..45, known = listOf(307600, 317844, 340974),
     )
 
     /** Records around the size limit: too large, just small enough while their conflict copies are not, and half as large. */

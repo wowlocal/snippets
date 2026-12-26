@@ -66,6 +66,9 @@ class JournalDifferentialTest {
          */
         SWIFT_LOSES_RECOVERED,
 
+        /** The source of an edge is nowhere any more: Swift waits for it for ever, Kotlin lets go. */
+        SWIFT_KEEPS_EDGE,
+
         /** The Swift runs differ among themselves, and Kotlin did what one of them did. */
         SWIFT_ORDER,
 
@@ -106,6 +109,7 @@ class JournalDifferentialTest {
             val unseen = runner.meetsAnUnseenRecord(op)
             val preserved = runner.meetsAPreservedCopy(op)
             val recovers = runner.recoversAnOlderLibrary(op)
+            val sourceless = runner.meetsAnEdgeWithoutSource(op)
             val before = runner.journal
             val mine = runner.step(op, dump)
             count(before, runner.journal, mine.error)
@@ -120,6 +124,7 @@ class JournalDifferentialTest {
             if (runner.waitsForSourceReceipt) return Comparison(Verdict.SWIFT_SKIPS_RECEIPT, index)
             if (unseen) return Comparison(Verdict.SWIFT_DELETES_UNSEEN, index)
             if (recovers) return Comparison(Verdict.SWIFT_LOSES_RECOVERED, index)
+            if (sourceless) return Comparison(Verdict.SWIFT_KEEPS_EDGE, index)
             if (severalCopies) return Comparison(Verdict.SEVERAL_COPIES, index)
             if (theirs.size > 1 && mine in theirs) return Comparison(Verdict.SWIFT_ORDER, index)
             return Comparison(Verdict.DISAGREEMENT, index, "step $index $op\n--- kotlin\n$mine\n--- swift\n${theirs.joinToString("\n---\n")}")
@@ -216,6 +221,7 @@ class JournalDifferentialTest {
             Verdict.AGREES to 120, Verdict.SWIFT_UNREADABLE to 6, Verdict.SWIFT_FORGETS_DELETION to 4,
             Verdict.SWIFT_DELETES_UNSEEN to 6, Verdict.SWIFT_SKIPS_RECEIPT to 4,
             Verdict.SWIFT_RESENDS_COPY to 6, Verdict.SWIFT_LOSES_RECOVERED to 6,
+            Verdict.SWIFT_KEEPS_EDGE to 6,
         )
         // Only one run is kept, so its answers alone have to lead to the same verdict.
         val chosen = wanted.flatMap { (verdict, count) ->

@@ -25,6 +25,7 @@ internal fun JournalDraft.resetForAccountChange(
     // unrelated record with the same id there.
     transformEntries { Entry(it.desired, offered = null, generation = it.generation) }
     reviewedRecoveryFingerprint = null
+    arrivals = emptyMap()
     leaveBackendScope()
     desireEverything(current)
 }
@@ -66,6 +67,7 @@ internal fun JournalDraft.resetForLibraryRecovery(
     transformEntries { it.with(seen = null) }
     // Before reconciling: an old offer or acceptance would turn a copy or source missing
     // from the recovered library into a deletion, as it does in Swift.
+    arrivals = emptyMap()
     leaveBackendScope { requirement ->
         val copy = current[requirement.copyId]
         requirement.with(
@@ -99,9 +101,8 @@ private fun JournalDraft.prepareEdgesForReset(
     }
 }
 
-/** Forgets every offer and acceptance of the graph, and what was arriving; the frozen copies and sources stay. */
+/** Forgets every offer and acceptance of the graph; the frozen copies and sources stay. */
 private inline fun JournalDraft.leaveBackendScope(change: (ConflictRequirement) -> ConflictRequirement = { it }) {
-    arrivals = emptyMap()
     for ((sourceId, edge) in dependencies.toList()) {
         put(
             sourceId,
@@ -118,6 +119,7 @@ private fun JournalDraft.desireEverything(current: Map<UUID, SyncEnvelope>) {
 }
 
 internal fun JournalDraft.offerConfirmedAgain(confirmed: SyncBase) {
+    // What was arriving stays known: it is the same backend, under another key.
     leaveBackendScope()
     // An edge publishes its ids by itself. An ordinary offer left beside it would come
     // out when the edge is done and roll the record back.

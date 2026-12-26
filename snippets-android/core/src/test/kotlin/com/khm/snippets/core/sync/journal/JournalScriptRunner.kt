@@ -139,6 +139,16 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
     }
 
     /**
+     * Whether [op] reads the library while the copies of an edge have arrived and its source, which
+     * was never offered, is known to nobody. Kotlin drops the edge; Swift keeps it for good, and a
+     * deletion of the copy waits behind it.
+     */
+    fun meetsAnEdgeWithoutSource(op: JsonObject): Boolean =
+        op.getValue("op").jsonPrimitive.content == "intent" && journal.conflictDependencies.any { (id, edge) ->
+            edge.copiesAccepted && edge.sourceOffered == null && id !in current && journal.entry(id) == null && base.envelope(id) == null
+        }
+
+    /**
      * Whether the source of an edge is deleted, confirmed and without an offer. Kotlin
      * publishes the tombstone again; Swift the snapshot from before the deletion, or nothing.
      */

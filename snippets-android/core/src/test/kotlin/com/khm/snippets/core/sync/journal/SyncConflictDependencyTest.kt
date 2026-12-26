@@ -284,6 +284,30 @@ class SyncConflictDependencyTest {
         assertEquals(listOf(tombstone), acknowledged.pending(base))
     }
 
+    /** The backend that had confirmed the deletion of the source is gone, and with it the only trace of it. */
+    @Test
+    fun theDeletionOfACopyDoesNotWaitForASourceThatIsNowhere() {
+        for ((staged, copy) in listOf(stagedPlain() to plain.copy, stagedSecure() to sealed)) {
+            val library = libraryOf(copy)
+            val inLibrary = staged.reconcileDependencies(library, established).reconciled(library, established, 1.0)
+            val (journal, base) = publish(inLibrary, established, copy, "C0")
+            val deleted = journal.reconcileDependencies(emptyMap(), base).reconciled(emptyMap(), base, 2.0)
+            assertTrue(deleted.conflictDependencies.isEmpty())
+            val tombstone = deleted.pending(base).single()
+            assertEquals(copy.id, tombstone.id)
+            assertTrue(tombstone.deleted)
+        }
+    }
+
+    @Test
+    fun anEdgeWaitsForItsSourceWhileAnythingKnowsIt() {
+        val (journal, base) = publish(stagedPlain().reconciled(plain.both, established, 1.0), established, plain.copy, "C0")
+        assertNotNull(journal.reconciled(plain.both, base, 2.0).dependency(plain.source.id), "in the library")
+        assertNotNull(journal.reconciled(libraryOf(plain.copy), base.confirming(plain.source, "S0"), 2.0).dependency(plain.source.id), "in the base")
+        val unsent = stagedPlain().reconciled(libraryOf(plain.copy), established, 1.0)
+        assertNotNull(unsent.dependency(plain.source.id), "the copy has not arrived")
+    }
+
     @Test
     fun aCrashAfterStagingInventsNoDeletion() {
         // The edge is durable, the merged records never reached the library.

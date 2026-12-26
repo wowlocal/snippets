@@ -281,6 +281,16 @@ class SyncJournalTest {
         }
     }
 
+    /** The base had no time to record "two", so only the arrival says that the backend has it, and that a deletion of it was meant. */
+    @Test
+    fun anArrivalStaysKnownUnderAnotherTransportKey() {
+        val two = envelope(id(1), 200, "two", device = DEVICE_B)
+        val arrived = SyncJournal.EMPTY.expectingArrivals(listOf(two)).reconciled(libraryOf(two), SyncBase.EMPTY)
+        val rekeyed = arrived.prepareForTransportRekey(libraryOf(two), SyncBase.EMPTY).reconciled(libraryOf(two), SyncBase.EMPTY)
+        val deletion = two.tombstoned(Hlc.of(300, 0, DEVICE_B), DEVICE_B)
+        assertEquals(two, rekeyed.mergeAncestor(deletion, SyncBase.EMPTY))
+    }
+
     /** With an empty base, "nothing was confirmed" would match, and the older copy would count as a change to "two". */
     @Test
     fun aRecoveredLibraryKnowsNothingOfWhatWasSeen() {
