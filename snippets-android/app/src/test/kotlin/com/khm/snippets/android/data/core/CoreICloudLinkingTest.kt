@@ -27,6 +27,7 @@ import com.khm.snippets.core.icloud.CloudKitSchema
 import com.khm.snippets.core.icloud.CloudKitWebClient
 import com.khm.snippets.core.icloud.ICloudFailureCode
 import com.khm.snippets.core.icloud.testing.FakeCloudKit
+import com.khm.snippets.core.sync.app.SyncStartFailure
 import com.khm.snippets.core.wire.SyncEnvelope
 import com.khm.snippets.core.wire.SyncKeyMaterial
 import com.khm.snippets.core.wire.WireCodec
@@ -43,6 +44,7 @@ import java.nio.file.Files
 import java.util.UUID
 import com.khm.snippets.core.vault.VaultKeyStoreException
 import com.khm.snippets.android.testing.AppleSide
+import com.khm.snippets.core.sync.app.SyncStartIssue as CoreStartIssue
 
 /** Linking against an imitation of Apple's web service, with a real vault and a link file sealed as Swift seals it. */
 class CoreICloudLinkingTest {
@@ -137,6 +139,29 @@ class CoreICloudLinkingTest {
     }
 
     private fun error(outcome: Outcome<Unit, ICloudError>) = (outcome as Outcome.Failure).error
+
+    /** A key store that is silent for a moment is not a lost key, and an unlink that has begun ends the use of the key. */
+    @Test
+    fun theBackendTellsWhyItCannotBeOpened() = runBlocking {
+        val folder = library.locations.protocolLocations("%032x".format(1))!!
+        suspend fun issue() = try {
+            linking.backend.open(folder).transport.shutdown()
+            null
+        } catch (failure: SyncStartFailure) {
+            failure.issue
+        }
+        assertEquals(CoreStartIssue.NOT_CONNECTED, issue())
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        assertEquals(null, issue())
+        secrets.isAvailable = false
+        assertEquals(CoreStartIssue.KEY_UNREADABLE, issue())
+        assertTrue(linking.unlink() is Outcome.Failure)
+        secrets.isAvailable = true
+        assertTrue(linking.keyName in secrets.names)
+        assertEquals(CoreStartIssue.NOT_CONNECTED, issue())
+        assertEquals(null, linking.backend.locationKey())
+    }
 
     @Test
     fun aLinkStoresTheKeysAndUsesTheCodeUp() = runBlocking {
