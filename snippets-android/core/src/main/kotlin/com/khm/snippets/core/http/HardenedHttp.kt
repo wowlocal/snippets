@@ -115,23 +115,26 @@ internal class HardenedHttp(
         }
     }
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .apply(configure)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(true)
-        .cache(null)
-        .connectionSpecs(
-            if (allowsCleartext) listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT)
-            else listOf(ConnectionSpec.MODERN_TLS),
-        )
-        .connectTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
-        .readTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
-        .writeTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
-        .callTimeout(requestTimeoutMillis, TimeUnit.MILLISECONDS)
-        .addInterceptor(ClosedFailures)
-        .addNetworkInterceptor(NoFollowUp)
-        .build()
+    /** Made by the first request: it reads the system's certificates, and an app is put together on its main thread. */
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .apply(configure)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(true)
+            .cache(null)
+            .connectionSpecs(
+                if (allowsCleartext) listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT)
+                else listOf(ConnectionSpec.MODERN_TLS),
+            )
+            .connectTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
+            .readTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
+            .writeTimeout(idleTimeoutMillis, TimeUnit.MILLISECONDS)
+            .callTimeout(requestTimeoutMillis, TimeUnit.MILLISECONDS)
+            .addInterceptor(ClosedFailures)
+            .addNetworkInterceptor(NoFollowUp)
+            .build()
+    }
 
     /**
      * Sends the request and hands the answer to [read] on an OkHttp thread; returns what
