@@ -140,7 +140,7 @@ class SyncJournal private constructor(
         val generation: Long,
         /**
          * The exact primary value an explicit Repair or Check Again accepted, or a fetched one
-         * the user has deleted before the base recorded it. It says
+         * that the user has changed before the base recorded it. By itself it says
          * nothing about the backend. It proves that a later absence is a deletion the
          * user made, and stays the merge ancestor until that intent is acknowledged.
          */
@@ -154,6 +154,9 @@ class SyncJournal private constructor(
     ) {
         /** Whether a review saw this record alive. */
         val reviewedLocalExistence: Boolean get() = reviewedLocalSnapshotKnown && reviewedLocalAncestor != null
+
+        /** The version the library and the backend both had. What the user did since is a change to it. */
+        val agreedAtReview: SyncEnvelope? get() = reviewedLocalAncestor?.takeIf { sameVersion(it, preReviewMergeAncestor) }
 
         internal fun with(
             desired: SyncEnvelope = this.desired,
@@ -426,10 +429,11 @@ class SyncJournal private constructor(
      * its first version is sent once more, over the edit, and then the edit again. Swift takes
      * the confirmed value, finds the body here unchanged, and replaces it.
      *
-     * A deletion is of the version the user saw, also when [confirmed] does not have it yet: the
-     * process may have died after that version was written to the library. The entry keeps it like
-     * a reviewed one ([reconcile]). Swift takes the deletion for one of the version before, and
-     * the snippet comes back on every device.
+     * An edit or a deletion is one of the version the user saw, also when [confirmed] does not
+     * have it yet: the process may have died after that version was written to the library. The
+     * entry keeps it like a reviewed one ([Entry.agreedAtReview]) until something later is
+     * confirmed. Swift takes the change for one of the version before: a deleted snippet comes
+     * back on every device, and an edit makes a conflict with what it was made of.
      *
      * @param local what this device has under the id.
      * @param offeredThisRound what this round submitted under the id, in case the journal
@@ -447,13 +451,14 @@ class SyncJournal private constructor(
         // Nobody has touched it, whatever its clock says: the library may have made that anew,
         // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
-        if (entry?.desired?.deleted == true && sameVersion(entry.reviewedLocalAncestor, remote)) return entry.reviewedLocalAncestor
         var known = confirmed.envelope(remote.id)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
             known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
         }
         if (known == null) return firstVersionOfCopy(remote.id)
+        val agreed = entry?.agreedAtReview
+        if (agreed != null && (sameVersion(agreed, remote) || agreed.hlc > known.hlc)) known = agreed
         if (local == null || local.deleted || sameVersion(remote, known)) return known
         return unansweredOffers(remote.id, confirmed.recordVersion(remote.id)).firstOrNull { offer ->
             !EnvelopeMerge.haveSameBody(local, offer) && (offer.deleted || EnvelopeMerge.haveSameBody(local, known))
@@ -509,8 +514,8 @@ class SyncJournal private constructor(
      *   this app's UI, noted **before** [current] was read. Their tombstones carry the
      *   hashes of the versions the action removed, which lets a peer apply them past its
      *   mass-deletion breaker.
-     * @param departed what the library is known to have held of records that are not in [current].
-     *   The absence of one of the [arrivals] is a deletion of that version only if it is here.
+     * @param lastSeen what the library is known to have held before [current]. Something else, or
+     *   nothing, in the place of one of the [arrivals] is a change to that only if it is here.
      */
     fun reconcile(
         current: Map<UUID, SyncEnvelope>,
@@ -518,8 +523,8 @@ class SyncJournal private constructor(
         deviceId: String,
         now: Double,
         userInitiatedDeletionIds: Set<UUID> = emptySet(),
-        departed: Map<UUID, SyncEnvelope> = emptyMap(),
-    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds, departed) }
+        lastSeen: Map<UUID, SyncEnvelope> = emptyMap(),
+    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds, lastSeen) }
 
     /**
      * Records that [envelopes], taken from [pending], are about to be submitted against

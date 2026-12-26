@@ -18,9 +18,9 @@ internal fun JournalDraft.reconcileIntent(
     deviceId: String,
     now: Double,
     userInitiatedDeletionIds: Set<UUID>,
-    departed: Map<UUID, SyncEnvelope> = emptyMap(),
+    lastSeen: Map<UUID, SyncEnvelope> = emptyMap(),
 ) {
-    noteDeletedArrivals(current, departed)
+    noteChangedArrivals(current, lastSeen)
     // An arrival is one only while the library holds exactly that. If the user has changed or
     // deleted it, or it never got there, then the same text later is something the user did.
     if (arrivals.any { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } != true }) {
@@ -41,14 +41,15 @@ internal fun JournalDraft.reconcileIntent(
 }
 
 /**
- * An arrival that was in the library and is gone was deleted by the user, who saw it. The base
- * does not know that version yet, so the entry keeps it, like one the user has reviewed. One
- * that never got there leaves no trace in [departed]; the user has deleted something older
- * then, or nothing, and has not seen it.
+ * An arrival that was in the library and is something else now, or gone, was edited or deleted
+ * by the user, who saw it. The base does not know that version yet, so the entry keeps it, like
+ * one the user has reviewed ([Entry.agreedAtReview]). One that never got there is not in
+ * [lastSeen]; the user has changed something older then, and has not seen it.
  */
-private fun JournalDraft.noteDeletedArrivals(current: Map<UUID, SyncEnvelope>, departed: Map<UUID, SyncEnvelope>) {
+private fun JournalDraft.noteChangedArrivals(current: Map<UUID, SyncEnvelope>, lastSeen: Map<UUID, SyncEnvelope>) {
+    fun isIn(library: Map<UUID, SyncEnvelope>, arrival: SyncEnvelope) = library[arrival.id]?.let { samePayload(arrival, it) } == true
     for ((id, arrival) in arrivals) {
-        if (id in current || departed[id]?.let { samePayload(arrival, it) } != true) continue
+        if (isIn(current, arrival) || !isIn(lastSeen, arrival)) continue
         val previous = entries[id]
         val entry = previous?.with(desired = arrival, generation = nextGeneration(previous.generation))
             ?: Entry(arrival, offered = null, generation = 1)

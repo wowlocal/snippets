@@ -130,7 +130,7 @@ internal class EngineContext(
         acceptedSources: Set<UUID> = emptySet(),
         deletionIntents: Set<UUID> = emptySet(),
     ): SyncJournal = graphReconciledWith(reading, acceptedSources)
-        .reconcile(reading.envelopes, base, deviceId, now(), deletionIntents, reading.departed)
+        .reconcile(reading.envelopes, base, deviceId, now(), deletionIntents, reading.lastSeen)
 
     /** Reads the library and folds it into [from], which becomes the durable journal. */
     suspend fun reconcileJournal(from: SyncJournal = journal, acceptedSources: Set<UUID> = emptySet()): SyncLibrarySnapshot {

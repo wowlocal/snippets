@@ -142,7 +142,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(57896))
 
-    @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60)
+    @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60, known = listOf(11714))
 
     @Test fun threeDevicesWithAVault() = simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60)
 
@@ -154,7 +154,7 @@ abstract class SimulatedHistories internal constructor(
 
     /** Beside an app that attaches losing versions again whose copies exist already. */
     @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
-        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139))
+        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139, 81868))
 
     @Test fun besideADeviceWithoutAVault() =
         simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40)
@@ -164,6 +164,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun threeDevicesWithDifferentVaults() = simulate(
         "different vaults", 3, SimulatedWorld.Options(secure = true, vaults = listOf(null, TestVault.SHARED, TestVault.RIVAL)), steps = 20..60,
+        known = listOf(45502),
     )
 
     @Test fun differentVaultsThroughResets() = simulate(

@@ -74,6 +74,39 @@ class DeletionAfterCrashTest {
         }
     }
 
+    @Test fun theDeletionStaysAfterAnEditOfTheArrivedVersion() = everyKind { isKnown, secure ->
+        val world = dyingAt("write:base.json", isKnown, secure)
+        world.device.library.edit(id, isPinned = true)
+        // The pinned version is written down, and not sent.
+        val offline = HookedTransport(world.backend).apply { beforeSubmit = { _, _ -> throw SyncTransportFailure.Unreachable("offline") } }
+        world.device.disk.revive()
+        world.device.engine(follows, offline).sync()
+        world.device.library.delete(id)
+        val engine = world.device.relaunched(follows)
+        engine.noteUserDeletions(setOf(id))
+        assertIdle(engine.sync())
+        assertEquals(emptySet(), world.device.library.liveIds)
+        assertTrue(world.backend.held().getValue(id).deleted)
+    }
+
+    @Test fun anEditOfTheArrivedVersionIsNoConflictWithIt() = everyKind { isKnown, secure ->
+        // Nor with what somebody else makes of it meanwhile.
+        for (isEditedElsewhere in listOf(false, true)) {
+            val world = dyingAt("write:base.json", isKnown, secure)
+            if (isEditedElsewhere) {
+                world.device.library.edit(id, isPinned = true)
+                world.backend.seed(listOf(seal(version("three", 3_000, secure))))
+            } else {
+                world.device.library.edit(id, body = "mine")
+            }
+            val engine = world.device.relaunched(follows)
+            repeat(2) { assertIdle(engine.sync()) }
+            assertEquals(mapOf(id to if (isEditedElsewhere) "three" else "mine"), world.device.library.bodies(), "there is a conflict copy")
+            assertEquals(setOf(id), world.backend.held().keys)
+            assertTrue(world.device.journal.isEmpty)
+        }
+    }
+
     @Test fun aVersionTheUserHasNotSeenBeatsTheDeletionOfTheOneBefore() = everyKind { isKnown, secure ->
         val world = dyingAt("library:apply", isKnown, secure)
         assertEquals("one".takeIf { isKnown }, world.device.library.liveIds.firstOrNull()?.let(world.device.library::body))
