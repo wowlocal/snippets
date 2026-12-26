@@ -2,12 +2,14 @@ package com.khm.snippets.android.feature.editor
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.ViewModelStore
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.EditorNotice
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.VaultError
 import com.khm.snippets.android.data.VaultLockCause
+import com.khm.snippets.android.data.VaultState
 import com.khm.snippets.android.data.fake.FakeSecureRecord
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.platform.AuthResult
@@ -122,6 +124,138 @@ class EditorUnsavedTextTest {
         assertEquals(emptySet<String>(), h.secureBodies())
     }
 
+    /** Its screen has gone, and perhaps the next one is open already. */
+    @Test
+    fun aDeletionHereEndsTextThatAnEarlierEditorLeft() = runTest {
+        for (isOpenAgain in listOf(true, false)) for (isUnlocked in listOf(true, false)) {
+            val h = harness()
+            lockedWithUnsavedText(h)
+            h.store.clear()
+            runCurrent()
+            if (isOpenAgain) h.editor(id(2))
+            if (isUnlocked) {
+                h.fakes.controls.bodyError = VaultError.WriteFailed
+                h.vault.unlock("")
+                advanceTimeBy(3_000)
+            }
+            h.operations.delete(id(2))
+            h.fakes.controls.bodyError = null
+            runCurrent()
+            h.vault.unlock("")
+            advanceTimeBy(5_000)
+            assertEquals(emptySet<String>(), h.secureBodies())
+            advanceTimeBy(EditorViewModel.LOCKED_TEXT_MILLIS * 2)
+            assertEquals("the user deleted it", emptyList<EditorNotice>(), h.unseen)
+            h.store.clear()
+        }
+    }
+
+    // Deep sleep
+
+    @Test
+    fun timeAsleepCountsForTextThatWaits() = runTest {
+        for (asksOnReturn in listOf(true, false)) {
+            val h = harness()
+            val editor = lockedWithUnsavedText(h)
+            h.sleep(EditorViewModel.LOCKED_TEXT_MILLIS)
+            if (asksOnReturn) {
+                h.unsavedTexts.onForegrounded()
+                assertEquals(uiText(R.string.editor_secure_edit_dropped), editor.uiState.value.saveError)
+            }
+            editor.onReveal()
+            runCurrent()
+            assertEquals(SecurePanelState.Revealed("s3cret"), editor.securePanel)
+            assertEquals(uiText(R.string.editor_secure_edit_dropped), editor.uiState.value.saveError)
+            advanceTimeBy(5_000)
+            assertEquals(setOf("s3cret"), h.secureBodies())
+            h.store.clear()
+        }
+    }
+
+    @Test
+    fun aShorterSleepLeavesTheRestOfTheTime() = runTest {
+        val h = harness()
+        val editor = lockedWithUnsavedText(h)
+        h.sleep(EditorViewModel.LOCKED_TEXT_MILLIS - 120_000)
+        h.unsavedTexts.onForegrounded()
+        advanceTimeBy(100_000)
+        assertEquals(uiText(R.string.editor_secure_edit_waits), editor.uiState.value.saveError)
+        advanceTimeBy(20_000)
+        assertEquals(uiText(R.string.editor_secure_edit_dropped), editor.uiState.value.saveError)
+    }
+
+    // The next editor
+
+    @Test
+    fun theNextEditorGoesOnWithTheTextThatWaits() = runTest {
+        val h = harness()
+        lockedWithUnsavedText(h)
+        h.store.clear()
+        h.fakes.controls.bodyError = VaultError.WriteFailed
+        val next = h.editor(id(2))
+        next.onReveal()
+        runCurrent()
+        assertEquals(SecurePanelState.Revealed("typed here"), next.securePanel)
+        next.onSecureBodyChange("typed here, and more")
+        h.fakes.controls.bodyError = null
+        advanceTimeBy(5_000)
+        assertEquals("no copy of what it goes on with", setOf("typed here, and more"), h.secureBodies())
+        assertEquals(SecurePanelState.Revealed("typed here, and more"), next.securePanel)
+        assertNull(next.uiState.value.saveError)
+    }
+
+    @Test
+    fun whatTheNextEditorReplacesIsKeptBesideIt() = runTest {
+        val h = harness()
+        lockedWithUnsavedText(h)
+        h.store.clear()
+        h.fakes.controls.bodyError = VaultError.WriteFailed
+        val next = h.editor(id(2))
+        next.onReveal()
+        runCurrent()
+        next.onSecureBodyChange("another")
+        h.fakes.controls.bodyError = null
+        advanceTimeBy(5_000)
+        assertEquals("another", h.secureBody(id(2)))
+        assertEquals(setOf("typed here", "another"), h.secureBodies())
+    }
+
+    @Test
+    fun theNextEditorShowsAnEditTheLibraryRefused() = runTest {
+        val h = harness()
+        h.fakes.controls.writeError = LibraryError.RecoveryRequired
+        h.editor(id(1)).onBodyChange("hello, typed here")
+        h.store.clear()
+        advanceTimeBy(20_000)
+        val next = h.editor(id(1))
+        assertEquals("hello, typed here", next.body)
+        assertTrue(next.uiState.value.saveError != null)
+        next.onBodyChange("hello, typed there")
+        h.fakes.controls.writeError = null
+        advanceTimeBy(5_000)
+        assertEquals(setOf("hello, typed there"), h.ordinaryBodies())
+        assertNull(next.uiState.value.saveError)
+    }
+
+    /** Opened again while the last screen is still sliding out. */
+    @Test
+    fun anEditorThatClosesAfterTheNextOneOpenedLosesNothing() = runTest {
+        val h = harness()
+        val first = h.editor(id(1))
+        first.onBodyChange("hello, typed here")
+        first.onTagInputChange("work")
+        val next = h.editor(id(1), ViewModelStore())
+        assertEquals("hello, typed here", next.body)
+        h.store.clear()
+        runCurrent()
+        assertEquals("hello, typed here", h.stored(id(1))?.content)
+        assertEquals(listOf("work"), h.stored(id(1))?.tags)
+        assertEquals(listOf("work"), next.uiState.value.tags.map { it.name })
+        next.onBodyChange("hello, typed here, and more")
+        advanceTimeBy(1_000)
+        assertEquals(setOf("hello, typed here, and more"), h.ordinaryBodies())
+    }
+
     /** Every try keeps the session open: they end, so that the vault still locks by itself. */
     @Test
     fun aFailingWriteDoesNotKeepTheVaultOpen() = runTest {
@@ -131,7 +265,8 @@ class EditorUnsavedTextTest {
         runCurrent()
         h.fakes.controls.bodyError = VaultError.WriteFailed
         editor.onSecureBodyChange("typed here")
-        advanceTimeBy(EditorViewModel.LOCKED_TEXT_MILLIS / 5)
+        // The tries of one minute, and five quiet ones.
+        advanceTimeBy(60_000 + 5 * 60_000 + 5_000)
         assertTrue(editor.securePanel is SecurePanelState.Locked)
         h.fakes.controls.bodyError = null
         editor.onReveal()
@@ -183,7 +318,85 @@ class EditorUnsavedTextTest {
         assertEquals(false, editor.uiState.value.isKeptAsOrdinary)
     }
 
+    /** Not in the clear while the vault is open; and when that locks without having taken it, better there than nowhere. */
+    @Test
+    fun textTheOpenVaultNeverTakesBecomesAnOrdinaryCopyAfterTheLock() = runTest {
+        for (hasLeft in listOf(true, false)) {
+            val h = harness()
+            h.vault.unlock("")
+            h.fakes.controls.bodyError = VaultError.WriteFailed
+            h.editor(id(1)).onBodyChange("hello, typed here")
+            h.secureElsewhere()
+            if (hasLeft) h.store.clear()
+            advanceTimeBy(5 * 60_000)
+            assertEquals(emptySet<String>(), h.ordinaryBodies())
+            assertEquals(emptyList<EditorNotice>(), h.unseen)
+            advanceTimeBy(60_000 + 5_000)
+            assertTrue("the tries have ended", h.vault.state.value is VaultState.Locked)
+            assertEquals(setOf("hello, typed here"), h.ordinaryBodies())
+            assertEquals(listOf(copy), h.unseen)
+            h.store.clear()
+        }
+    }
+
+    /** The tries are used up, and the file can be written again: the lock saves it, sealed. */
+    @Test
+    fun theLockOffersRefusedTextOnceMore() = runTest {
+        val h = harness()
+        h.vault.unlock("")
+        h.fakes.controls.bodyError = VaultError.WriteFailed
+        h.editor(id(1)).onBodyChange("hello, typed here")
+        h.secureElsewhere()
+        h.store.clear()
+        advanceTimeBy(90_000)
+        h.fakes.controls.bodyError = null
+        h.vault.lock(VaultLockCause.LeftApp)
+        advanceTimeBy(5_000)
+        assertEquals(emptySet<String>(), h.ordinaryBodies())
+        assertEquals(setOf("hello", "hello, typed here", "s3cret"), h.secureBodies())
+        assertEquals(emptyList<EditorNotice>(), h.unseen)
+    }
+
+    /** Its first copy was edited since: the notice leads to the one that has the text. */
+    @Test
+    fun theNoticeLeadsToTheCopyThatHasTheText() = runTest {
+        val h = harness()
+        h.secureElsewhere()
+        val base = snippet(1, name = "Mail", keyword = "mail", content = "hello")
+        h.fakes.library.update(id(1), SnippetEdit(content = "hello, typed here"), base)
+        h.fakes.library.update(copy.copyId, SnippetEdit(content = "edited"))
+        h.fakes.store.mutate { secure.remove(id(1))?.let { ordinary += it.shell.copy(content = it.body) } }
+        h.editor(id(1)).onBodyChange("hello, typed here")
+        h.secureElsewhere()
+        advanceTimeBy(1_000)
+        val told = h.unseen.single() as EditorNotice.KeptAsOrdinary
+        assertEquals("hello, typed here", h.stored(told.copyId)?.content)
+        assertEquals(setOf("edited", "hello, typed here"), h.ordinaryBodies())
+    }
+
     // What nobody saw
+
+    /** The next editor of the snippet has the banner, so no snackbar says it as well. */
+    @Test
+    fun theNextEditorTellsWhatTheLastOneCouldNot() = runTest {
+        val h = harness()
+        h.editor(id(1)).onBodyChange("hello, typed here")
+        h.secureElsewhere()
+        h.store.clear()
+        advanceTimeBy(1_000)
+        assertEquals("not its snippet", false, h.editor(id(2)).uiState.value.isKeptAsOrdinary)
+        h.store.clear()
+        val next = h.editor(id(1))
+        assertEquals(true, next.uiState.value.isKeptAsOrdinary)
+        val told = async { h.notices.next() }
+        next.onVisibilityChanged(true)
+        advanceTimeBy(EditorViewModel.READING_MILLIS + 1)
+        assertEquals(emptyList<EditorNotice>(), h.unseen)
+        assertEquals(false, told.isCompleted)
+        told.cancel()
+        h.store.clear()
+        assertEquals("read", false, h.editor(id(1)).uiState.value.isKeptAsOrdinary)
+    }
 
     private val EditorHarness.unseen get() = fakes.settings.editorNotices.value
     private val copy = EditorNotice.KeptAsOrdinary(LocalMerge.typedCopyId(id(1), "hello, typed here"))

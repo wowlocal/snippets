@@ -24,6 +24,7 @@ import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.core.CoreLibraryQueryEngine
 import com.khm.snippets.android.data.core.CoreSnippetResolver
 import com.khm.snippets.android.feature.editor.EditorNotices
+import com.khm.snippets.android.feature.editor.UnsavedTexts
 import com.khm.snippets.android.feature.git.GitCodePresenter
 import com.khm.snippets.android.feature.git.GitFlow
 import com.khm.snippets.android.feature.icloud.ICloudFlow
@@ -170,6 +171,7 @@ class AppContainer(
     val operations = SnippetOperations(library, vault, resolver, clipboard, recoveryKeys, appScope, diagnostics, windowFocus::await)
 
     val editorNotices = EditorNotices(settings, library, appScope)
+    val unsavedTexts = UnsavedTexts(library, vault, operations, editorNotices, appScope, clock, pendingEdits)
 
     /** What the library is told by content from outside: clear the query, focus the search field. */
     val libraryCommands = LibraryCommands()
@@ -207,6 +209,7 @@ class AppContainer(
 
     fun onAppForegrounded() {
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.BECAME_ACTIVE))
+        unsavedTexts.onForegrounded()
         appScope.launch { backends.onForegrounded() }
     }
 

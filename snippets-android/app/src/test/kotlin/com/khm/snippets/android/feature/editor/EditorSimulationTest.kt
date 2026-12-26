@@ -27,8 +27,9 @@ import org.junit.Test
 import kotlin.random.Random
 
 /**
- * Random orders of typing, tagging, saving, refused saves, changes from another device, deletions
- * here and there, conversions, locks and leaving, against a simple model.
+ * Random orders of typing, tagging, saving, saves that the library or the vault refuses, changes from
+ * another device, deletions here and there, conversions, locks, leaving and coming back in a new
+ * editor, against a simple model.
  *
  * Every change appends a word of its own to the body it was made on, here and on the other device.
  * A body is then the history it came from, and the model needs no merge: at the end every word is
@@ -121,11 +122,19 @@ class EditorSimulationTest {
             editor = null
         }
 
-        /** Long enough for the last save: two editors of one snippet are two devices to each other. */
+        /**
+         * At once, before the last save; or some time later, up to so late that refused text is not
+         * offered any more and the vault has locked by itself.
+         */
         private fun leaveAndComeBack() {
             leave()
-            allowWrites()
-            scope.advanceTimeBy(4_000)
+            when (random.nextInt(5)) {
+                0, 1 -> Unit
+                2, 3 -> scope.advanceTimeBy(random.nextLong(1, 4_000))
+                4 -> scope.advanceTimeBy(random.nextLong(4_000, 400_000))
+            }
+            open()
+            if (random.nextBoolean()) editor?.onReveal()
         }
 
         private fun allowWrites() {
@@ -251,7 +260,7 @@ class EditorSimulationTest {
                 13 -> if (random.nextInt(2) == 0) convertHere()
                 14 -> open()?.let { say("reveal"); it.onReveal() }
                 15 -> ui.launch { say("lock"); h.vault.lock(VaultLockCause.Manual) }
-                16 -> if (random.nextInt(2) == 0) leaveAndComeBack()
+                16 -> leaveAndComeBack()
                 17 -> open()?.let { say("blur"); it.onFieldFocusChanged(EditorField.Body, false) }
                 18 -> {
                     h.fakes.controls.writeError = if (random.nextBoolean()) LibraryError.RecoveryRequired else null
@@ -280,9 +289,13 @@ class EditorSimulationTest {
 
         fun settle() {
             allowWrites()
-            // Text that waits for the key gets it.
-            ui.launch { h.vault.unlock("") }
-            scope.advanceTimeBy(15_000)
+            // Text that waits for the lock or for the key gets it.
+            ui.launch {
+                h.vault.lock(VaultLockCause.Manual)
+                h.vault.unlock("")
+            }
+            // Refused for long, an edit is offered every minute.
+            scope.advanceTimeBy(65_000)
             scope.runCurrent()
         }
 

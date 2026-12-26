@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -24,11 +25,14 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.data.EditorNotice
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.ThemePreference
+import com.khm.snippets.android.data.VaultError
+import com.khm.snippets.android.data.VaultLockCause
 import com.khm.snippets.android.data.fake.FakeSecureRecord
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.ui.components.SnackbarTiming
 import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.core.merge.LocalMerge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,14 +52,19 @@ class EditorNoticeFlowTest {
 
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
 
+    private fun openEditor(number: Int) {
+        app.row(number)
+        if (app.size == AppHarness.TABLET) {
+            rule.onNodeWithTag(AppHarness.rowTag(number)).performClick()
+        } else {
+            rule.onNodeWithTag(AppHarness.rowTag(number) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        }
+        app.waitFor(EditorTags.SCREEN)
+    }
+
     /** Typed, and not written yet. */
     private fun typeWhatCannotBeSaved() {
-        app.row(Demo.QUICK_REPLY)
-        if (app.size == AppHarness.TABLET) {
-            rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY)).performClick()
-        } else {
-            rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
-        }
+        openEditor(Demo.QUICK_REPLY)
         app.waitFor(EditorTags.BODY)
         onMain { app.container.fakes.controls.writeError = LibraryError.RecoveryRequired }
         rule.onNodeWithTag(EditorTags.BODY).performTextReplacement(TYPED)
@@ -90,6 +99,30 @@ class EditorNoticeFlowTest {
         rule.waitUntil(AppHarness.TIMEOUT) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText(TYPED)).fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(AppHarness.TIMEOUT) { unseen().isEmpty() }
         app.waitUntilGone(TestTags.SNACKBAR)
+    }
+
+    /** The next editor says that a secure edit waits, and shows it to the owner only. */
+    @Test
+    fun theNextEditorHasTheSecureTextThatWaits() {
+        val token = DemoLibrary.id(Demo.ATLAS_TOKEN)
+        app.start()
+        openEditor(Demo.ATLAS_TOKEN)
+        rule.onNodeWithTag(TestTags.SECURE_REVEAL).performClick()
+        app.waitFor(TestTags.SECURE_BODY)
+        onMain { app.container.fakes.controls.bodyError = VaultError.WriteFailed }
+        rule.onNodeWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).performTextReplacement(TYPED)
+        app.waitFor(EditorTags.SAVE_ERROR)
+        rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
+        app.waitUntilGone(EditorTags.SCREEN)
+        onMain { app.container.appScope.launch { app.container.vault.lock(VaultLockCause.LeftApp) } }
+        openEditor(Demo.ATLAS_TOKEN)
+        app.waitFor(hasTestTag(EditorTags.SAVE_ERROR) and hasText(app.context.getString(R.string.editor_secure_edit_waits)))
+        rule.onAllNodes(hasText(TYPED)).assertCountEquals(0)
+        onMain { app.container.fakes.controls.bodyError = null }
+        rule.onNodeWithTag(TestTags.SECURE_REVEAL).performClick()
+        app.waitFor(hasTestTag(TestTags.SECURE_BODY) and hasText(TYPED))
+        app.waitUntilGone(EditorTags.SAVE_ERROR)
+        assertEquals(TYPED, app.container.fakes.store.read { secure.getValue(token).body })
     }
 
     @Test

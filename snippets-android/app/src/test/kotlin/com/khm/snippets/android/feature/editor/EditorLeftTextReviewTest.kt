@@ -30,7 +30,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 
@@ -62,7 +61,6 @@ class EditorLeftTextReviewTest {
         h.fakes.controls.bodyError = null
     }
 
-    @Ignore("Open: text of an editor that has gone is saved over what was typed after it")
     @Test
     fun textLeftBehindDoesNotGoOverWhatIsTypedAfterIt() = runTest {
         val h = harness()
@@ -88,7 +86,6 @@ class EditorLeftTextReviewTest {
         assertEquals("older", h.secureBody(id(2)))
     }
 
-    @Ignore("Open: only the editor that has gone knows that text waits, was dropped or is an ordinary copy")
     @Test
     fun theNextEditorSaysThatTextWaits() = runTest {
         val h = harness()
@@ -98,7 +95,6 @@ class EditorLeftTextReviewTest {
         assertEquals(uiText(R.string.editor_secure_edit_waits), next.uiState.value.saveError)
     }
 
-    @Ignore("Open: only the editor that has gone knows that text waits, was dropped or is an ordinary copy")
     @Test
     fun theUserHearsThatTextLeftBehindWasDropped() = runTest {
         val h = harness()
@@ -125,7 +121,6 @@ class EditorLeftTextReviewTest {
         assertFalse("$securePanel", securePanel is SecurePanelState.Revealed)
     }
 
-    @Ignore("Open: onReveal shows the text without looking whether the vault is still open")
     @Test
     fun unsavedTextIsNotShownWhenTheVaultLockedDuringTheReveal() = runTest {
         lateinit var leaving: LocksAfterTheOwner
@@ -235,7 +230,6 @@ class EditorLeftTextReviewTest {
     private val ordinary = seed(snippet(1, name = "Mail", keyword = "mail", content = "hello"))
 
     /** Secured on another device in the half second before the typing is saved, and the user goes back at once. */
-    @Ignore("Open: only the editor that has gone knows that text waits, was dropped or is an ordinary copy")
     @Test
     fun theUserHearsOfTheOrdinaryCopyAlsoAfterLeaving() = runTest {
         val h = EditorHarness(this).also { it.fakes.seed(listOf(ordinary, secure)) }
@@ -249,7 +243,6 @@ class EditorLeftTextReviewTest {
     }
 
     /** An open vault that takes nothing: the text goes neither there nor into the clear. */
-    @Ignore("Open: onCleared gives up after five refusals, and says nothing")
     @Test
     fun textTheVaultRefusedIsKeptAfterItsScreenHasGone() = runTest {
         val h = EditorHarness(this).also { it.fakes.seed(listOf(ordinary, secure)) }
