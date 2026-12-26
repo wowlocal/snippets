@@ -256,12 +256,12 @@ object LibraryProjection {
         if (!envelope.secure) return null
         val fields = envelope.fields
         if (envelope.deleted || fields == null) {
-            ConflictCopies.validateContentConflictExtensions(envelope)
+            ConflictCopies.validateContentConflictExtensions(envelope, ofAnySize = true)
             return null
         }
         // Before the validator, which would report the same body as unencodable JSON.
         val sealed = Utf8.decodeStrict(fields.contentBytes) ?: throw Failure.InvalidSecureBody()
-        ConflictCopies.validateContentConflictExtensions(envelope)
+        ConflictCopies.validateContentConflictExtensions(envelope, ofAnySize = true)
 
         val kid = textMember(envelope, VAULT_KEY_ID)
         if (kid != null && carriesVariantOfAnotherVault(envelope, kid)) throw Failure.IncompatibleConflictVault()

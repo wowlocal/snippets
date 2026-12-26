@@ -14,11 +14,13 @@ import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.git.GitSyncBusyException
 import com.khm.snippets.core.git.GitSyncCoordination
 import com.khm.snippets.core.git.GitSyncRoundResult
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.UUID
 
 /**
  * [SyncController] that syncs nothing. A fresh one is "not set up"; tests and the debug launch
@@ -149,10 +151,12 @@ class FakeSyncController(
 
     override val gitCoordination: GitSyncCoordination = object : GitSyncCoordination {
         override val isGitActive: Boolean get() = current.value.isActive(SyncProviderKind.Git)
+        override val isGitSelected: Boolean get() = current.value.provider?.kind == SyncProviderKind.Git
         override val hasUnfinishedProviderSwitch: Boolean get() = hasUnfinishedSwitch
         override fun mayMoveGitTo(syncStateFolderKey: String): Boolean = !hasUnfinishedSwitch
         override fun mayRemoveGit(): Boolean = !isGitActive && !hasUnfinishedSwitch
         override val isWaitingForVault: Boolean get() = current.value.state is SyncState.WaitingForVault
+        override val heldRecords: Map<UUID, SyncHoldReason> get() = emptyMap()
         override val attentionDetail: String? get() = (current.value.state as? SyncState.NeedsAttention)?.code?.value
 
         override suspend fun syncNow(): GitSyncRoundResult =

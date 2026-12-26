@@ -164,17 +164,20 @@ class StoreLibraryBridge(
     suspend fun project(agreed: Map<UUID, SyncEnvelope>, inReview: Boolean): SyncLibrarySnapshot {
         repeat(PROJECTION_ATTEMPTS) {
             val reading = read(inReview)
-            val projected = withContext(background) {
+            val current = withContext(background) {
                 val sidecar = metadata.decode(reading.sidecar)
-                val projected = ProjectedLibrary.project(decode(reading), reading.vaultLoaded, sidecar, agreed, store.deviceId)
+                val library = decode(reading)
+                val projected = ProjectedLibrary.project(library, reading.vaultLoaded, sidecar, agreed, store.deviceId)
                 val isCurrent = reading.sidecar is FileRead.Bytes && projected.sidecar == sidecar
                 // A move between the files writes the sidecar as well. Then this reading is old.
-                projected.takeIf { isCurrent || metadata.publish(reading.sidecar, projected.sidecar) }
+                (projected to library.vault?.kid).takeIf { isCurrent || metadata.publish(reading.sidecar, projected.sidecar) }
             }
-            if (projected != null) {
+            if (current != null) {
+                val (projected, vaultKeyId) = current
                 return SyncLibrarySnapshot(
                     projected.envelopes, projected.installedConflictPrerequisiteHashes,
-                    projected.sidecar.envelopes.filterValues { it.deleted }.keys, reading.deletions, projected::primaryState,
+                    projected.sidecar.envelopes.filterValues { it.deleted }.keys, reading.deletions,
+                    vaultKeyId, primaryStates = projected::primaryState,
                 )
             }
         }

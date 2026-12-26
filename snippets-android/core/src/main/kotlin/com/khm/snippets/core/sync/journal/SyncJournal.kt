@@ -236,6 +236,14 @@ class SyncJournal private constructor(
         /** Whether the losing body is preserved on the backend, so that the source may go out. */
         val isAccepted: Boolean get() = acceptedRecordVersion != null
 
+        /**
+         * Whether [snapshot] can never be sent: the longer name and the provenance of a copy can
+         * take a text over the wire budget that was just below it. The copy is then in this
+         * library only, and the source waits, until the user makes it smaller or deletes it;
+         * what the user made of it is published in its place. (Swift stops sync.)
+         */
+        val isTooLargeToSend: Boolean by lazy { !isAccepted && snapshot != null && ConflictCopies.exceedsWireBudget(snapshot) }
+
         internal fun with(
             carrierValue: JsonValue? = this.carrierValue,
             snapshot: SyncEnvelope? = this.snapshot,
@@ -298,6 +306,9 @@ class SyncJournal private constructor(
             "ConflictDependency(source=${sourceSnapshot.id}, requirements=${requirements.size}, sourceOffered=${sourceOffered != null})"
     }
 
+    /** What [stageConflictDependency] is given for one source. */
+    class Edge(val source: SyncEnvelope, val copies: List<SyncEnvelope>)
+
     /**
      * A conditional cleanup of the primary library: remove exactly these members from the
      * latest version of the source and leave every other member and field alone.
@@ -358,6 +369,8 @@ class SyncJournal private constructor(
      *
      * A copy that is itself the source of another conflict has two owners. Its frozen
      * snapshot goes first; Swift offers one of the two, whichever its dictionary yields.
+     *
+     * An envelope here may be larger than any backend takes. The engine keeps those back.
      */
     fun pending(confirmed: SyncBase): List<SyncEnvelope> = pendingEnvelopes(confirmed)
 
@@ -375,7 +388,9 @@ class SyncJournal private constructor(
      * An ambiguous offer is the tentative ancestor, since those bytes may already exist
      * remotely; the newer desired value stays in the journal and the merge takes it as
      * the local side. A dependency's frozen snapshots are included because they are the
-     * only durable owner of members the library files cannot store.
+     * only durable owner of members the library files cannot store. Not so the source of a
+     * losing version that waits to be sealed: a merge with one reaches the library only after
+     * that. (Swift takes it for a record of this library, and without a vault then stops.)
      */
     fun projectionKnowledge(confirmed: SyncBase): SyncBase = knowledge(confirmed)
 
@@ -439,12 +454,14 @@ class SyncJournal private constructor(
     /**
      * The sealed conflict copy this device has made under [id] and not published. Every device
      * that meets the conflict makes the same one, so what another has done with its own is a
-     * change to it: a deletion too, which would lose to a copy that only looks new here.
+     * change to it: a deletion too, which would lose to a copy that only looks new here. The
+     * same goes for a copy nobody can publish as it was made.
      */
     private fun firstVersionOfCopy(id: UUID): SyncEnvelope? {
         val owner = copyOwners[id] ?: return null
         val edge = conflictDependencies.getValue(owner.sourceId)
         val requirement = edge.requirements.getValue(owner.fingerprint)
+        if (requirement.isTooLargeToSend) return requirement.snapshot
         if (requirement.carrierValue == null || requirement.snapshot == null) return null
         val losing = ConflictCopies.secureContentConflictVariants(edge.sourceSnapshot).firstOrNull { it.fingerprint == owner.fingerprint }
         val hash = SwiftSemantics.get(requirement.snapshot.x, SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY)?.textOrNull
@@ -596,6 +613,36 @@ class SyncJournal private constructor(
      * From here on their absence is a deletion ([ConflictRequirement.hasReachedLibrary]).
      */
     fun notingCopiesInLibrary(ids: Set<UUID>): SyncJournal = change { noteCopiesInLibrary(ids) }
+
+    /**
+     * Drops the losing versions no copy was sealed for and none can be: they belong to another
+     * vault than [vaultKeyId], the one of this device, or it has none (`null`).
+     *
+     * Nothing is lost with them. A merge with a losing version reaches the library, and the
+     * base, only after its copy was sealed. So both sides are where they were: one in this
+     * library, unless the user has replaced it since, and the other on the backend, which
+     * refuses whatever this device would put over it unseen and sends it again. One that is in
+     * [current] did get here, by another way, and stays.
+     */
+    fun releasingUnsealableVersions(current: Map<UUID, SyncEnvelope>, vaultKeyId: String?): SyncJournal =
+        change { releaseUnsealable(current, vaultKeyId) }
+
+    /**
+     * Ordinary copies that never reached the library and have to be put there, sorted by id.
+     * Usually a copy comes back with the fetch after its acceptance. Not if it is too large to
+     * be sent, nor if another device has moved it into a vault meanwhile that is closed here, or
+     * is not there at all: then its edge would never end, with the source sent again every round
+     * and every other copy of it held back.
+     *
+     * @param current the library as [reconcileDependencies] has just seen it.
+     */
+    fun plainCopiesAwaitingLibrary(current: Map<UUID, SyncEnvelope>, confirmed: SyncBase): List<SyncEnvelope> =
+        conflictDependencies.values.flatMap { it.requirements.values }.filter {
+            !it.hasReachedLibrary && it.carrierValue == null && it.copyId !in current && it.copyId !in entries
+        }.mapNotNull {
+            // What is confirmed counts, not what was frozen, which would look like an edit of it.
+            if (it.isAccepted) confirmed.envelope(it.copyId) else it.snapshot.takeIf { _ -> it.isTooLargeToSend }
+        }.filter { !it.deleted && !it.secure }.sortedWith(byId)
 
     /**
      * The carriers whose copies are all accepted, to be removed from the library, by

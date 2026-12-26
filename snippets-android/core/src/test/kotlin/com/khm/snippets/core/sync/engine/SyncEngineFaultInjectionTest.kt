@@ -44,6 +44,69 @@ class SyncEngineFaultInjectionTest {
     private fun edit(id: UUID, device: String, ms: Long, content: String = "body", name: String = "name"): SyncEnvelope =
         MergeFixtures.plainEnvelope(id, ms, device, content, name = name, keyword = "keyword")
 
+    // A library that has more than the base knows
+
+    /**
+     * The process died after filing a record and before confirming it, and the round after that
+     * has to be repeated because the user changed something meanwhile. What arrived in the first
+     * one is still no edit of the user's: its deletion counts, and a later version makes no conflict.
+     */
+    @Test fun aDeletionOfWhatArrivedBeforeACrashIsNotUndoneByARepeatedRound() = engineTest {
+        val backend = InMemoryTransport()
+        backend.seed(listOf(seal(edit(id(1), b, 1_000)), seal(edit(id(3), b, 1_000, "first"))))
+        val device = valueDevice(a, backend)
+        device.library.afterApply = { device.disk.dieAt(1, after = false) }
+        try {
+            device.engine().sync()
+            error("the round went on")
+        } catch (_: ProcessDeath) {
+        }
+        device.library.afterApply = {}
+        assertEquals(setOf(id(1), id(3)), device.library.envelopes.keys)
+
+        backend.seed(listOf(seal(tombstone(id(1), 2_000, b)), seal(edit(id(2), b, 2_000)), seal(edit(id(3), b, 2_000, "second"))))
+        val engine = device.relaunched()
+        device.library.missNext = 1
+        repeat(3) { engine.sync(bypassingBackoff = true) }
+        assertIdle(engine.state.value)
+        assertEquals(mapOf(id(2) to "body", id(3) to "second"), device.library.envelopes.mapValues { contentOf(it.value) })
+        assertTrue(backend.held().getValue(id(1)).deleted)
+    }
+
+    /** The same, and the process dies a second time, at any step of the round that brings the deletion. */
+    @Test fun aDeletionOfWhatArrivedBeforeACrashSurvivesASecondCrash() = engineTest {
+        var step = 0
+        var isOver = false
+        while (!isOver) {
+            step += 1
+            for (after in listOf(false, true)) {
+                val backend = InMemoryTransport()
+                backend.seed(listOf(seal(edit(id(1), b, 1_000))))
+                val device = valueDevice(a, backend)
+                device.library.afterApply = { device.disk.dieAt(1, after = false) }
+                assertFailsWith<ProcessDeath> { device.engine().sync() }
+                device.library.afterApply = {}
+                assertEquals(setOf(id(1)), device.library.envelopes.keys)
+
+                backend.seed(listOf(seal(tombstone(id(1), 2_000, b))))
+                val second = device.relaunched()
+                device.disk.dieAt(step, after)
+                try {
+                    second.sync()
+                    isOver = true
+                } catch (_: ProcessDeath) {
+                }
+                val engine = device.relaunched()
+                repeat(3) { engine.sync(bypassingBackoff = true) }
+                assertIdle(engine.state.value)
+                assertEquals(emptySet(), device.library.envelopes.keys, "step $step, after: $after")
+                assertTrue(backend.held().getValue(id(1)).deleted, "step $step, after: $after")
+                assertTrue(device.journal.isEmpty, "step $step, after: $after")
+            }
+        }
+        assertTrue(step > 6, "died at $step steps")
+    }
+
     // A commit whose reply was lost
 
     private fun afterLostReply(ancestor: String?, sent: String, then: (ValueLibrary, UUID) -> Unit, check: suspend EngineTestScope.(SyncEnvelope?, SyncEnvelope) -> Unit) =

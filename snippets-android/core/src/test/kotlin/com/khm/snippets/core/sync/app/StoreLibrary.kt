@@ -34,11 +34,13 @@ import com.khm.snippets.core.sync.journal.SyncJournal
 import com.khm.snippets.core.vault.FakeAuthenticator
 import com.khm.snippets.core.vault.FakeClock
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
+import com.khm.snippets.core.vault.LinkedVault
 import com.khm.snippets.core.vault.MutablePolicy
 import com.khm.snippets.core.vault.SecureSnippetStore
 import com.khm.snippets.core.vault.VaultAuthenticationReason
 import com.khm.snippets.core.vault.VaultDocument
 import com.khm.snippets.core.vault.VaultFile
+import com.khm.snippets.core.vault.VaultScope
 import com.khm.snippets.core.vault.VaultSession
 import com.khm.snippets.core.wire.SyncEnvelope
 import kotlinx.coroutines.CoroutineDispatcher
@@ -60,19 +62,22 @@ internal class StoreLibrary(
     private val disk: TestDisk,
     private val storage: StorageLocations,
     private val deviceId: String,
-    private val testVault: TestVault?,
+    vault: TestVault?,
     private val dispatcher: CoroutineDispatcher,
     private val provider: ProtocolLocations,
     private val now: () -> Double,
 ) : UserLibrary {
 
+    override var vault: TestVault? = vault
+        private set
+
     private val keys = InMemoryVaultKeyStore()
 
     init {
         disk.put(storage.syncStateFile, SyncStateCodec.encode(SyncState.fresh(deviceId)))
-        if (testVault != null) {
-            disk.put(storage.vaultFile, VaultFile.encode(testVault.document()))
-            keys.store(testVault.libraryKey, testVault.kid)
+        if (vault != null) {
+            disk.put(storage.vaultFile, VaultFile.encode(vault.document()))
+            keys.store(vault.libraryKey, vault.kid)
         }
     }
 
@@ -98,7 +103,7 @@ internal class StoreLibrary(
         }
 
         suspend fun matchLock() {
-            if (isUnlocked == session.isUnlocked || testVault == null) return
+            if (isUnlocked == session.isUnlocked || this@StoreLibrary.vault == null) return
             if (isUnlocked) session.unlock(VaultAuthenticationReason.Reveal("a snippet")).fill(0) else session.lock()
         }
 
@@ -144,17 +149,17 @@ internal class StoreLibrary(
         get() = disk.bytes(storage.snippetsFile)?.let { SnippetLibraryCodec.decode(it) }.orEmpty()
     val vaultDocument: VaultDocument? get() = disk.bytes(storage.vaultFile)?.let(VaultFile::decode)
     override val sidecar: ProjectionSidecar? get() = ProjectionMetadata(storage, disk).load()
-    private val files get() = LibrarySnapshot(ordinary, vaultDocument)
+    override val files: LibrarySnapshot get() = LibrarySnapshot(ordinary, vaultDocument)
     override val liveIds: Set<UUID> get() = files.liveIds
 
     override fun isSecure(id: UUID): Boolean = vaultDocument?.record(id) != null
     override fun body(id: UUID): String =
-        vaultDocument?.record(id)?.let(testVault!!::reveal) ?: ordinary.single { it.id == id }.content
+        vaultDocument?.record(id)?.let(vault!!::reveal) ?: ordinary.single { it.id == id }.content
 
     override fun snippet(id: UUID): Snippet = vaultDocument?.record(id)?.shell ?: ordinary.single { it.id == id }
 
     override fun projected(agreed: Map<UUID, SyncEnvelope>): Map<UUID, SyncEnvelope> =
-        ProjectedLibrary.project(files, testVault != null, sidecar, agreed, deviceId).envelopes
+        ProjectedLibrary.project(files, vault != null, sidecar, agreed, deviceId).envelopes
 
     // The user
 
@@ -189,6 +194,14 @@ internal class StoreLibrary(
     override suspend fun delete(id: UUID): Any? = user { store.delete(id).value().undo }
 
     override suspend fun restore(deleted: Any): Boolean = user { store.restore(deleted as DeletionToken) is StoreResult.Success }
+
+    /** As when the phone is linked to a library that has one. */
+    override suspend fun join(vault: TestVault) {
+        val document = vault.document()
+        val scope = VaultScope(document.kid, document.vaultSalt, document.kdf, document.wrapRecovery)
+        user { LinkedVault(scope, vault.libraryKey).use { check(this.vault.adoptLinkedVault(it) == SecureSnippetStore.LibraryVaultAvailability.READY) } }
+        this.vault = vault
+    }
 
     override suspend fun promote(id: UUID) = user { move { promote(id, notifyChange = false) } }
     override suspend fun demote(id: UUID) = user { move { demote(id, notifyChange = false) } }

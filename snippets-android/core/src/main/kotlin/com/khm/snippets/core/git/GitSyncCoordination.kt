@@ -1,11 +1,16 @@
 package com.khm.snippets.core.git
 
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncCursor
+import java.util.UUID
 
 /** How an explicitly requested sync round ended, as far as setup needs to know. */
 enum class GitSyncRoundResult {
     /** The round completed now, both ways: nothing is pending, quarantined or waiting on this device. */
     SYNCED,
+
+    /** The same, except for the [GitSyncCoordination.heldRecords]: no round will send or take them as they are. */
+    HELD_BACK,
 
     /** Anything else: it failed, it halted, something is still pending, or sync is off. */
     NOT_SYNCED,
@@ -60,6 +65,9 @@ interface GitSyncCoordination {
      * not have, or cannot be applied until the vault is unlocked.
      */
     val isWaitingForVault: Boolean
+
+    /** The records the last round had to leave where they are, because they are too large. Empty when there are none. */
+    val heldRecords: Map<UUID, SyncHoldReason>
 
     /**
      * The closed detail of the state "needs attention" (`git_library_replaced`, …) while sync is

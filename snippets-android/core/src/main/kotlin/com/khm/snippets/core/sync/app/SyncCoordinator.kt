@@ -27,6 +27,7 @@ import com.khm.snippets.core.sync.engine.SyncEngineEvents
 import com.khm.snippets.core.sync.engine.SyncEngineFiles
 import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.sync.engine.SyncHaltCode
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.engine.SyncRoundReport
 import com.khm.snippets.core.sync.transport.SyncCursor
 import com.khm.snippets.core.sync.transport.SyncTransport
@@ -150,7 +151,7 @@ class SyncCoordinator(
             else -> SyncRunState.Starting
         }
         mutableStatus.value = SyncCoordinatorStatus(
-            selected, state, recoveryAction(state), vaultWait(state), hasFetchedLibrary,
+            selected, state, recoveryAction(state), vaultWait(state), hasFetchedLibrary, engine?.heldRecords?.value.orEmpty(),
         )
         val event = DiagnosticEvent.SyncState(diagnosticState(state), haltReason(state))
         if (event != lastRecorded) diagnostics.record(event)
@@ -300,6 +301,7 @@ class SyncCoordinator(
         hasFetchedLibrary = engine.confirmedBase.cursor != null
         ledger.attach(engine)
         running.launch { engine.state.collect { publish() } }
+        running.launch { engine.heldRecords.collect { publish() } }
         running.launch { transport.events.collect { opened.poll() } }
         opened.setPolling(isInForeground)
     }
@@ -764,6 +766,8 @@ class SyncCoordinator(
     override val isWaitingForVault: Boolean
         get() = (status.value.state as? SyncRunState.Engine)?.state is SyncEngineState.WaitingForVault
 
+    override val heldRecords: Map<UUID, SyncHoldReason> get() = status.value.heldRecords
+
     override val attentionDetail: String?
         get() {
             val state = (status.value.state as? SyncRunState.Engine)?.state as? SyncEngineState.NeedsAttention
@@ -777,7 +781,12 @@ class SyncCoordinator(
             val end = current.request(bypassesBackoff = true).await()
             val isSynced = resultOf(end) == SyncActionResult.Done && end.report.quarantined == 0 && end.report.deferred == 0
             if (!isSynced) return@withContext GitSyncRoundResult.NOT_SYNCED
-            if (!current.engine.hasUnsentChanges()) return@withContext GitSyncRoundResult.SYNCED
+            if (!current.engine.hasUnsentChanges()) {
+                if (current.engine.heldRecords.value.isEmpty()) return@withContext GitSyncRoundResult.SYNCED
+                // Whoever is told so reads [heldRecords] next.
+                publish()
+                return@withContext GitSyncRoundResult.HELD_BACK
+            }
         }
         GitSyncRoundResult.NOT_SYNCED
     }

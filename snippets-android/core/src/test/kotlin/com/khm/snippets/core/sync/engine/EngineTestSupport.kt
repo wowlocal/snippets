@@ -393,6 +393,22 @@ internal class TestDevice<L : SyncLibraryAccess>(
 
 internal typealias SimpleFileDevice = TestDevice<FileLibrary>
 
+/** Makes a device with the library a kind of test is about, and with a clock of its own. */
+internal interface MakeUserDevice {
+    fun EngineTestScope.make(name: String, transport: SyncTransport, vault: TestVault?, now: () -> Double): UserDevice
+
+    /** The steps of the disk at which a merge reaches the library. */
+    val libraryWrites: Set<String>
+
+    companion object {
+        val OVER_FILES = object : MakeUserDevice {
+            override val libraryWrites = setOf("library:apply")
+            override fun EngineTestScope.make(name: String, transport: SyncTransport, vault: TestVault?, now: () -> Double): UserDevice =
+                fileDevice(name, transport, vault, now)
+        }
+    }
+}
+
 /** The scope of one test: a dispatcher for everything, in real time, with a limit. */
 internal class EngineTestScope(scope: CoroutineScope) : CoroutineScope by scope {
 
@@ -403,10 +419,10 @@ internal class EngineTestScope(scope: CoroutineScope) : CoroutineScope by scope 
         TestDevice(name, transport, sealer, dispatcher) { disk, _ -> ValueLibrary(disk) }
 
     /** A device with the files of the app, ordinary and, with a [vault], secure. */
-    fun fileDevice(name: String, transport: SyncTransport, vault: TestVault? = null): SimpleFileDevice {
+    fun fileDevice(name: String, transport: SyncTransport, vault: TestVault? = null, now: () -> Double = { AppleTime.fromUnixMillis(1_790_000_000_000) }): SimpleFileDevice {
         lateinit var device: SimpleFileDevice
         device = TestDevice(name, transport, sealer, dispatcher) { disk, _ ->
-            FileLibrary(disk, name, vault, { AppleTime.fromUnixMillis(1_790_000_000_000) }) {
+            FileLibrary(disk, name, vault, now) {
                 if (device.hasBase) device.journal.projectionKnowledge(device.base).envelopes else emptyMap()
             }
         }

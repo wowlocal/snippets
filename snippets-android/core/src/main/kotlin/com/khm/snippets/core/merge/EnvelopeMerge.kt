@@ -127,7 +127,24 @@ object EnvelopeMerge {
      * @throws CanonicalJson.Failure when an input cannot be written as canonical JSON.
      */
     @Throws(MergeFailure::class, CanonicalJson.Failure::class)
-    fun merge(base: SyncEnvelope?, local: SyncEnvelope?, remote: SyncEnvelope?): Outcome {
+    fun merge(base: SyncEnvelope?, local: SyncEnvelope?, remote: SyncEnvelope?): Outcome = merge(base, local, remote, ofAnySize = false)
+
+    /**
+     * [merge] without the wire budget, for the engine: a text too large to send concerns one
+     * snippet, and is no reason to stop the library. Decisions and bytes are the same. The
+     * caller must look at the size of what comes out before it sends any of it.
+     *
+     * @throws MergeFailure.ConflictTooLarge when the survivor cannot carry the losing sealed body.
+     */
+    @Throws(MergeFailure::class, CanonicalJson.Failure::class)
+    internal fun mergeOfAnySize(base: SyncEnvelope?, local: SyncEnvelope?, remote: SyncEnvelope?): Outcome =
+        merge(base, local, remote, ofAnySize = true)
+
+    private fun merge(base: SyncEnvelope?, local: SyncEnvelope?, remote: SyncEnvelope?, ofAnySize: Boolean): Outcome {
+        fun check(result: SyncEnvelope) {
+            if (ofAnySize && ConflictCopies.exceedsVariantLimits(result)) throw MergeFailure.ConflictTooLarge()
+            ConflictCopies.validateContentConflictExtensions(result, ofAnySize)
+        }
         // Linux's order: identities are compared as the inputs are validated, so an input
         // that is both malformed and foreign reports whichever comes first.
         var id: java.util.UUID? = null
@@ -135,7 +152,7 @@ object EnvelopeMerge {
             if (envelope == null) continue
             if (id != null && id != envelope.id) throw MergeFailure.MismatchedIdentity()
             id = envelope.id
-            ConflictCopies.validateContentConflictExtensions(envelope)
+            ConflictCopies.validateContentConflictExtensions(envelope, ofAnySize)
         }
 
         if (local == null && remote == null) return Outcome(null, emptyList())
@@ -182,7 +199,7 @@ object EnvelopeMerge {
                 id = winner.id, hlc = winner.hlc, origin = winner.origin, secure = winner.secure,
                 deleted = false, fields = winner.fields, x = mergedX,
             )
-            ConflictCopies.validateContentConflictExtensions(survivor)
+            check(survivor)
             return Outcome(survivor, emptyList())
         }
 
@@ -251,8 +268,8 @@ object EnvelopeMerge {
             id = local.id, hlc = SwiftSemantics.max(local.hlc, remote.hlc), origin = winner.origin,
             secure = contentSource.secure, deleted = false, fields = merged, x = mergedX,
         )
-        ConflictCopies.validateContentConflictExtensions(survivor)
-        for (copy in conflictCopies) ConflictCopies.validateContentConflictExtensions(copy)
+        check(survivor)
+        for (copy in conflictCopies) check(copy)
         return Outcome(survivor, conflictCopies.sortedWith { first, second -> ConflictCopies.idOrder.compare(first.id, second.id) })
     }
 

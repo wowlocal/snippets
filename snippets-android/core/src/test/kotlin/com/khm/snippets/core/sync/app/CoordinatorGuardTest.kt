@@ -15,6 +15,7 @@ import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.engine.ProcessDeath
 import com.khm.snippets.core.sync.engine.RemoteBatch
 import com.khm.snippets.core.sync.engine.SyncEngineState
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncRoundPacing
 import com.khm.snippets.core.vault.SecureSnippetStore
 import kotlinx.coroutines.CompletableDeferred
@@ -424,6 +425,34 @@ class CoordinatorGuardTest {
         finish(app)
         assertEquals("after", sealed())
         assertTrue(phone.isJournalEmpty)
+    }
+
+    // Records that cannot be sent
+
+    /** It stays here for as long as the user leaves it so. No try in the background and no further round changes that. */
+    @Test fun aSnippetTooLargeToSendIsNamedAndHoldsNothingElseUp() = phoneTest {
+        val cloud = Cloud()
+        val phone = git(cloud)
+        val app = phone.launchSynced()
+        val large = app.add("x".repeat(700_000), name = "Large")
+        app.add("small")
+        assertTrue(app.sync.pushWaitingChange())
+        assertEquals(setOf("small"), cloud.bodies())
+        app.assertSynced()
+        assertEquals(mapOf(large to SyncHoldReason.RECORD_TOO_LARGE), app.sync.status.value.heldRecords)
+        val rounds = phone.git.transport.fetches
+        assertTrue(app.sync.pushWaitingChange())
+        assertEquals(rounds, phone.git.transport.fetches, "there is nothing to leave for")
+
+        // Setup may not take this for everything, and is told what it is about.
+        assertEquals(GitSyncRoundResult.HELD_BACK, app.sync.syncNow())
+        assertEquals(setOf(large), app.sync.heldRecords.keys)
+
+        app.edit(large, "short")
+        assertTrue(app.sync.pushWaitingChange())
+        assertEquals(setOf("small", "short"), cloud.bodies())
+        assertEquals(GitSyncRoundResult.SYNCED, app.sync.syncNow())
+        assertEquals(emptyMap(), app.sync.status.value.heldRecords)
     }
 
     // A restored library and the providers that could not hear of it

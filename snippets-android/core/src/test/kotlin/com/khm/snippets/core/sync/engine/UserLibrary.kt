@@ -1,7 +1,9 @@
 package com.khm.snippets.core.sync.engine
 
 import com.khm.snippets.core.model.Snippet
+import com.khm.snippets.core.projection.LibrarySnapshot
 import com.khm.snippets.core.projection.ProjectionSidecar
+import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
@@ -21,6 +23,14 @@ internal interface UserLibrary : SyncLibraryAccess {
     /** Told what an apply has made durable, as soon as it is. */
     var onApplied: (List<SyncEnvelope>) -> Unit
 
+    /** `null` for a device without one. */
+    val vault: TestVault?
+
+    /** A device without a vault gets the one the others have. */
+    suspend fun join(vault: TestVault)
+
+    /** Both files, as a launch would read them. */
+    val files: LibrarySnapshot
     val sidecar: ProjectionSidecar?
     val ordinary: List<Snippet>
     val liveIds: Set<UUID>

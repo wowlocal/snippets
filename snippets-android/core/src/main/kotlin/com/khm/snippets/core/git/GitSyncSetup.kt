@@ -499,6 +499,8 @@ class GitSyncSetup(
                 currentStep.value = GitSetupStep.SYNCING
                 val round = coordination.syncNow()
                 if (coordination.isWaitingForVault) throw GitSetupFailure.VaultHeldElsewhere()
+                // What is held may be a secure snippet of another vault.
+                if (round == GitSyncRoundResult.HELD_BACK) throw GitSetupFailure.HeldRecords(coordination.heldRecords)
                 if (round != GitSyncRoundResult.SYNCED) throw GitSetupFailure.SyncBeforeSecureSetup()
                 askOwner(VaultAuthenticationReason.NewGitRecoveryCode)
                 true
@@ -822,8 +824,10 @@ class GitSyncSetup(
                 // Everything this device has must be in the repository, and everything in the
                 // repository on this device, before the old library is dropped.
                 currentStep.value = GitSetupStep.SYNCING
-                if (coordination.syncNow() != GitSyncRoundResult.SYNCED) {
-                    throw waitingFailure() ?: GitSetupFailure.SyncBeforeRotation()
+                when (coordination.syncNow()) {
+                    GitSyncRoundResult.SYNCED -> Unit
+                    GitSyncRoundResult.HELD_BACK -> throw GitSetupFailure.HeldRecords(coordination.heldRecords)
+                    GitSyncRoundResult.NOT_SYNCED -> throw waitingFailure() ?: GitSetupFailure.SyncBeforeRotation()
                 }
                 progress.attempts = attempt
                 val code = settled {
@@ -1331,8 +1335,8 @@ class GitSyncSetup(
         }
 
         fun rotationReason(error: Throwable): GitKeyRotationReport.Reason = when (error) {
-            is GitSetupFailure.SyncBeforeRotation, is GitSetupFailure.SwitchInProgress, is GitSetupFailure.NotConfigured,
-            is GitSetupFailure.RemoveWhileActive,
+            is GitSetupFailure.SyncBeforeRotation, is GitSetupFailure.HeldRecords, is GitSetupFailure.SwitchInProgress,
+            is GitSetupFailure.NotConfigured, is GitSetupFailure.RemoveWhileActive,
             -> GitKeyRotationReport.Reason.NOT_SYNCING
             is GitSetupFailure.PendingSecureConflicts -> GitKeyRotationReport.Reason.PENDING_SECURE_CONFLICTS
             is GitSetupFailure.VaultAuthentication -> GitKeyRotationReport.Reason.AUTHENTICATION

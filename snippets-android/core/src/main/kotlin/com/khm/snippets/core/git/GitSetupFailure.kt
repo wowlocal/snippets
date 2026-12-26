@@ -1,5 +1,6 @@
 package com.khm.snippets.core.git
 
+import com.khm.snippets.core.sync.engine.SyncHoldReason
 import com.khm.snippets.core.sync.transport.SyncRejection
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.vault.VaultAuthenticationResult
@@ -140,6 +141,12 @@ sealed class GitSetupFailure(val code: String) : Exception(code) {
 
     /** Keys are replaced only for the library Git is syncing, right after a round that left nothing pending. */
     class SyncBeforeRotation : GitSetupFailure("sync_before_rotation")
+
+    /**
+     * These records cannot be synced as they are, so not everything of this device is in the
+     * repository, or the other way round. The user has to make them smaller or delete them first.
+     */
+    class HeldRecords(val records: Map<UUID, SyncHoldReason>) : GitSetupFailure("held_records")
 
     /** A secure sync conflict is still held as ciphertext under the current key. */
     class PendingSecureConflicts : GitSetupFailure("pending_secure_conflicts")
