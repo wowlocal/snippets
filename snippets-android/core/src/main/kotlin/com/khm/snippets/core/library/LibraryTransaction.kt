@@ -45,8 +45,10 @@ import java.util.UUID
  * | neither, marker [CrashMarker.Demoting] | library; marker; vault |
  * | neither | vault; marker; library |
  *
- * After both halves the marker is cleared. Only files that changed are written. An
- * encoding refusal happens before the first write and leaves both files as they were.
+ * After both halves the marker is cleared. Only files that changed are written; one that
+ * did not is forced to storage first, because it may be the destination of an earlier
+ * attempt that failed after its rename, and what follows removes the source. An encoding
+ * refusal happens before the first write and leaves both files as they were.
  *
  * The marker is best effort, as in Swift: it is written only into a `state.json` that
  * loads, and a failure to write it never fails a move whose data landed. Without a
@@ -238,6 +240,7 @@ class LibraryTransaction(
                 val libraryChanged = change.snippets != library.snippets
                 val vaultChanged = change.vault != before
                 if (!libraryChanged && !vaultChanged) {
+                    synchronizeUnchanged(library.fileExisted, before != null)
                     return Outcome(change.value, change.snippets, change.vault, false, false, attempt)
                 }
 
@@ -255,6 +258,8 @@ class LibraryTransaction(
 
                 // Encode before either half lands, so a refusal leaves both files as they were.
                 val encodedLibrary = if (libraryChanged) encode(change.snippets, Failure.WriteFailed.Step.ENCODE_LIBRARY) else null
+
+                synchronizeUnchanged(library.fileExisted && !libraryChanged, before != null && !vaultChanged)
 
                 // ORDER IS THE CONTRACT: destination, then marker, then the old source.
                 when (val plan = writePlan(library.snippets, before, change)) {
@@ -344,6 +349,23 @@ class LibraryTransaction(
             io.writeAtomically(data, libraryFile, temporaryDirectory)
         } catch (failure: IOException) {
             throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE_LIBRARY, failure)
+        }
+    }
+
+    private fun synchronizeUnchanged(library: Boolean, vault: Boolean) {
+        if (library) {
+            try {
+                io.synchronize(libraryFile)
+            } catch (failure: IOException) {
+                throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE_LIBRARY, failure)
+            }
+        }
+        if (vault) {
+            try {
+                this.vault.synchronize()
+            } catch (failure: VaultFileError) {
+                throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE_VAULT, failure)
+            }
         }
     }
 

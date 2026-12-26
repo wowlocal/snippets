@@ -34,6 +34,13 @@ interface DurableFileIo {
     @Throws(IOException::class)
     fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File)
 
+    /**
+     * Forces [file], which already holds the wanted bytes, and its directory entry to
+     * storage: what a caller that skips a write owes before it calls the bytes durable.
+     */
+    @Throws(IOException::class)
+    fun synchronize(file: File)
+
     /** Removes [file] and makes its absence durable. A file that is already gone is success. */
     @Throws(IOException::class)
     fun removeDurably(file: File)
@@ -49,6 +56,10 @@ interface DurableFileIo {
 
         override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) {
             AtomicFileWriter.write(data, destination, temporaryDirectory)
+        }
+
+        override fun synchronize(file: File) {
+            AtomicFileWriter.synchronize(file)
         }
 
         override fun removeDurably(file: File) {
@@ -224,7 +235,7 @@ class SyncStateFile(
      */
     @Throws(IOException::class)
     fun write(held: LibraryGuard.Held, state: SyncState) {
-        requireHeld(held)
+        guard.requireHeldBy(held)
         io.writeAtomically(SyncStateCodec.encode(state), file, temporaryDirectory)
     }
 
@@ -262,12 +273,13 @@ class SyncStateFile(
         makeFresh: (() -> SyncState)?,
         transform: (SyncState) -> SyncState,
     ): SyncStateUpdate {
-        requireHeld(held)
+        guard.requireHeldBy(held)
         return modify(makeFresh, transform)
     }
 
     private fun modify(makeFresh: (() -> SyncState)?, transform: (SyncState) -> SyncState): SyncStateUpdate {
-        val current = when (val loaded = load(makeFresh ?: { PLACEHOLDER })) {
+        val loaded = load(makeFresh ?: { PLACEHOLDER })
+        val current = when (loaded) {
             is SyncStateLoad.Loaded -> loaded.state
             is SyncStateLoad.Unsupported -> return SyncStateUpdate.Unsupported(loaded.version)
             is SyncStateLoad.Fresh -> if (makeFresh == null) return SyncStateUpdate.NotLoaded(loaded.cause) else loaded.state
@@ -275,7 +287,9 @@ class SyncStateFile(
         val next = transform(current)
         require(next.halt == current.halt) { "only updateHalt and replaceHaltWhileHolding change a halt" }
         // Nothing is written, not even a fresh state: use loadOrCreate to create one.
-        if (next == current) return SyncStateUpdate.Unchanged(current)
+        if (next == current) {
+            return notDurable(loaded)?.let(SyncStateUpdate::WriteFailed) ?: SyncStateUpdate.Unchanged(current)
+        }
         return try {
             io.writeAtomically(SyncStateCodec.encode(next), file, temporaryDirectory)
             SyncStateUpdate.Written(next)
@@ -358,12 +372,13 @@ class SyncStateFile(
         expecting: Halt?,
         makeFresh: () -> SyncState,
     ): HaltUpdateResult {
-        requireHeld(held)
+        guard.requireHeldBy(held)
         return compareAndSwapHalt(halt, expecting, makeFresh)
     }
 
     private fun compareAndSwapHalt(halt: Halt?, expecting: Halt?, makeFresh: () -> SyncState): HaltUpdateResult {
-        val persisted = when (val loaded = load(makeFresh)) {
+        val loaded = load(makeFresh)
+        val persisted = when (loaded) {
             is SyncStateLoad.Loaded -> loaded.state
             is SyncStateLoad.Fresh -> loaded.state
             is SyncStateLoad.Unsupported -> return HaltUpdateResult.Unsupported(loaded.version)
@@ -372,11 +387,11 @@ class SyncStateFile(
             // Clearing a halt that is already gone is safe; a different halt is a stop
             // this caller has not reviewed. Writing `expecting` back would mint a second
             // one-shot authority for a review a peer already completed.
-            if (halt == null && persisted.halt == null) return HaltUpdateResult.Written(null)
+            if (halt == null && persisted.halt == null) return alreadyThere(loaded, null)
             persisted.halt?.let { return HaltUpdateResult.Superseded(it) }
             return HaltUpdateResult.Cleared
         }
-        if (persisted.halt == halt) return HaltUpdateResult.Written(halt)
+        if (persisted.halt == halt) return alreadyThere(loaded, halt)
         return writeHalt(persisted, halt)
     }
 
@@ -390,7 +405,7 @@ class SyncStateFile(
      *   written) or [HaltUpdateResult.Failed].
      */
     fun replaceHaltWhileHolding(held: LibraryGuard.Held, halt: Halt, makeFresh: () -> SyncState): HaltUpdateResult {
-        requireHeld(held)
+        guard.requireHeldBy(held)
         val persisted = when (val loaded = load(makeFresh)) {
             is SyncStateLoad.Loaded -> loaded.state
             is SyncStateLoad.Fresh -> loaded.state
@@ -406,9 +421,22 @@ class SyncStateFile(
         HaltUpdateResult.Failed(HaltUpdateResult.Failed.Reason.WRITE_FAILED)
     }
 
-    // The guard cannot tell which caller holds it; this catches the caller that holds none.
-    private fun requireHeld(@Suppress("UNUSED_PARAMETER") held: LibraryGuard.Held) {
-        require(guard.isHeld) { "the library guard must be held" }
+    /** `Written` for a halt that needs no write. */
+    private fun alreadyThere(loaded: SyncStateLoad, halt: Halt?): HaltUpdateResult =
+        if (notDurable(loaded) == null) HaltUpdateResult.Written(halt) else HaltUpdateResult.Failed(HaltUpdateResult.Failed.Reason.WRITE_FAILED)
+
+    /**
+     * Forces what was [loaded] and needs no write: an attempt that failed after its rename
+     * may have left it there. Returns why it could not. A fresh state has no file.
+     */
+    private fun notDurable(loaded: SyncStateLoad): IOException? {
+        if (loaded !is SyncStateLoad.Loaded) return null
+        return try {
+            io.synchronize(file)
+            null
+        } catch (failure: IOException) {
+            failure
+        }
     }
 
     private companion object {

@@ -32,7 +32,8 @@ import java.util.UUID
  *   [Failure.Unreadable] and is never treated as empty, and never written over by
  *   [update]: the transform does not even run.
  * - **No-op suppression.** A transform whose result encodes to the bytes already on disk
- *   writes nothing and leaves the generation alone.
+ *   writes nothing and leaves the generation alone. The bytes are still forced: they may
+ *   be this app's own, from an attempt that failed after its rename.
  * - **Compare-and-swap.** Each attempt re-reads before writing and confirms after. With
  *   one process and the guard these checks fire only when something wrote the file
  *   without the guard; they then retry the transform against what it left (up to
@@ -184,6 +185,7 @@ class LibraryWriter(
                 // Nothing changed: no write, no generation, no observer event. Two synced
                 // devices would otherwise answer each other's identical writes forever.
                 if (current.sameBytes(data)) {
+                    synchronize()
                     return Outcome(current.snippets, current.digest, data, foldedIn, wrote = false, attempts = attempt)
                 }
 
@@ -228,6 +230,7 @@ class LibraryWriter(
                 val current = raw()
                 val foldedIn = expectedDigest != null && expectedDigest != current.digest
                 if (current.data != null && current.data.contentEquals(replacementData)) {
+                    synchronize()
                     return Outcome(replacement, replacementDigest, replacementData, foldedIn, wrote = false, attempts = attempt)
                 }
 
@@ -279,6 +282,14 @@ class LibraryWriter(
     private fun write(data: ByteArray) {
         try {
             io.writeAtomically(data, libraryFile, temporaryDirectory)
+        } catch (failure: IOException) {
+            throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE, failure)
+        }
+    }
+
+    private fun synchronize() {
+        try {
+            io.synchronize(libraryFile)
         } catch (failure: IOException) {
             throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE, failure)
         }

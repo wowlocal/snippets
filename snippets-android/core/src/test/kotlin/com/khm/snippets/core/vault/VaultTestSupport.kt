@@ -82,6 +82,8 @@ internal class FaultyIo : VaultFileIo, DurableFileIo {
         afterWrite(destination)
     }
 
+    override fun synchronize(file: File) = DurableFileIo.Default.synchronize(file)
+
     override fun removeDurably(file: File) {
         beforeRemove(file)
         VaultFileIo.Default.removeDurably(file)

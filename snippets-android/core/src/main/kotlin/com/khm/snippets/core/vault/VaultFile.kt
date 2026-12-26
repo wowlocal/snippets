@@ -22,6 +22,13 @@ interface VaultFileIo {
     @Throws(IOException::class)
     fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File)
 
+    /**
+     * Forces [file], which already holds the wanted bytes, and its directory entry to
+     * storage: what a caller that skips a write owes before it calls the bytes durable.
+     */
+    @Throws(IOException::class)
+    fun synchronize(file: File)
+
     /** Removes [file] and makes its absence durable. A file that is already gone is success. */
     @Throws(IOException::class)
     fun removeDurably(file: File)
@@ -31,6 +38,10 @@ interface VaultFileIo {
 
         override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) {
             AtomicFileWriter.write(data, destination, temporaryDirectory)
+        }
+
+        override fun synchronize(file: File) {
+            AtomicFileWriter.synchronize(file)
         }
 
         override fun removeDurably(file: File) {
@@ -230,6 +241,16 @@ class VaultFile(
             io.writeAtomically(data, file, temporaryDirectory)
         } catch (failure: IOException) {
             throw VaultFileError.WriteFailed("could not save the vault: ${failure.javaClass.simpleName}")
+        }
+    }
+
+    /** Forces the vault on disk to storage without writing it, for a caller that found it as it wants it. */
+    @Throws(VaultFileError.WriteFailed::class)
+    internal fun synchronize() {
+        try {
+            io.synchronize(file)
+        } catch (failure: IOException) {
+            throw VaultFileError.WriteFailed("could not make the vault durable: ${failure.javaClass.simpleName}")
         }
     }
 

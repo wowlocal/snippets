@@ -60,10 +60,15 @@ internal class FaultInjectingIo : DurableFileIo, VaultFileIo {
     @Volatile var crashBefore: Int? = null
     @Volatile var crashAfter: Int? = null
     @Volatile var fail: (kind: String, file: File) -> Boolean = { _, _ -> false }
+    /** [fail] for forcing a file that needs no write. That is no mutation and is not counted. */
+    @Volatile var failSynchronize: (file: File) -> Boolean = { false }
     @Volatile var beforeMutation: (kind: String, file: File) -> Unit = { _, _ -> }
     @Volatile var afterMutation: (kind: String, file: File) -> Unit = { _, _ -> }
 
     private val entries = ArrayList<String>()
+
+    /** The names of the files that were forced without a write, in order. */
+    val forced: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
     private var count = 0
 
     val log: List<String> get() = synchronized(entries) { ArrayList(entries) }
@@ -80,6 +85,12 @@ internal class FaultInjectingIo : DurableFileIo, VaultFileIo {
 
     override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) =
         mutate("write", destination) { AtomicFileWriter.write(data, destination, temporaryDirectory) }
+
+    override fun synchronize(file: File) {
+        if (failSynchronize(file)) throw IOException("injected failure: synchronize ${file.name}")
+        AtomicFileWriter.synchronize(file)
+        forced.add(file.name)
+    }
 
     override fun removeDurably(file: File) = mutate("remove", file) { AtomicFileWriter.removeDurablyIfPresent(file) }
 

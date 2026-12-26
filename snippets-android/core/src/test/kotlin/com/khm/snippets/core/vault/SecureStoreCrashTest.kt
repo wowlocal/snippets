@@ -73,6 +73,8 @@ class SecureStoreCrashTest {
         override fun writeAtomically(data: ByteArray, destination: File, temporaryDirectory: File) =
             steps.step("write:${destination.name}") { DurableFileIo.Default.writeAtomically(data, destination, temporaryDirectory) }
 
+        override fun synchronize(file: File) = DurableFileIo.Default.synchronize(file)
+
         override fun removeDurably(file: File) = steps.step("remove:${file.name}") { DurableFileIo.Default.removeDurably(file) }
 
         override fun moveAside(source: File, destination: File) = DurableFileIo.Default.moveAside(source, destination)
