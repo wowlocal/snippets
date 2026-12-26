@@ -184,7 +184,10 @@ internal class SimulatedWorld(
                     unrecordedAcceptances.clear()
                 }
                 // From here the library remembers that it had them.
-                if (step == "library:sidecar" || step == "write:library-metadata.json") unrecorded.removeAll(freshCopies)
+                if (step == "library:sidecar" || step == "write:library-metadata.json") {
+                    unrecorded.removeAll(freshCopies)
+                    unrecorded.removeAll(journal?.arrivals.orEmpty().keys)
+                }
             }
         }
 
@@ -255,10 +258,12 @@ internal class SimulatedWorld(
          */
         private fun forgetUnrecorded() {
             // What came unchanged is known not to be a change of this device. Only a deletion
-            // made here right after may still lose: nothing tells that the record had arrived.
+            // made here right after may still lose, if the process died before the library
+            // remembered the version: nothing tells that the record had arrived.
             val arrived = journal?.arrivals.orEmpty().keys
             for (id in unrecorded) (if (id in arrived) arrivedUnrecorded else adopted).add(id)
             unrecorded.clear()
+            freshCopies.clear()
             adopted.addAll(unrecordedAcceptances)
             unrecordedAcceptances.clear()
         }

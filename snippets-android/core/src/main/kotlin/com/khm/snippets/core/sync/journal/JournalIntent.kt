@@ -18,7 +18,9 @@ internal fun JournalDraft.reconcileIntent(
     deviceId: String,
     now: Double,
     userInitiatedDeletionIds: Set<UUID>,
+    departed: Map<UUID, SyncEnvelope> = emptyMap(),
 ) {
+    noteDeletedArrivals(current, departed)
     // An arrival is one only while the library holds exactly that. If the user has changed or
     // deleted it, or it never got there, then the same text later is something the user did.
     if (arrivals.any { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } != true }) {
@@ -35,6 +37,22 @@ internal fun JournalDraft.reconcileIntent(
         if (!visited(sourceId)) step(sourceId)
         // A copy that is a source itself is visited twice at most, and the second time changes nothing.
         for (requirement in dependency.requirements.values) if (!visited(requirement.copyId)) step(requirement.copyId)
+    }
+}
+
+/**
+ * An arrival that was in the library and is gone was deleted by the user, who saw it. The base
+ * does not know that version yet, so the entry keeps it, like one the user has reviewed. One
+ * that never got there leaves no trace in [departed]; the user has deleted something older
+ * then, or nothing, and has not seen it.
+ */
+private fun JournalDraft.noteDeletedArrivals(current: Map<UUID, SyncEnvelope>, departed: Map<UUID, SyncEnvelope>) {
+    for ((id, arrival) in arrivals) {
+        if (id in current || departed[id]?.let { samePayload(arrival, it) } != true) continue
+        val previous = entries[id]
+        val entry = previous?.with(desired = arrival, generation = nextGeneration(previous.generation))
+            ?: Entry(arrival, offered = null, generation = 1)
+        put(id, entry.withReview(arrival, known = true, preReviewMergeAncestor = arrival, preReviewOffer = previous?.preReviewOffer))
     }
 }
 

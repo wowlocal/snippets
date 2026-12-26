@@ -82,7 +82,8 @@ import java.util.UUID
  *
  * The Swift journal can lose or strand a change in a few histories (a round that dies or
  * misses its compare-and-swap between staging and applying, a repair after an offer that
- * never arrived, a lost reply to a source's release). The differences that close them are
+ * never arrived, a lost reply to a source's release), or bring back a snippet the user has
+ * deleted (a round that dies between the library and the base). The differences that close them are
  * stated at [ConflictRequirement.hasReachedLibrary], [mergeAncestor], [pending] and
  * [reconcileDependencies]. None of them changes the bytes of a record; they decide when it
  * is published and whether its absence is a deletion.
@@ -99,9 +100,10 @@ class SyncJournal private constructor(
     val reviewedRecoveryFingerprint: String?,
     /**
      * Fetched versions that are being written to the library exactly as they came, by record
-     * id, until the base records them or a [reconcile] finds something else in their place. The library files keep neither a clock nor `x`. If the
-     * process dies between the two writes, this is what tells such a record from an edit the
-     * user made, and gives a conflict copy its provenance back. Unmodifiable.
+     * id, until the base records them or a [reconcile] finds something else in their place. The
+     * library files keep neither a clock nor `x`. If the process dies between the two writes,
+     * this is what tells such a record from an edit the user made, and its deletion from one of
+     * an older version, and gives a conflict copy its provenance back. Unmodifiable.
      */
     val arrivals: Map<UUID, SyncEnvelope>,
 ) {
@@ -137,7 +139,8 @@ class SyncJournal private constructor(
         /** Counts the versions of [desired], from 1. */
         val generation: Long,
         /**
-         * The exact primary value an explicit Repair or Check Again accepted. It says
+         * The exact primary value an explicit Repair or Check Again accepted, or a fetched one
+         * the user has deleted before the base recorded it. It says
          * nothing about the backend. It proves that a later absence is a deletion the
          * user made, and stays the merge ancestor until that intent is acknowledged.
          */
@@ -423,6 +426,11 @@ class SyncJournal private constructor(
      * its first version is sent once more, over the edit, and then the edit again. Swift takes
      * the confirmed value, finds the body here unchanged, and replaces it.
      *
+     * A deletion is of the version the user saw, also when [confirmed] does not have it yet: the
+     * process may have died after that version was written to the library. The entry keeps it like
+     * a reviewed one ([reconcile]). Swift takes the deletion for one of the version before, and
+     * the snippet comes back on every device.
+     *
      * @param local what this device has under the id.
      * @param offeredThisRound what this round submitted under the id, in case the journal
      *   has already settled it.
@@ -439,6 +447,7 @@ class SyncJournal private constructor(
         // Nobody has touched it, whatever its clock says: the library may have made that anew,
         // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
+        if (entry?.desired?.deleted == true && sameVersion(entry.reviewedLocalAncestor, remote)) return entry.reviewedLocalAncestor
         var known = confirmed.envelope(remote.id)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
@@ -500,6 +509,8 @@ class SyncJournal private constructor(
      *   this app's UI, noted **before** [current] was read. Their tombstones carry the
      *   hashes of the versions the action removed, which lets a peer apply them past its
      *   mass-deletion breaker.
+     * @param departed what the library is known to have held of records that are not in [current].
+     *   The absence of one of the [arrivals] is a deletion of that version only if it is here.
      */
     fun reconcile(
         current: Map<UUID, SyncEnvelope>,
@@ -507,7 +518,8 @@ class SyncJournal private constructor(
         deviceId: String,
         now: Double,
         userInitiatedDeletionIds: Set<UUID> = emptySet(),
-    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds) }
+        departed: Map<UUID, SyncEnvelope> = emptyMap(),
+    ): SyncJournal = change { reconcileIntent(current, confirmed, deviceId, now, userInitiatedDeletionIds, departed) }
 
     /**
      * Records that [envelopes], taken from [pending], are about to be submitted against
