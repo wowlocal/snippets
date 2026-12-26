@@ -678,7 +678,7 @@ class SyncConflictDependencyTest {
     }
 
     @Test
-    fun laterCopyIntentIsHeldEvenWhenTheBaseAlreadyHasIt() {
+    fun aLaterCopyTheBackendHasIsNeverOverwrittenByTheFirstOne() {
         val later = plainEnvelope(sealed.id, 900, DEVICE_B, "demoted and edited", x = sealed.x - SyncEnvelope.VAULT_KEY_ID_EXTENSION_KEY - SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY)
         val confirmed = established.confirming(later, "C1")
         val current = libraryOf(secure.source, later)
@@ -687,8 +687,32 @@ class SyncConflictDependencyTest {
         assertEquals(mapOf(sealed.id to later), journal.heldConflictCopyIntents(setOf(secure.sourceId, id(99))))
         assertTrue(journal.heldConflictCopyIntents(setOf(id(99))).isEmpty())
         val reconciled = journal.reconcileDependencies(current, confirmed).reconciled(current, confirmed, 1.0)
-        assertEquals(later, reconciled.entry(sealed.id)!!.desired, "C0 is about to overwrite it on the backend")
-        assertEquals(listOf(sealed), reconciled.pending(confirmed))
+        val requirement = reconciled.dependency(secure.sourceId)!!.requirements.values.single()
+        assertTrue(requirement.isAccepted, "somebody published C0 before anybody could change it")
+        assertTrue(reconciled.pending(confirmed).isEmpty(), "the source waits for its carrier to go, and the copy for nothing")
+        val offered = stagedSecure().markOffered(listOf(sealed), established).reconcileDependencies(current, confirmed)
+        assertEquals(listOf(sealed), offered.pending(confirmed), "an offer without an answer is repeated as it was, against its own generation")
+
+        // Deleted on the backend and here again: the copy still goes before its source.
+        val deleted = established.confirming(sealed.tombstoned(Hlc.of(900, 0, DEVICE_B), DEVICE_B), "deleted")
+        assertEquals(listOf(sealed), stagedSecure().reconcileDependencies(libraryOf(secure.source, sealed), deleted).pending(deleted))
+    }
+
+    /** Found by the simulation: such a pair was staged again in every round, for ever. */
+    @Test
+    fun aRestoredCopyTheBackendHasNeedsNoOrder() {
+        val confirmed = SyncBase.EMPTY.confirming(plain.source, "source").confirming(plain.copy, "copy")
+        val renamed = plain.source.copy(hlc = Hlc.of(900, 0, DEVICE_B))
+        val deleted = SyncJournal.EMPTY.reconciled(libraryOf(renamed), confirmed, 1.0).let { it.markOffered(it.pending(confirmed), confirmed) }
+        // Back, with the clock it had: the library keeps none, and the journal raises it above the deletion.
+        val edited = plain.editedCopy()
+        val current = libraryOf(renamed, edited)
+        var journal = deleted
+        repeat(2) {
+            journal = journal.reconcileDependencies(current, confirmed).reconciled(current, confirmed, 2.0)
+            assertTrue(journal.conflictDependencies.isEmpty())
+            assertEquals(plain.copy.x, journal.entry(plain.copy.id)!!.desired.x)
+        }
     }
 
     @Test

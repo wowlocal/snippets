@@ -125,9 +125,12 @@ internal fun JournalDraft.reconcileEdges(
         // Already the desired state, so the journal knows this pair; and a pair confirmed
         // as it stands was published in order before.
         val isKnown = entries[copy.id]?.let { sameVersion(it.desired, copy) } ?: false
-        isKnown || source.deleted || (
-            confirmed.recordVersion(copy.id) != null && confirmed.recordVersion(source.id) != null &&
-                sameVersion(copy, confirmed.envelope(copy.id)) && sameVersion(source, confirmed.envelope(source.id))
+        // The backend has another live version of the copy, so the losing body is safe there
+        // (see `refreshed`), and this one is an ordinary change. Swift orders the pair again.
+        val known = confirmed.envelope(copy.id)?.takeIf { !it.deleted && confirmed.recordVersion(copy.id) != null }
+        isKnown || source.deleted || known != null && (
+            !sameVersion(copy, known) ||
+                confirmed.recordVersion(source.id) != null && sameVersion(source, confirmed.envelope(source.id))
             )
     }
     for (sourceId in dependencies.keys.toList()) {
@@ -177,10 +180,17 @@ private fun refreshed(
         if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) requirement = requirement.with(hasReachedLibrary = true)
 
         // The exact frozen copy in the durable base is the preservation itself. This also
-        // heals a crash between the base and the journal; a later edit or a tombstone is
-        // never the same version.
-        if (!requirement.isAccepted && requirement.snapshot != null &&
-            sameVersion(requirement.snapshot, confirmed.envelope(requirement.copyId))
+        // heals a crash between the base and the journal.
+        //
+        // So is any other live version of the copy: its id is made from the losing version, so
+        // somebody published that one before, and what came after was done by someone who saw
+        // it. Swift sends the frozen version once more, over the later one, and then the later
+        // one again. Others take the first of the two for an edit, and two devices that do this
+        // to each other lose the later body. Over a deletion the frozen version still goes out:
+        // the user may have taken that back.
+        val known = confirmed.envelope(requirement.copyId)
+        if (!requirement.isAccepted && requirement.snapshot != null && known != null &&
+            (sameVersion(requirement.snapshot, known) || !known.deleted && requirement.offered == null)
         ) {
             confirmed.recordVersion(requirement.copyId)?.let {
                 requirement = requirement.with(offered = null, acceptedRecordVersion = it)

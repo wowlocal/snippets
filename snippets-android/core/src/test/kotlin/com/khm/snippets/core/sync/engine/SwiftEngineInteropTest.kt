@@ -678,7 +678,7 @@ class SwiftEngineInteropTest {
     }
 
     /** Edits, deletions and rounds of two or three devices, played on [ours] and [theirs] at the same time. */
-    private suspend fun play(case: Case, ours: KotlinWorld, theirs: World, faulty: Boolean, invalidates: Boolean, compare: (World, Round) -> Map<String, Any?>) {
+    private suspend fun play(case: Case, ours: KotlinWorld, theirs: World, faulty: Boolean, invalidates: Boolean, sent: (World, Round) -> List<String>, compare: (World, Round) -> Map<String, Any?>) {
         val random = case.random
         val names = List(2 + random.int(2)) { "aaaaaaa${it + 1}" }
         val worlds = listOf(ours, theirs)
@@ -692,6 +692,13 @@ class SwiftEngineInteropTest {
             case.events += "${results[0].traces.state}${if (faults == Faults()) "" else " with a fault"}"
             if (results[0].traces.edges.isNotEmpty()) case.events += "an open conflict"
             val (mine, swift) = worlds.zip(results, compare)
+            if (mine != swift) {
+                val (ourSends, theirSends) = worlds.zip(results, sent)
+                if (resendsACopy(results[0].traces, results[1].traces.pending + (theirSends - ourSends.toSet()))) {
+                    case.events += SWIFT_RESENDS
+                    return false
+                }
+            }
             if (mine != swift && mine.keys.all { it == "pending" || mine[it] == swift[it] } && bringsBackADeletion(results[0].traces, results[1].traces)) {
                 case.events += SWIFT_BRINGS_BACK
                 return false
@@ -746,7 +753,19 @@ class SwiftEngineInteropTest {
     }
 
     /**
-     * The one known difference (`sourceRelease` in `JournalIntent.kt`): the source of an open
+     * A known difference (`refreshed` in `ConflictOrdering.kt`): the backend has a later version
+     * of a conflict copy. Swift sends the first one over it, this side does not.
+     */
+    private fun resendsACopy(ours: Traces, theirs: List<String>): Boolean {
+        val held = ours.base.map { SyncEnvelope.parse(MergeFixtures.unhex(it.substringBefore('@'))) }.filter { !it.deleted }.associateBy { it.id }
+        return theirs.map { SyncEnvelope.parse(MergeFixtures.unhex(it.substringBefore('@'))) }.any { envelope ->
+            val later = held[envelope.id]
+            later != null && !envelope.deleted && ConflictCopies.hasValidConflictCopyIdentity(envelope) && envelope.hlc < later.hlc
+        }
+    }
+
+    /**
+     * Another one (`sourceRelease` in `JournalIntent.kt`): the source of an open
      * conflict was deleted elsewhere before its release. Swift publishes the frozen live
      * version over that deletion; this side confirms the deletion.
      */
@@ -768,7 +787,7 @@ class SwiftEngineInteropTest {
             val memory = InMemoryTransport(pageSize = pageSize)
             play(
                 case, KotlinWorld(dispatcher, memory) { memory }, SwiftWorld(case.tool, pageSize), faulty = true,
-                invalidates = pageSize == 100,
+                invalidates = pageSize == 100, sent = { _, round -> round.backend.sent.flatten() },
             ) { _, round ->
                 round.traces.named() + mapOf("held" to round.backend.held.map(::brief), "sent" to round.backend.sent.map { it.map(::brief) })
             }
@@ -785,7 +804,7 @@ class SwiftEngineInteropTest {
                 ICloudMeeting(File(case.folder, "swift"), limit).use { theirs ->
                     play(
                         case, KotlinWorld(dispatcher, null, ours::connect), SwiftWorld(case.tool, limit, *theirs.swift.toTypedArray()),
-                        faulty = false, invalidates = false,
+                        faulty = false, invalidates = false, sent = { world, _ -> (if (world is KotlinWorld) ours else theirs).sent() },
                     ) { world, round ->
                         round.traces.copy(cursor = null, base = round.traces.base.map { it.substringBefore('@') }).named() +
                             ("sent" to (if (world is KotlinWorld) ours else theirs).sent().map(::brief))
@@ -808,6 +827,7 @@ class SwiftEngineInteropTest {
                 "x=${envelope.x.keys.map { it.take(30) }}${line.substringAfter('@', "").let { if (it.isEmpty()) "" else "@$it" }} #${line.hashCode()}"
         }
 
+        const val SWIFT_RESENDS = "ended where Swift sends a conflict copy over a later version of it"
         const val SWIFT_BRINGS_BACK = "ended where Swift brings back a deleted source"
 
         /** One device in three does a single round at a time, so that the others meet its half-finished work. */

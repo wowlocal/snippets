@@ -54,6 +54,9 @@ class JournalDifferentialTest {
         /** The receipt of an accepted source was lost: Kotlin repeats that offer, Swift publishes something else. */
         SWIFT_SKIPS_RECEIPT,
 
+        /** The backend has another live version of a conflict copy: Swift sends its own first, or the first one of all again; Kotlin does not. */
+        SWIFT_RESENDS_COPY,
+
         /** A conflict copy that never reached the library: Swift records its deletion, Kotlin waits for it. */
         SWIFT_DELETES_UNSEEN,
 
@@ -95,6 +98,7 @@ class JournalDifferentialTest {
         for ((index, op) in script.ops.withIndex()) {
             val severalCopies = runner.findsSeveralCopiesOfOneSource(op)
             val unseen = runner.meetsAnUnseenRecord(op)
+            val preserved = runner.meetsAPreservedCopy(op)
             val before = runner.journal
             val mine = runner.step(op, dump)
             count(before, runner.journal, mine.error)
@@ -104,6 +108,7 @@ class JournalDifferentialTest {
             }
             if (theirs.size == 1 && theirs[0] == mine) continue
             if (theirs.none { it.readable } && mine.readable) return Comparison(Verdict.SWIFT_UNREADABLE, index)
+            if (preserved || runner.acceptedALaterCopy(before)) return Comparison(Verdict.SWIFT_RESENDS_COPY, index)
             if (runner.releasesConfirmedTombstone) return Comparison(Verdict.SWIFT_FORGETS_DELETION, index)
             if (runner.waitsForSourceReceipt) return Comparison(Verdict.SWIFT_SKIPS_RECEIPT, index)
             if (unseen) return Comparison(Verdict.SWIFT_DELETES_UNSEEN, index)
@@ -202,6 +207,7 @@ class JournalDifferentialTest {
         val wanted = mapOf(
             Verdict.AGREES to 120, Verdict.SWIFT_UNREADABLE to 6, Verdict.SWIFT_FORGETS_DELETION to 4,
             Verdict.SWIFT_DELETES_UNSEEN to 6, Verdict.SWIFT_SKIPS_RECEIPT to 4,
+            Verdict.SWIFT_RESENDS_COPY to 6,
         )
         val chosen = wanted.flatMap { (verdict, count) -> results.indices.filter { results[it].verdict == verdict }.take(count) }
         val document = document(chosen.map { scripts[it] }, { String(it.canonicalBytes()) }) { position ->

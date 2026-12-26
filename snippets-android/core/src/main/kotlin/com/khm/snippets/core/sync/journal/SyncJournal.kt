@@ -215,8 +215,8 @@ class SyncJournal private constructor(
         /** The offer of [snapshot], kept apart from [Entry.offered] so that ordinary intent cannot replace it. */
         val offered: Offered? = null,
         /**
-         * The version the backend returned for [snapshot] itself. It stays when the
-         * backend moves on to a later value; provenance alone never creates it.
+         * The version the backend had when it was known to hold [snapshot], or a later live
+         * version of the same copy. It stays when the backend moves on.
          */
         val acceptedRecordVersion: SyncRecordVersion? = null,
         /**
@@ -233,7 +233,7 @@ class SyncJournal private constructor(
         /** The member of the source's `x` that carries a secure loser: `contentConflict.v1.<fingerprint>`. */
         val carrierKey: String get() = ConflictCopies.CONTENT_CONFLICT_V1_EXTENSION_PREFIX + fingerprint
 
-        /** Whether the backend accepted exactly [snapshot]. */
+        /** Whether the losing body is preserved on the backend, so that the source may go out. */
         val isAccepted: Boolean get() = acceptedRecordVersion != null
 
         internal fun with(

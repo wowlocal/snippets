@@ -443,10 +443,13 @@ internal class SimulatedWorld(
 
     private fun brief(record: WireRecord): String = brief(WireCodec.open(record, sealer))
 
+    private fun revealed(envelope: SyncEnvelope): String =
+        TestVault.SHARED.run { reveal(record(envelope.id, "").copy(sealed = contentOf(envelope)!!)) }
+
     private fun brief(envelope: SyncEnvelope): String {
         val id = envelope.id.toString().takeLast(4)
         if (envelope.deleted) return "$id:deleted"
-        val text = if (envelope.secure) "sealed" else contentOf(envelope)
+        val text = if (envelope.secure) "(${revealed(envelope)})" else contentOf(envelope)
         return "$id:$text@${envelope.hlc.wallMs % 100_000}" + if (ConflictCopies.hasUnresolvedContentConflict(envelope)) "+carrier" else ""
     }
 
