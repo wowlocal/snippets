@@ -29,9 +29,10 @@ import java.util.UUID
  * A difference is either a **disagreement** (a bug on one side) or one of the stated
  * **deviations**, each of which is a decision of this port:
  *
- * - `date-range`: a conflict copy needs a name for an `updatedAt` outside 1582-10-15 to
+ * - `date-range`: a conflict copy needs a name for an `updatedAt` outside 0001-01-01 to
  *   9999-12-31 UTC. Kotlin refuses ([MergeFailure.UnrepresentableConflictDate]); Swift
- *   prints a Julian date, a five-digit year or an empty stamp.
+ *   prints a year before the common era without saying so, a five-digit year or an empty
+ *   stamp.
  * - `tag-order`: tags whose fold Foundation returns unnormalized, added on one side,
  *   come out in another order, in `mergeTags` itself or in the survivor of a merge.
  *   Swift's `<` is not an order for such keys; Kotlin uses [FoundationText.order]. Same
@@ -306,7 +307,7 @@ internal object MergeDifferential {
             }
         }
         section("stamp", ::stampResult) { entry, mine, theirs ->
-            if (dateRange(mine) && isOutsideFourDigitGregorian(double(entry.jsonPrimitive.content), textOf(theirs.jsonPrimitive.content))) {
+            if (dateRange(mine) && isOutsideTheFourDigitYears(double(entry.jsonPrimitive.content))) {
                 "date-range"
             } else {
                 null
@@ -378,10 +379,9 @@ internal object MergeDifferential {
         return all.any { SnippetTagging.rawFilterKey(it) != SnippetTagging.filterKey(it) }
     }
 
-    /** Whether Swift's [text] for [updatedAt] lies where this port refuses to name a copy. */
-    private fun isOutsideFourDigitGregorian(updatedAt: Double, text: String): Boolean {
+    /** Whether [updatedAt], rounded as Foundation rounds it, lies where this port refuses to name a copy. */
+    private fun isOutsideTheFourDigitYears(updatedAt: Double): Boolean {
         val unixMillis = Math.floor((updatedAt + 978_307_200.0) * 1000.0 + 0.5)
-        val outside = !(unixMillis >= -12_219_292_800_000.0 && unixMillis <= 253_402_300_799_999.0)
-        return outside && (text.isEmpty() || text.length > 20 || text < "1582-10-15")
+        return !(unixMillis >= -62_135_769_600_000.0 && unixMillis <= 253_402_300_799_999.0)
     }
 }

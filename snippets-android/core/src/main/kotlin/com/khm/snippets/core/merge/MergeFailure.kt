@@ -43,17 +43,15 @@ sealed class MergeFailure(message: String) : Exception(message) {
 
     /**
      * A conflict copy has to be named after its losing version's `updatedAt`, and that
-     * time is outside the range this port formats: 1582-10-15 00:00 UTC to 9999-12-31
+     * time is outside the range this port formats: 0001-01-01 00:00 UTC to 9999-12-31
      * 23:59 UTC, or not a number.
      *
-     * **Not in Swift**, whose `DateFormatter` prints something for these. Measured with
-     * the merge differential (`tools/swift-interop/checks/merge-differential`): the
-     * Julian calendar before the cutover (one millisecond before it is `1582-10-04
-     * 23:59`; proleptic Gregorian 0001-01-01 is `0001-01-03`), five digits after 9999
-     * (`10000-01-01 00:00`), and an empty stamp for ±10^15 s. None of
-     * that is pinned by a vector, and the name is a synced field, so guessing would
-     * publish bytes an Apple device might spell differently. Linux refuses too, for
-     * values its date library cannot hold (`conflict_name` in `merge.rs`).
+     * **Not in Swift**, whose `DateFormatter` prints something for these. Measured: the
+     * year of its era before 0001-01-01 (one minute before it is `0001-12-31 23:59`), five
+     * digits after 9999 (`10000-01-01 00:00`), and an empty stamp for ±10^15 s. None of
+     * that is pinned by a vector, and the name is a synced field, so guessing would publish
+     * bytes an Apple device might spell differently. Linux refuses too, for values its date
+     * library cannot hold (`conflict_name` in `merge.rs`).
      */
     class UnrepresentableConflictDate :
         MergeFailure("the losing version's modification time cannot be written into a conflict-copy name")

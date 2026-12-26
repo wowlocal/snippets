@@ -12,7 +12,6 @@ import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.vault.SecureSnippetStore
 import com.khm.snippets.core.vault.VaultRecord
-import com.khm.snippets.core.vault.VaultTimestamp
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.UUID
 
@@ -237,18 +236,10 @@ object SecureConflictMaterializer {
         if (!authentic) throw Failure.ContentHashMismatch()
     }
 
-    /**
-     * [ConflictCopies.secureConflictName], and Foundation's Julian dates before
-     * 1582-10-15, which that function refuses. They are reached: a vault record without
-     * a readable date gets `distantPast` (0001-01-01), and refusing to name its losing
-     * version would stop sync for good. `vault.json` prints the same calendar.
-     */
-    internal fun conflictName(name: String, updatedAt: Double): String = try {
+    private fun conflictName(name: String, updatedAt: Double): String = try {
         ConflictCopies.secureConflictName(name, updatedAt)
     } catch (_: MergeFailure.UnrepresentableConflictDate) {
-        if (!(updatedAt >= VaultTimestamp.DISTANT_PAST && updatedAt < 0)) throw Failure.MalformedVariant()
-        val stamp = VaultTimestamp.string(updatedAt)   // yyyy-MM-ddTHH:mm:ss.SSSZ
-        "${name.ifEmpty { "Untitled" }} (conflict ${stamp.substring(0, 10)} ${stamp.substring(11, 16)} UTC)"
+        throw Failure.MalformedVariant()
     }
 
     private const val CONFLICT_TAG = "conflict"

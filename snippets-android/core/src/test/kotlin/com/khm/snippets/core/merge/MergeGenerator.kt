@@ -73,7 +73,12 @@ internal class MergeGenerator(seed: Long) {
 
     fun hlc(): Hlc = Hlc.of(listOf(100L, 200L, 300L, 300L, 1_000L)[random.int(5)], if (random.oneIn(4)) 1 else 0, pick(DEVICES))
 
-    fun time(): Double = if (random.oneIn(40)) pick(listOf(-2e10, 3e11)) else pick(TIMES)
+    fun time(): Double = when {
+        random.oneIn(40) -> pick(listOf(-2e10, 3e11))
+        // `distantPast`, which a record without a readable date gets, and other Julian dates.
+        random.oneIn(40) -> pick(listOf(-63_114_076_800.0, -13_197_600_000.001, -13_197_600_000.0)) + pick(listOf(0.0, 0.0, 86_399.9994))
+        else -> pick(TIMES)
+    }
 
     fun tags(): List<String> {
         val count = random.int(4)
@@ -317,7 +322,7 @@ internal class MergeGenerator(seed: Long) {
 
     // Conflict-name stamps
 
-    fun stamp(): Double = when (random.int(6)) {
+    fun stamp(): Double = when (random.int(8)) {
         // Around a minute boundary, where the millisecond rounding decides.
         0, 1, 2 -> {
             val minute = (random.int(2_000_000) - 600_000) * 60.0 * (1 + random.int(97))
@@ -325,6 +330,9 @@ internal class MergeGenerator(seed: Long) {
         }
         3 -> (random.next() ushr 11).toDouble() / (1L shl 53).toDouble() * 2.6e11 - 1.3e10
         4 -> pick(TIMES)
+        // Before the Gregorian calendar, from a little before the first year on.
+        5 -> -63_114_076_800.0 + (random.next() ushr 11).toDouble() / (1L shl 53).toDouble() * 5e10
+        6 -> pick(listOf(-63_114_076_800.0, -13_197_600_000.0)) + pick(listOf(-86_400.0, -60.0, -0.0006, -0.0005, -0.0004, 0.0, 59.9995, 86_400.0))
         else -> (random.int(1_000_000) - 500_000) * 86_400.0 + random.int(86_400_000) / 1000.0
     }
 }
