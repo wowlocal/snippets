@@ -99,8 +99,6 @@ class IncomingViewModel(
                 offer(request.code)
                 effectChannel.send(IncomingEffect.OpenICloud)
             }
-            // The activity gives it to the sign-in that is waiting for it.
-            is IncomingRequest.ICloudCallback -> Unit
             IncomingRequest.NewSnippet -> open(NewSnippet(), focusBody = true)
             IncomingRequest.NewFromClipboard -> {
                 val text = readClipboard()

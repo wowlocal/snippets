@@ -18,14 +18,12 @@ fun iCloudToken(environment: String): String =
     (localProperties.getProperty("snippets.icloud.apiToken.$environment")
         ?: providers.environmentVariable("SNIPPETS_ICLOUD_API_TOKEN_${environment.uppercase()}").orNull)?.trim().orEmpty()
 
-fun com.android.build.api.dsl.ApplicationBuildType.iCloud(environment: String, callbackHost: String) {
+fun com.android.build.api.dsl.ApplicationBuildType.iCloud(environment: String) {
     val token = iCloudToken(environment)
     require(token.all { it in '!'..'~' && it != '"' && it != '\\' }) { "snippets.icloud.apiToken.$environment is not a token" }
     buildConfigField("String", "ICLOUD_API_TOKEN", "\"$token\"")
     buildConfigField("String", "ICLOUD_ENVIRONMENT", "\"$environment\"")
     manifestPlaceholders["hasICloud"] = token.isNotEmpty().toString()
-    // Both builds can be installed: each claims an address of its own.
-    manifestPlaceholders["iCloudCallbackHost"] = callbackHost
 }
 
 android {
@@ -45,10 +43,10 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            iCloud("development", callbackHost = "signed-in-dev")
+            iCloud("development")
         }
         release {
-            iCloud("production", callbackHost = "signed-in")
+            iCloud("production")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

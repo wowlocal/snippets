@@ -26,6 +26,8 @@ sealed class ICloudError(val code: String) {
 
     /** The page came back with something that is not a sign-in, or Apple refused the one it gave. */
     data object SignInIncomplete : ICloudError("sign_in_incomplete")
+
+    /** No browser here has Auth Tabs, the only safe way back from Apple's page. */
     data object NoBrowser : ICloudError("no_browser")
 
     /** Another Apple Account than the one this device is linked to. */

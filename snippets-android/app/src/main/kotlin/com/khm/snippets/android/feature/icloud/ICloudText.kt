@@ -26,6 +26,7 @@ enum class ICloudCardAction(@param:StringRes val label: Int) {
     SyncNow(R.string.sync_action_sync_now),
     UnlinkAgain(R.string.git_action_try_again),
     Reset(R.string.icloud_action_reset),
+    GetBrowser(R.string.icloud_action_get_browser),
 }
 
 @Immutable
@@ -66,7 +67,10 @@ object ICloudText {
                 ),
                 ICloudCardAction.SignIn, ICloudCardAction.UseGit, severity = ProblemSeverity.Warning,
             )
-            ICloudError.NoBrowser -> card(R.string.icloud_error_no_browser_title, uiText(R.string.icloud_error_no_browser))
+            ICloudError.NoBrowser -> card(
+                R.string.icloud_error_no_browser_title, uiText(R.string.icloud_error_no_browser),
+                ICloudCardAction.GetBrowser, ICloudCardAction.UseGit,
+            )
             ICloudError.LibraryMissing -> card(
                 R.string.icloud_error_library_title, uiText(R.string.icloud_error_library),
                 ICloudCardAction.CheckAgain, ICloudCardAction.SignInOther, ICloudCardAction.UseGit,

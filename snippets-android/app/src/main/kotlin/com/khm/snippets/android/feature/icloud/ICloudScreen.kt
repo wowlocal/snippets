@@ -68,6 +68,8 @@ import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.core.crypto.RecoveryKey
+import androidx.compose.ui.platform.LocalContext
+import com.khm.snippets.android.platform.openWebPage
 
 /** `settings/sync/icloud`. In a build without an Apple API token there is no such screen: back to `settings/sync`. */
 @Composable
@@ -84,6 +86,8 @@ fun ICloudDestination(container: AppContainer, navigator: AppNavigator, layout: 
     val viewModel: ICloudViewModel = viewModel(factory = ICloudViewModel.factory(container, linking, flow))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     CollectEffects(viewModel.opens) { navigator.navigate(it) }
+    val context = LocalContext.current
+    CollectEffects(viewModel.webPages) { context.openWebPage(it) }
     BackHandler(enabled = state.flow.isBlocking) {}
     ICloudScreen(state, viewModel, layout, onBack)
     ICloudDecisions(state, viewModel::readyCode, viewModel::onAnswer)
@@ -282,7 +286,7 @@ private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
 private fun ICloudDecisions(state: ICloudUiState, readyCode: () -> String, onAnswer: (ICloudAnswer) -> Unit) {
     when (val decision = state.flow.decision) {
         null -> Unit
-        is ICloudDecision.LinkCode -> LinkCodeDialog(decision, state.canChangeAccount, state.flow.takesScannedCode, readyCode, onAnswer)
+        is ICloudDecision.LinkCode -> LinkCodeDialog(decision, state.canChangeAccount, readyCode, onAnswer)
         is ICloudDecision.MoveVault -> ConfirmDialog(
             tag = ICloudTags.DIALOG_MOVE_VAULT,
             title = stringResource(R.string.icloud_move_title),
@@ -310,7 +314,6 @@ private fun ICloudDecisions(state: ICloudUiState, readyCode: () -> String, onAns
 private fun LinkCodeDialog(
     decision: ICloudDecision.LinkCode,
     canChangeAccount: Boolean,
-    takesScannedCode: Boolean,
     readyCode: () -> String,
     onAnswer: (ICloudAnswer) -> Unit,
 ) {
@@ -366,14 +369,8 @@ private fun LinkCodeDialog(
             }
             Spacer(Modifier.height(Spacing.m))
             Text(
-                stringResource(if (takesScannedCode) R.string.icloud_code_qr else R.string.icloud_code_type_only),
-                modifier = Modifier.testTag(ICloudTags.CODE_HOW), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(R.string.icloud_code_qr), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(Spacing.m))
-            Text(
-                stringResource(R.string.icloud_code_source), modifier = Modifier.testTag(ICloudTags.CODE_SOURCE),
-                style = MaterialTheme.typography.bodyMedium,
             )
         }
     }

@@ -18,11 +18,6 @@ sealed interface IncomingRequest {
         override fun toString(): String = "Document(<hidden>)"
     }
 
-    /** Apple's page has returned (`docs/spec/05-icloud.md` §3.4); the address holds the sign-in. */
-    data class ICloudCallback(val address: String) : IncomingRequest {
-        override fun toString(): String = "ICloudCallback(<hidden>)"
-    }
-
     /** `snippets://icloud-link?code=…`, from the QR code on an Apple device. */
     data class ICloudLinkCode(val code: String) : IncomingRequest {
         override fun toString(): String = "ICloudLinkCode(<hidden>)"
@@ -50,7 +45,6 @@ object IncomingIntents {
     const val ACTION_NEW_FROM_CLIPBOARD = "com.khm.snippets.android.action.NEW_FROM_CLIPBOARD"
     const val ACTION_SEARCH = "com.khm.snippets.android.action.SEARCH"
     private const val LINK_SCHEME = "snippets"
-    private const val ICLOUD_SCHEME = "cloudkit-icloud.com.khm.snippets"
     private const val ICLOUD_LINK_HOST = "icloud-link"
 
     /** Generous for 27 symbols with separators. */
@@ -74,7 +68,6 @@ object IncomingIntents {
                 val url = intent.dataString
                 when {
                     url == null -> null
-                    intent.scheme.equals(ICLOUD_SCHEME, ignoreCase = true) -> IncomingRequest.ICloudCallback(url)
                     intent.scheme.equals(LINK_SCHEME, ignoreCase = true) && intent.data?.host.equals(ICLOUD_LINK_HOST, ignoreCase = true) ->
                         intent.data?.getQueryParameter("code")?.takeIf { it.length <= MAXIMUM_CODE_LENGTH }?.let(IncomingRequest::ICloudLinkCode)
                     intent.scheme.equals(LINK_SCHEME, ignoreCase = true) -> IncomingRequest.Link(url)

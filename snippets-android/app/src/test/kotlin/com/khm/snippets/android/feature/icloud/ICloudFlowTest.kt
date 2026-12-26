@@ -59,6 +59,7 @@ class ICloudFlowTest {
         val switcher = ProviderSwitcher(fakes.sync, fakes.library, overlays, app)
         val flow = ICloudFlow(linking, fakes.sync, switcher, overlays, clock, app)
         val opened = mutableListOf<Any>()
+        val pages = mutableListOf<String>()
 
         fun viewModel(saved: SavedStateHandle = SavedStateHandle()): ICloudViewModel {
             val viewModel = ICloudViewModel(
@@ -66,6 +67,7 @@ class ICloudFlowTest {
                 ClipboardService(FakeClipboard(), clock, app, RecordingScheduler()),
             )
             app.launch(UnconfinedTestDispatcher(scope.testScheduler)) { viewModel.opens.collect { opened += it } }
+            app.launch(UnconfinedTestDispatcher(scope.testScheduler)) { viewModel.webPages.collect { pages += it } }
             settle()
             return viewModel
         }
@@ -132,20 +134,6 @@ class ICloudFlowTest {
         assertEquals(listOf<Any>(SettingsSyncGitRoute), h.opened)
     }
 
-    /** With a browser without Auth Tabs the address comes as an intent, after the tab has closed. */
-    @Test
-    fun aCallbackRightAfterTheClosedTabStillCounts() = runTest {
-        val h = Harness(this)
-        h.viewModel().onPrimary()
-        h.settle()
-        h.flow.onPageOpened(answersByIntent = true)
-        h.flow.onBrowserClosed()
-        advanceTimeBy(300)
-        assertTrue(h.flow.onIntentCallback(FakeICloudLinking.CALLBACK))
-        h.settle()
-        assertEquals(ICloudDecision.LinkCode(), h.decision)
-    }
-
     @Test
     fun aCallbackCountsOnceForTenMinutesAndOnlyWhenAsked() = runTest {
         val h = Harness(this)
@@ -191,62 +179,41 @@ class ICloudFlowTest {
         assertEquals("", viewModel.readyCode())
     }
 
-    /** Any app or page can send that intent; the browser has given the address to the tab. */
+    /** Without an Auth Tab the way back would be an intent, which anybody can send. */
     @Test
-    fun anIntentDoesNotCountWhenTheBrowserHasAnAuthTab() = runTest {
+    fun withoutABrowserThatCanBringTheSignInBackThereIsNone() = runTest {
         val h = Harness(this)
-        h.viewModel().onPrimary()
-        h.settle()
-        h.flow.onPageOpened()
-        assertFalse(h.flow.onIntentCallback(FakeICloudLinking.CALLBACK))
-        h.settle()
-        assertTrue("the wait goes on", h.flow.state.value.isBrowserOpen)
-        assertTrue(h.linking.state.value == ICloudState.NotLinked())
-        assertTrue(h.flow.onCallback(FakeICloudLinking.CALLBACK))
-    }
-
-    /** Whoever sent the sign-in could send the matching code: before it, while it is awaited, or after it. */
-    @Test
-    fun aSignInByIntentTakesNoCodeFromOutside() = runTest {
-        val h = Harness(this)
-        h.flow.offerCode(FakeICloudLinking.CODE)
         val viewModel = h.viewModel()
         viewModel.onPrimary()
         h.settle()
-        h.flow.onPageOpened(answersByIntent = true)
-        h.flow.offerCode(FakeICloudLinking.CODE)
-        assertTrue(h.flow.onIntentCallback(FakeICloudLinking.CALLBACK))
+        h.flow.onPageOpened()
+        h.flow.onNoBrowser()
         h.settle()
+        assertFalse(h.flow.state.value.isRunning)
+        assertFalse(h.flow.onCallback(FakeICloudLinking.CALLBACK))
+        assertEquals(ICloudState.NotLinked(), h.linking.state.value)
+        val card = viewModel.uiState.value.card!!
+        assertEquals("no_browser", card.code)
+        assertEquals(listOf(ICloudCardAction.GetBrowser, ICloudCardAction.UseGit), card.actions)
+        viewModel.onCardAction(ICloudCardAction.GetBrowser)
+        h.settle()
+        assertEquals(listOf(ICloudViewModel.CHROME_URL), h.pages)
+        viewModel.onCardAction(ICloudCardAction.UseGit)
+        assertEquals(listOf<Any>(SettingsSyncGitRoute), h.opened)
+        // With the new browser the screen's own button goes on.
+        h.signIn(viewModel)
         assertEquals(ICloudDecision.LinkCode(), h.decision)
-        assertFalse("the dialog does not promise what will not work", h.flow.state.value.takesScannedCode)
-        assertEquals("", viewModel.readyCode())
-        h.flow.offerCode(FakeICloudLinking.CODE)
-        assertEquals("", viewModel.readyCode())
-        h.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
-        assertTrue("typing it works", h.linking.state.value is ICloudState.Linked)
     }
 
-    /** How that sign-in was made is not known any more. */
+    /** How that sign-in was made is no question: there is one way only. */
     @Test
-    fun aSignInOfAnEarlierProcessTakesNoCodeFromOutside() = runTest {
+    fun aScannedCodeGoesOnWithTheStoredSignIn() = runTest {
         val h = Harness(this)
         h.linking.setState(ICloudState.NotLinked(isSignedIn = true))
         h.flow.offerCode(FakeICloudLinking.CODE)
         h.settle()
         assertEquals(ICloudDecision.LinkCode(), h.decision)
-        assertNull(h.flow.readyCode())
-        assertFalse(h.flow.state.value.takesScannedCode)
-    }
-
-    /** A link can start the process; what is stored is read only after it has come. */
-    @Test
-    fun aCodeThatComesBeforeTheStoredSignInWasReadIsNotTakenEither() = runTest {
-        val h = Harness(this)
-        h.flow.offerCode(FakeICloudLinking.CODE)
-        h.linking.setState(ICloudState.NotLinked(isSignedIn = true))
-        h.settle()
-        assertEquals(ICloudDecision.LinkCode(), h.decision)
-        assertNull(h.flow.readyCode())
+        assertEquals(FakeICloudLinking.CODE.replace("-", ""), h.flow.readyCode())
     }
 
     @Test
@@ -254,7 +221,6 @@ class ICloudFlowTest {
         val h = Harness(this)
         val viewModel = h.viewModel()
         h.signIn(viewModel)
-        assertTrue(h.flow.state.value.takesScannedCode)
         h.flow.offerCode(FakeICloudLinking.CODE)
         assertEquals(FakeICloudLinking.CODE.replace("-", ""), viewModel.readyCode())
     }
