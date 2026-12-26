@@ -114,6 +114,9 @@ enum class DiagnosticStorageState(override val wireName: String) : DiagnosticNam
     RECREATED("recreated"),
     RECOVERED("recovered"),
     REMOVED("removed"),
+
+    /** A file could not be read and was set aside, unchanged. */
+    QUARANTINED("quarantined"),
 }
 
 /** What the device owner was asked to confirm. Never the name of a snippet. */

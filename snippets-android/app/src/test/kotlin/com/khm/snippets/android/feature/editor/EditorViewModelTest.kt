@@ -536,6 +536,7 @@ class EditorViewModelTest {
         assertEquals(KeywordMessage(uiText(R.string.editor_keyword_missing), false), editor.uiState.value.keywordMessage)
         assertTrue(editor.uiState.value.keywordSuggestions.isNotEmpty())
         editor.onKeywordChange(TextFieldValue("dup", TextRange(3)))
+        runCurrent()
         val state = editor.uiState.value
         assertTrue(state.hasKeywordWarning)
         assertEquals(uiText(R.string.editor_keyword_duplicate, "dup", "Entry 3"), state.keywordMessage!!.text)

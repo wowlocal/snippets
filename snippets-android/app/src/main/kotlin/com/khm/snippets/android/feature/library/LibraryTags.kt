@@ -9,6 +9,7 @@ object LibraryTags {
     const val LIST = "library.list"
     const val LOADING = "library.loading"
     const val REFRESH = "library.refresh"
+    const val SAVE_ERROR = "library.save-error"
 
     /** Area of the library's empty states: `library.empty`, `library.empty.title`, … */
     const val EMPTY_AREA = "library"

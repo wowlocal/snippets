@@ -179,6 +179,9 @@ sealed interface LibraryError {
     /** The change is in memory but could not be written; the next successful write includes it. */
     data object WriteFailed : LibraryError
 
+    /** The vault did not take a change of a secure entry. Nothing was changed. */
+    data class VaultRefused(val error: VaultError) : LibraryError
+
     /** The undo token was used, replaced by a newer deletion of the same entry, or dropped. */
     data object UndoUnavailable : LibraryError
 
@@ -192,4 +195,30 @@ sealed interface LibraryError {
 
     /** A recovery was asked for a library that can be read again. */
     data object RecoveryNotRequired : LibraryError
+}
+
+/** Why accepted changes are not on disk yet. */
+enum class SaveProblem {
+    /** Something else is writing the library. */
+    Busy,
+
+    /** The device's storage is full or fails. */
+    Storage,
+
+    /** The library file was damaged while the app was running. It is not written over. */
+    FileUnreadable,
+
+    /** An entry cannot be written as JSON. */
+    NotWritable,
+}
+
+/**
+ * A library that an earlier run could not save.
+ *
+ * @param savedAt Seconds since 2001.
+ * @param count Its ordinary entries.
+ * @param handle The repository's own.
+ */
+class UnsavedLibrary(val savedAt: Double, val count: Int, internal val handle: Any? = null) {
+    override fun toString(): String = "UnsavedLibrary($count)"
 }

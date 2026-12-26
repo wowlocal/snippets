@@ -26,6 +26,7 @@ import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.app.DemoLibrary
 import com.khm.snippets.android.app.IncomingIntents
+import com.khm.snippets.android.app.fakes
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.feature.incoming.IncomingTags
 import com.khm.snippets.android.feature.processtext.ProcessTextTags

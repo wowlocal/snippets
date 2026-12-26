@@ -7,14 +7,18 @@ import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.LibrarySnapshot
 import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.Outcome
+import com.khm.snippets.android.data.SaveProblem
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.UndoToken
+import com.khm.snippets.android.data.UnsavedLibrary
 import com.khm.snippets.core.interchange.SnippetDeepLink
 import com.khm.snippets.core.interchange.SnippetLinkReview
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 /**
@@ -33,12 +37,23 @@ class FakeLibraryRepository(
     private var undoSerial = 0L
     private var blankDraftId: UUID? = null
 
+    private val problem = MutableStateFlow<SaveProblem?>(null)
+
+    /** Copies "of an earlier run", for the dialog that offers them. */
+    val unsaved: MutableList<Pair<UnsavedLibrary, List<Snippet>>> = ArrayList()
+
     override val snapshot: StateFlow<LibrarySnapshot> get() = store.snapshot
+    override val saveProblem: StateFlow<SaveProblem?> = problem.asStateFlow()
+
+    /** What [saveProblem] reports from now on. */
+    fun setSaveProblem(value: SaveProblem?) {
+        problem.value = value
+    }
 
     override suspend fun create(draft: NewSnippet): Outcome<UUID, LibraryError> = write {
         val tags = SnippetTagging.normalizedTags(draft.tags)
         val keyword = Snippet.sanitizedKeyword(draft.keyword)
-        val isBlank = draft.name.isBlank() && draft.content.isBlank() && tags.isEmpty() && keyword.isEmpty()
+        val isBlank = draft.name.isEmpty() && draft.content.isEmpty() && tags.isEmpty() && keyword.isEmpty()
         store.mutate {
             val remembered = blankDraftId?.let { id -> ordinary.firstOrNull { it.id == id } }
             if (isBlank && remembered != null && remembered.isBlankDraft()) {
@@ -193,6 +208,7 @@ class FakeLibraryRepository(
         return if (conflicts.isEmpty()) Outcome.Success(snippets.size) else Outcome.Failure(LibraryError.ImportConflicts(conflicts))
     }
 
+    /** Ends the quarantine at once: there is no `Check Again` behind [FakeSyncController]. */
     override suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError> {
         val checked = checkRecovery(snippets)
         if (checked is Outcome.Failure) return checked
@@ -203,6 +219,27 @@ class FakeLibraryRepository(
             availability = LibraryAvailability.Ready
         }
         return checked
+    }
+
+    override suspend fun unsavedLibraries(): List<UnsavedLibrary> {
+        controls.pause()
+        return unsaved.map { it.first }
+    }
+
+    override suspend fun restoreUnsaved(copy: UnsavedLibrary): Outcome<Unit, LibraryError> {
+        controls.pause()
+        controls.writeError?.let { return Outcome.Failure(it) }
+        val snippets = unsaved.firstOrNull { it.first === copy }?.second ?: return Outcome.Failure(LibraryError.NotFound)
+        store.mutate {
+            for (snippet in snippets) ImportRules.upsert(ImportRules.normalized(snippet), ordinary)
+            availability = LibraryAvailability.Ready
+        }
+        discardUnsaved(copy)
+        return Outcome.Success(Unit)
+    }
+
+    override suspend fun discardUnsaved(copy: UnsavedLibrary) {
+        unsaved.removeAll { it.first === copy }
     }
 
     override suspend fun exportableSnippets(): Outcome<List<Snippet>, LibraryError> {
@@ -241,7 +278,7 @@ class FakeLibraryRepository(
     }
 
     private fun Snippet.isBlankDraft(): Boolean =
-        name.isBlank() && normalizedKeyword.isEmpty() && content.isBlank() && tags.isEmpty()
+        name.isEmpty() && normalizedKeyword.isEmpty() && content.isEmpty() && tags.isEmpty()
 
     private companion object {
         const val MAX_UNDO_TOKENS = 50

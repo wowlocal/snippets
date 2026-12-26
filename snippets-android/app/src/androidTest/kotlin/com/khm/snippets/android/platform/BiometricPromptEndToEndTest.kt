@@ -46,7 +46,7 @@ class BiometricPromptEndToEndTest {
         instrumentation.runOnMainSync {
             container = AppContainer(application, hermetic = true)
             // The real prompt, unlike every other test.
-            container.authenticator.usesScripted = false
+            container.authenticator.scripted = null
             application.replaceContainer(container)
         }
         scenario = ActivityScenario.launch(Intent(application, MainActivity::class.java))

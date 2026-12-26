@@ -169,14 +169,22 @@ class LibraryWriter(
      *
      * @param expectedDigest what the caller believed was on disk. Informational only: it
      *   decides [Outcome.foldedInForeignWrite], never whether the write proceeds.
+     * @param expectedSnippets the snippets [expectedDigest] stands for. While the file still has
+     *   that digest they are taken instead of decoding it again: reading back a large library
+     *   before every save is most of what the save costs on a phone.
      * @throws Failure.Busy, Failure.Unreadable, Failure.WriteFailed
      */
     @Throws(Failure::class)
-    fun update(lockTimeoutMillis: Long, expectedDigest: String?, transform: (Snapshot) -> List<Snippet>): Outcome {
+    fun update(
+        lockTimeoutMillis: Long,
+        expectedDigest: String?,
+        expectedSnippets: List<Snippet>? = null,
+        transform: (Snapshot) -> List<Snippet>,
+    ): Outcome {
         val held = guard.acquire(lockTimeoutMillis) ?: throw Failure.Busy()
         try {
             for (attempt in 1..MAXIMUM_ATTEMPTS) {
-                val current = read()
+                val current = current(expectedDigest, expectedSnippets)
                 val updated = transform(current)
                 val data = encode(updated)
                 val foldedIn = expectedDigest != null && expectedDigest != current.digest
@@ -204,6 +212,14 @@ class LibraryWriter(
         } finally {
             held.close()
         }
+    }
+
+    private fun current(expectedDigest: String?, expectedSnippets: List<Snippet>?): Snapshot {
+        val read = io.read(libraryFile)
+        if (expectedSnippets != null && read is FileRead.Bytes && SnippetLibraryCodec.digest(read.data) == expectedDigest) {
+            return Snapshot(expectedSnippets, expectedDigest, read.data, fileExisted = true)
+        }
+        return snapshotOf(read, now)
     }
 
     /**

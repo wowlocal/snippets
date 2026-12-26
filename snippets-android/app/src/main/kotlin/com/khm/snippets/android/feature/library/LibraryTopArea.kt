@@ -51,6 +51,7 @@ internal fun LibraryTopArea(
                     .padding(horizontal = Dimens.marginCompact)
                     .padding(top = Dimens.searchBarTopGap, bottom = Dimens.searchBarBottomGap),
                 focusRequester = searchFocus,
+                canFocus = state.content !is LibraryContent.Loading,
                 moreMenu = {
                     LibraryMoreMenu(
                         expanded = menuOpen,

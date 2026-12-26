@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -47,6 +48,8 @@ import com.khm.snippets.android.ui.theme.Spacing
  * @param onMoreClick Opens the More menu.
  * @param focusRequester Lets the screen focus the field (Ctrl+F, the Search shortcut). The field
  *   never takes focus by itself.
+ * @param canFocus False while the screen has nothing to search yet. With a hardware keyboard a
+ *   window hands its first focus to the first field that takes it, and the keyboard would come up.
  * @param moreMenu Slot for the `DropdownMenu`; it is anchored to the More button.
  */
 @Composable
@@ -56,6 +59,7 @@ fun LibrarySearchBar(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    canFocus: Boolean = true,
     onSearch: () -> Unit = {},
     moreMenu: @Composable () -> Unit = {},
 ) {
@@ -68,6 +72,7 @@ fun LibrarySearchBar(
         fieldTag = TestTags.LIBRARY_SEARCH,
         clearTag = TestTags.LIBRARY_SEARCH_CLEAR,
         focusRequester = focusRequester,
+        canFocus = canFocus,
         onSearch = onSearch,
         leading = { active ->
             if (active) {
@@ -121,6 +126,7 @@ fun SearchField(
     fieldTag: String? = null,
     clearTag: String? = null,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    canFocus: Boolean = true,
     onSearch: () -> Unit = {},
     leading: @Composable (active: Boolean) -> Unit = { DecorativeSearchIcon() },
     trailing: @Composable () -> Unit = {},
@@ -149,6 +155,7 @@ fun SearchField(
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.xs)
                             .focusRequester(focusRequester)
+                            .focusProperties { this.canFocus = canFocus }
                             .then(if (fieldTag != null) Modifier.testTag(fieldTag) else Modifier),
                         textStyle = textStyle,
                         singleLine = true,

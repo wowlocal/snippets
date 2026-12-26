@@ -9,7 +9,7 @@ import java.util.UUID
 sealed class ImportConflict {
 
     /** Two records of the file have one id. */
-    data class RepeatedId(val id: UUID) : ImportConflict() {
+    data class RepeatedId(val id: UUID, val firstName: String, val secondName: String) : ImportConflict() {
         override fun toString() = "RepeatedId"
     }
 
@@ -66,10 +66,12 @@ object ImportPlanner {
 
     private fun conflictsWithin(incoming: List<Snippet>): List<ImportConflict> {
         val conflicts = ArrayList<ImportConflict>()
-        val ids = HashSet<UUID>()
+        val byId = HashMap<UUID, Snippet>()
         val byKeyword = HashMap<String, Snippet>()
         for (snippet in incoming) {
-            if (!ids.add(snippet.id)) conflicts.add(ImportConflict.RepeatedId(snippet.id))
+            byId.putIfAbsent(snippet.id, snippet)?.let {
+                conflicts.add(ImportConflict.RepeatedId(snippet.id, it.displayName, snippet.displayName))
+            }
             val key = keywordKey(snippet)
             if (key.isEmpty()) continue
             val first = byKeyword.putIfAbsent(key, snippet) ?: continue

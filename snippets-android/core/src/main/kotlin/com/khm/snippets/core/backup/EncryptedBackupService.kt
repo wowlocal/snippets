@@ -7,6 +7,8 @@ import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.vault.KeyPresence
 import com.khm.snippets.core.vault.SecureSnippetStore
 import com.khm.snippets.core.vault.VaultAuthenticationReason
+import com.khm.snippets.core.vault.VaultAuthenticationResult
+import com.khm.snippets.core.vault.VaultAuthenticator
 import com.khm.snippets.core.vault.VaultDocument
 import com.khm.snippets.core.vault.VaultKeyStoreException
 import com.khm.snippets.core.vault.VaultSession
@@ -51,6 +53,9 @@ interface OrdinaryLibraryHost {
  *   asks for). Cancelling the caller's coroutine stops it within
  *   [Pbkdf2HmacSha512.CANCELLATION_INTERVAL] rounds.
  * @param ioContext where files and the key store are touched.
+ * @param ownerCheck asked before a backup brings a vault key this device does not have. Swift does
+ *   not ask then; an app whose design asks before every import of secure snippets passes its
+ *   authenticator here. Without it that case is not asked about.
  * @param pbkdf2 the PBKDF2 implementation, for tests that count or time derivations.
  */
 class EncryptedBackupService(
@@ -59,6 +64,7 @@ class EncryptedBackupService(
     private val kdfContext: CoroutineContext = Dispatchers.Default,
     private val ioContext: CoroutineContext = Dispatchers.IO,
     private val pbkdf2: Pbkdf2HmacSha512 = Pbkdf2HmacSha512.Default,
+    private val ownerCheck: VaultAuthenticator? = null,
 ) {
 
     class Export internal constructor(val data: ByteArray, val ordinaryCount: Int, val secureCount: Int) {
@@ -173,7 +179,8 @@ class EncryptedBackupService(
      * The caller still owns [prepared] and closes it.
      *
      * @throws BackupImportFailure nothing was imported.
-     * @throws VaultSession.Failure when this device already holds the vault's key and the owner check did not succeed.
+     * @throws VaultSession.Failure when the owner check did not succeed. Without an `ownerCheck`
+     *   there is one only when this device already holds the vault's key.
      * @throws VaultKeyStoreException when the backup's key could not be stored.
      */
     @Throws(
@@ -201,6 +208,11 @@ class EncryptedBackupService(
                 )
                 if (step == BackupMerge.KeyStep.NONE || incomingVault == null || incomingKey == null) {
                     return@withContext merge(opened, authoritativeRecovery)
+                }
+                if (step == BackupMerge.KeyStep.STORE_KEY && ownerCheck != null) {
+                    // Before anything is written. The other step asks through the session.
+                    val answer = ownerCheck.authenticate(VaultAuthenticationReason.ImportBackup)
+                    if (answer != VaultAuthenticationResult.SUCCESS) throw VaultSession.Failure.Authentication(answer)
                 }
 
                 val previousKeyId = secureStore.document?.kid

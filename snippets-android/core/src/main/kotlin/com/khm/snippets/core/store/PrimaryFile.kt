@@ -40,7 +40,7 @@ internal class PrimaryFile(private val writer: LibraryWriter) {
     fun write(local: List<Snippet>, lockTimeoutMillis: Long): Written = refusing {
         var merge: LocalMerge.Outcome? = null
         val outcome = try {
-            writer.update(lockTimeoutMillis, known.digest) { onDisk ->
+            writer.update(lockTimeoutMillis, known.digest, known.snippets) { onDisk ->
                 merge = null
                 when {
                     onDisk.digest == known.digest -> local

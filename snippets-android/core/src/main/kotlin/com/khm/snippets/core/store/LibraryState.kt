@@ -168,8 +168,11 @@ class Deletion internal constructor(
     override fun toString(): String = "Deletion($id, wasSecure=$wasSecure)"
 }
 
-/** A received link that has been read and changed nothing yet (`IncomingSnippetLinkCoordinator.Review`). */
-class LinkReview internal constructor(
+/**
+ * A received link that has been read and changed nothing yet (`IncomingSnippetLinkCoordinator.Review`).
+ * [LibraryStore.reviewLink] makes one; so can an app that kept the parts of a review itself.
+ */
+class LinkReview(
     val kind: SnippetDeepLink.Kind,
     /** What the link describes. It is stored disabled. */
     val incoming: Snippet,

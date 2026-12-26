@@ -4,7 +4,6 @@ import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.canonical.SwiftDouble
 import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.text.FoundationText
-import java.io.ByteArrayOutputStream
 
 /**
  * Writes a [JsonValue] the way Foundation's `JSONEncoder` does, byte for byte, in two
@@ -33,13 +32,13 @@ object FoundationJsonWriter {
     fun compact(value: JsonValue): ByteArray = written(value, pretty = false)
 
     private fun written(value: JsonValue, pretty: Boolean): ByteArray {
-        val out = ByteArrayOutputStream()
+        val out = ByteSink()
         write(value, if (pretty) 0 else COMPACT, out)
         return out.toByteArray()
     }
 
     /** [indent] is the depth of [value] in the indented layout, or [COMPACT]. */
-    private fun write(value: JsonValue, indent: Int, out: ByteArrayOutputStream) {
+    private fun write(value: JsonValue, indent: Int, out: ByteSink) {
         when (value) {
             is JsonValue.Null -> writeAscii("null", out)
             is JsonValue.Bool -> writeAscii(if (value.value) "true" else "false", out)
@@ -51,7 +50,7 @@ object FoundationJsonWriter {
                 write(element, inner, out)
             }
             is JsonValue.Object -> {
-                val keys = value.members.keys.sortedWith(FoundationText::compareScalars)
+                val keys = sorted(value.members.keys)
                 writeContainer('{', '}', keys, indent, out) { key, inner ->
                     writeString(Utf8.encode(key), out)
                     writeAscii(if (indent == COMPACT) ":" else " : ", out)
@@ -61,12 +60,22 @@ object FoundationJsonWriter {
         }
     }
 
+    /** A library is thousands of objects whose keys are in order already: nothing to sort, and nothing to allocate. */
+    private fun sorted(keys: Set<String>): Collection<String> {
+        var previous: String? = null
+        for (key in keys) {
+            if (previous != null && FoundationText.compareScalars(previous, key) > 0) return keys.sortedWith(FoundationText::compareScalars)
+            previous = key
+        }
+        return keys
+    }
+
     private inline fun <T> writeContainer(
         open: Char,
         close: Char,
         items: Collection<T>,
         indent: Int,
-        out: ByteArrayOutputStream,
+        out: ByteSink,
         writeItem: (item: T, indent: Int) -> Unit,
     ) {
         val inner = if (indent == COMPACT) COMPACT else indent + 1
@@ -95,21 +104,28 @@ object FoundationJsonWriter {
         return if (description.endsWith(".0")) description.substring(0, description.length - 2) else description
     }
 
-    private fun writeIndent(indent: Int, out: ByteArrayOutputStream) {
+    private fun writeIndent(indent: Int, out: ByteSink) {
         repeat(indent) {
             out.write(' '.code)
             out.write(' '.code)
         }
     }
 
-    private fun writeAscii(text: String, out: ByteArrayOutputStream) {
+    private fun writeAscii(text: String, out: ByteSink) {
         for (character in text) out.write(character.code)
     }
 
-    private fun writeString(utf8: ByteArray, out: ByteArrayOutputStream) {
+    private fun writeString(utf8: ByteArray, out: ByteSink) {
         out.write('"'.code)
-        for (byte in utf8) {
-            when (val unsigned = byte.toInt() and 0xFF) {
+        // Nearly every byte is written as it is: those go in runs.
+        var start = 0
+        for (index in utf8.indices) {
+            val byte = utf8[index].toInt()
+            // Negative is 0x80 and above.
+            if (byte < 0 || (byte >= 0x20 && byte != '"'.code && byte != '\\'.code && byte != '/'.code)) continue
+            out.write(utf8, start, index)
+            start = index + 1
+            when (byte) {
                 '"'.code -> writeAscii("\\\"", out)
                 '\\'.code -> writeAscii("\\\\", out)
                 '/'.code -> writeAscii("\\/", out)
@@ -118,15 +134,39 @@ object FoundationJsonWriter {
                 0x0A -> writeAscii("\\n", out)
                 0x0D -> writeAscii("\\r", out)
                 0x09 -> writeAscii("\\t", out)
-                else -> if (unsigned < 0x20) {
+                else -> {
                     writeAscii("\\u00", out)
-                    out.write("0123456789abcdef"[unsigned ushr 4].code)
-                    out.write("0123456789abcdef"[unsigned and 0x0F].code)
-                } else {
-                    out.write(unsigned)
+                    out.write("0123456789abcdef"[byte ushr 4].code)
+                    out.write("0123456789abcdef"[byte and 0x0F].code)
                 }
             }
         }
+        out.write(utf8, start, utf8.size)
         out.write('"'.code)
+    }
+}
+
+/** `ByteArrayOutputStream` without its lock, which is taken for every byte: that is most of the time a phone needs to write a library. */
+private class ByteSink {
+    private var bytes = ByteArray(INITIAL)
+    private var size = 0
+
+    fun write(byte: Int) {
+        if (size == bytes.size) bytes = bytes.copyOf(size * 2)
+        bytes[size++] = byte.toByte()
+    }
+
+    /** The bytes of [source] from [start] to [end], exclusive. */
+    fun write(source: ByteArray, start: Int, end: Int) {
+        val count = end - start
+        if (size + count > bytes.size) bytes = bytes.copyOf(maxOf(bytes.size * 2, size + count))
+        System.arraycopy(source, start, bytes, size, count)
+        size += count
+    }
+
+    fun toByteArray(): ByteArray = bytes.copyOf(size)
+
+    private companion object {
+        const val INITIAL = 8 * 1024
     }
 }
