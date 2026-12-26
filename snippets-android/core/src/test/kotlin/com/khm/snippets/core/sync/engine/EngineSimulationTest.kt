@@ -152,6 +152,13 @@ abstract class SimulatedHistories internal constructor(
     @Test fun twoDevicesThroughResets() =
         simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40)
 
+    /** Library files that are lost at any moment, and older ones, parts or nothing in their place. */
+    @Test fun twoDevicesWithOlderLibraries() =
+        simulate("two devices, older libraries", 2, SimulatedWorld.Options(restores = true), steps = 15..45, known = listOf(548, 1260, 21985, 44382))
+
+    @Test fun twoDevicesWithOlderLibrariesAndAVault() =
+        simulate("two devices, older libraries, vault", 2, SimulatedWorld.Options(secure = true, restores = true), steps = 15..45, known = listOf(800, 4530, 26757))
+
     /** Beside an app that attaches losing versions again whose copies exist already. */
     @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
         simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45, known = listOf(6002, 44139, 81868))
@@ -160,7 +167,7 @@ abstract class SimulatedHistories internal constructor(
         simulate("without a vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, null)), steps = 15..40, known = listOf(40909))
 
     @Test fun besideADeviceWithAnotherVault() =
-        simulate("another vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, TestVault.RIVAL)), steps = 15..40, known = listOf(47548))
+        simulate("another vault", 2, SimulatedWorld.Options(secure = true, vaults = listOf(TestVault.SHARED, TestVault.RIVAL)), steps = 15..40, known = listOf(47548, 313612))
 
     @Test fun threeDevicesWithDifferentVaults() = simulate(
         "different vaults", 3, SimulatedWorld.Options(secure = true, vaults = listOf(null, TestVault.SHARED, TestVault.RIVAL)), steps = 20..60,
@@ -169,7 +176,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun differentVaultsThroughResets() = simulate(
         "different vaults, resets", 2, SimulatedWorld.Options(secure = true, resets = true, vaults = listOf(null, TestVault.SHARED)),
-        steps = 15..45,
+        steps = 15..45, known = listOf(317844),
     )
 
     /** Records around the size limit: too large, just small enough while their conflict copies are not, and half as large. */
