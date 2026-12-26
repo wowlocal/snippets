@@ -413,14 +413,11 @@ class LiveSyncTest {
             app.write("Late", "typed before leaving")
             runBlocking { app.container.library.flush() }
             app.stop()
-            app.diagnostics.also { runBlocking { it.deleteAll() } }
-            val away = File(app.root.path + "-away")
-            assertTrue(app.root.renameTo(away) && app.root.createNewFile())
-            app.prepare()
+            runBlocking { app.diagnostics.deleteAll() }
+            app.prepare(isLocked = true)
             app.waitUntil("it could not be opened") { app.diagnostics.events.any { it is DiagnosticEvent.StorageFailure } }
             assertEquals(LibraryAvailability.Loading, app.container.library.snapshot.value.availability)
-            assertTrue(app.root.delete() && away.renameTo(app.root))
-
+            app.disk.isLocked = false
             assertTrue(runBlocking { app.backends.runSyncTask(SyncTask.PushChanges) })
             assertEquals(LibraryAvailability.Ready, app.container.library.snapshot.value.availability)
             assertTrue(repository.commits() > before)
