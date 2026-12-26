@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelStore
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.EditorNotice
 import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.LibraryRepository
+import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.VaultError
 import com.khm.snippets.android.data.VaultLockCause
@@ -22,6 +24,7 @@ import com.khm.snippets.android.testing.snippet
 import com.khm.snippets.android.ui.model.LockReason
 import com.khm.snippets.android.ui.model.SecurePanelState
 import com.khm.snippets.core.merge.LocalMerge
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -254,6 +257,38 @@ class EditorUnsavedTextTest {
         next.onBodyChange("hello, typed here, and more")
         advanceTimeBy(1_000)
         assertEquals(setOf("hello, typed here, and more"), h.ordinaryBodies())
+    }
+
+    private class SlowFlush(private val library: LibraryRepository) : LibraryRepository by library {
+        var flushes = 0
+        val gates = HashMap<Int, CompletableDeferred<Unit>>()
+        override suspend fun flush(): Outcome<Unit, LibraryError> {
+            flushes += 1
+            gates[flushes]?.await()
+            return library.flush()
+        }
+    }
+
+    /** Opened while the last one waits for the disk, before its place is given up or just after. */
+    @Test
+    fun anEditorThatOpensDuringTheLastFlushHasAPlace() = runTest {
+        for (slow in 1..2) {
+            lateinit var library: SlowFlush
+            val h = EditorHarness(this, libraryOf = { SlowFlush(it).also { slow -> library = slow } }).also { it.fakes.seed(listOf(ordinary, secure)) }
+            h.editor(id(2))
+            val gate = CompletableDeferred<Unit>().also { library.gates[slow] = it }
+            h.store.clear()
+            runCurrent()
+            assertEquals(slow, library.flushes)
+            val next = h.editor(id(2))
+            gate.complete(Unit)
+            next.onReveal()
+            advanceTimeBy(5_000)
+            next.onSecureBodyChange("typed here")
+            h.vault.lock(VaultLockCause.IdleTimeout)
+            assertEquals("flush $slow", "typed here", h.secureBody(id(2)))
+            h.store.clear()
+        }
     }
 
     /** Every try keeps the session open: they end, so that the vault still locks by itself. */
@@ -503,6 +538,27 @@ class EditorUnsavedTextTest {
         h.vault.unlock("")
         advanceTimeBy(5_000)
         assertEquals("s3cret", h.secureBody(id(2)))
+    }
+
+    /** The settings hold it once. Each snippet's is told for itself, and what an earlier run left as well. */
+    @Test
+    fun readingOneDroppedEditLeavesTheOthersToTell() = runTest {
+        val h = harness()
+        val dropped = EditorNotice.SecureEditDropped
+        h.fakes.settings.addEditorNotice(dropped)
+        h.notices.raise(dropped, isHeld = true, snippet = id(2))
+        h.notices.raise(dropped, isHeld = false, snippet = id(3))
+        h.notices.raise(dropped, isHeld = false, snippet = id(3))
+        assertEquals(listOf(dropped), h.unseen)
+        h.notices.seen(dropped, id(2))
+        for (left in listOf("the earlier run's", "snippet 3's")) {
+            runCurrent()
+            assertEquals(left, listOf(dropped), h.unseen)
+            assertEquals(left, dropped, h.notices.next())
+            h.notices.seen(dropped)
+        }
+        runCurrent()
+        assertEquals(emptyList<EditorNotice>(), h.unseen)
     }
 
     @Test

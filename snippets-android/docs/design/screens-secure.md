@@ -110,10 +110,31 @@ body in memory, and a secret must not stay for as long as Android keeps the proc
 would need a key beside it, which protects nothing. Only deleting the snippet here ends it earlier. The time includes
 deep sleep, and is asked again when the app comes back, before anything is shown. The text belongs to the snippet and
 not to the screen: the next editor of the snippet has the same banner and reveals the same text. Typing that goes on
-with it takes its place; typing that replaces it leaves it beside the snippet as a secure conflict copy. If the editor
+with it, judged by the first keystroke, takes its place; typing that replaces it leaves it beside the snippet as a secure conflict copy. If the editor
 has gone by the time the text is dropped, or nobody sees it, the sentence comes as a snackbar on the screen the user
-is on, or at the next start (`screens-library-editor.md` §6.7). If Android ends the process during the 30 minutes, the
+is on, once for each snippet it happened to, or once for all of them at the next start (`screens-library-editor.md` §6.7). If Android ends the process during the 30 minutes, the
 text is gone without a word.
+
+**Plaintext in memory** *(Android)*. Every field that can hold a body, and what ends it. The first seven are
+`UnsavedText`'s, one per snippet, the rest the editor's. `PlaintextInMemoryTest` checks the table and fails when
+`UnsavedText` gets a field that is not in it. "Stays" means that it is offered further on.
+
+| Field | Saved | Refused | Lock | 30 minutes after it | Deleted here | Deleted elsewhere | Next editor | Editor left |
+|---|---|---|---|---|---|---|---|---|
+| `body`: typed, not in the vault | ends | stays | tried once more; stays, unseen | ends, with the notice | ends | stays; saving it brings the snippet back | becomes a left body | stays |
+| `leftBodies`: the same of earlier editors | ends, or becomes `savedLeftBody` if an editor is open that has typed nothing yet | stays | as `body` | as `body` | ends | as `body` | shown by it; ends if it types on in the text, stays if it types something else | stays |
+| `savedLeftBody`: in the vault, kept to see whether the next keystroke goes on with it | is saved | – | ends | gone since the lock | ends | ends | ends; also with a keystroke or the next reveal | ends |
+| `writing`: on its way into the vault | ends, or becomes `savedLeftBody` | goes back | the lock waits for the answer | gone since the lock | ends with the answer | ends with the answer | ends with the answer | ends with the answer |
+| `pending.content`: typed into an ordinary body | ends | stays | if the snippet is secure by now: into the vault, else an ordinary copy with the notice; ends | gone since the lock ¹ | ends | stays; brings the snippet back | shown by it | stays |
+| `saving.content`: on its way into the library | ends | goes back | ends with the answer | – | ends with the answer | ends with the answer | ends with the answer | ends with the answer |
+| `agreed.content`: the ordinary body that was typed over | is the library's; empty for a secure snippet | stays with `pending` | ends with `pending` | gone since the lock ¹ | ends | stays with `pending` | stays | ends with the holder |
+| `securePanel` | stays, revealed | stays | ends | – | ends | ends | its own | ends |
+| `bodyField`, `replacedBodies`, title, preview, keyword advice: an ordinary body | stay; empty as soon as the snippet is secure | | | | end with the editor | end with the editor | its own | end with the editor |
+
+¹ Not limited while the library itself cannot be read (`Library Recovery Required`): then nobody knows yet whether the snippet is secure,
+and it is the only copy of ordinary text. A reveal in progress passes the body on without keeping it, and asks right
+before showing it whether the vault is still open. An editor that has been left is not referred to any more; when its
+memory is reused is up to the runtime.
 
 ### 3.3 Session, as the user experiences it
 

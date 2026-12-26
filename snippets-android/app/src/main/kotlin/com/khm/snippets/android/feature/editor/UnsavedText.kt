@@ -9,7 +9,6 @@ import com.khm.snippets.android.data.LibraryEntry
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.MonotonicClock
-import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.VaultError
@@ -91,10 +90,13 @@ class UnsavedTexts(
  *
  * The next editor shows a body that an earlier one left. Typing that goes on with it takes its place;
  * typing that replaces it does not end it, as if it came from another device: the vault then has both.
+ *
+ * What ends the plaintext in each field is a table in `docs/design/screens-secure.md` §3.2; a new field
+ * goes there and into `PlaintextInMemoryTest`.
  */
 class UnsavedText internal constructor(internal val id: UUID, private val all: UnsavedTexts) {
     interface Editor {
-        /** The library has the edit: the fields that waited for this follow [entry] again. */
+        /** The fields show [entry] with what is not saved yet, see [over]: after a save, or when a later editor has gone. */
         fun onEditSaved(entry: LibraryEntry)
 
         /** A save ended: [saveError], and whether there is anything unsaved, may be new. */
@@ -109,8 +111,9 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
     private val vault get() = all.vault
     private val operations get() = all.operations
 
-    /** The newest one, null when it has gone. */
-    internal var editor: Editor? = null
+    /** Those that are open, the newest last: the one before it may still be on its way out. */
+    private val editors = ArrayList<Editor>()
+    private val editor: Editor? get() = editors.lastOrNull()
 
     /** Typed and not in the library yet. */
     var pending = SnippetEdit()
@@ -133,10 +136,23 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
     /** The same from editors that have gone, oldest first. They are saved before [body]. */
     private val leftBodies = ArrayList<String>()
 
-    /** One of [leftBodies] that was saved while the next editor was open already. */
-    private var savedLeftBody: LeftBody? = null
+    /**
+     * One of [leftBodies] that was saved while the next editor was open, until that types over it: see
+     * [typeBody]. It is in the vault, so nothing is lost with this.
+     */
+    private var savedLeftBody: String? = null
 
-    private class LeftBody(val text: String, val typedOver: BodyVersion?)
+    /** What the next save goes over, if not [bodyVersion]: the version under the text of an earlier editor. */
+    private var typedOver: BodyVersion? = null
+
+    /** On its way into the vault, and in neither of the others. */
+    private var writing: Writing? = null
+
+    /** @param isLeft one of [leftBodies]. */
+    private class Writing(val text: String, val isLeft: Boolean) {
+        /** The next editor has gone on typing in it. */
+        var isContinued = false
+    }
 
     /** What a reveal shows instead of the stored body. */
     val shownBody: String? get() = body ?: leftBodies.lastOrNull()
@@ -144,8 +160,7 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
     /** The version of the body on screen, or of the one that is being typed over. */
     var bodyVersion: BodyVersion? = null
         private set
-    var isSavingBody = false
-        private set
+    val isSavingBody: Boolean get() = writing != null
 
     /** When the first keystroke of [pending] and of [body] came. */
     var editingSince: Long? = null
@@ -168,9 +183,10 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
     val isEmpty: Boolean get() = pending.isEmpty && saving.isEmpty && shownBody == null && !isSavingBody
 
     private val preLockHook = vault.addPreLockHook {
-        editor?.onLocking()
+        tellEditors { it.onLocking() }
         if (isRefusedByVault) saveEdit()
         saveBody()
+        forgetSavedLeftBody()
         if (shownBody != null) lockedSince = all.clock.nowMillis()
     }
     private val pendingEdit = all.pendingEdits.register { save() }
@@ -184,21 +200,30 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
     fun forget() {
         isGone = true
         pending = SnippetEdit()
+        agreed = agreed.copy(content = "")
         forgetBody()
         offeringEdit?.cancel()
         offeringBody?.cancel()
     }
 
     internal fun enter(editor: Editor) {
-        this.editor = editor
+        editors += editor
         isGone = false
         if (isEmpty) {
             editError = null
             bodyError = null
         }
+        leaveBody()
+        forgetSavedLeftBody()
+    }
+
+    /** From now on [body] is another editor's. */
+    private fun leaveBody() {
         body?.let(leftBodies::add)
         body = null
     }
+
+    private fun tellEditors(tell: (Editor) -> Unit) = editors.toList().forEach(tell)
 
     /**
      * [editor] has gone. What is not saved yet is offered further on, until all of it is.
@@ -206,22 +231,34 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
      * @param isBlank nothing is in it: a draft that was never used goes away with it.
      */
     fun leave(editor: Editor, isBlank: Boolean) {
-        // The next one may be there already, while this one was still on its way out.
-        if (this.editor === editor) this.editor = null
+        val wasNewest = this.editor === editor
+        editors -= editor
+        if (editors.isEmpty()) {
+            forgetSavedLeftBody()
+        } else if (wasNewest) {
+            // Back in the one before it, which must not type over what this one left.
+            leaveBody()
+            library.snapshot.value.entry(id)?.let { entry -> tellEditors { it.onEditSaved(entry) } }
+        }
         all.scope.launch {
             save()
             library.flush()
-            if (isBlank && this@UnsavedText.editor == null && pending.isEmpty) operations.discardBlankDraft(id)
-            while (this@UnsavedText.editor == null) {
+            if (isBlank && editors.isEmpty() && pending.isEmpty) operations.discardBlankDraft(id)
+            while (editors.isEmpty()) {
                 offeringEdit?.join()
                 offeringBody?.join()
+                // Another editor may have come during the wait: this is its place now.
+                if (editors.isNotEmpty()) return@launch
                 if (isEmpty) return@launch close()
                 save()
             }
         }
     }
 
-    /** Not before all is saved: a lock that comes until then still saves the body. */
+    /**
+     * Not before all is saved: a lock that comes until then still saves the body. All of it before
+     * anything suspends: whoever opens the snippet from here on gets a new one.
+     */
     private suspend fun close() {
         preLockHook.close()
         pendingEdit.close()
@@ -258,25 +295,37 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
             val isRemovedHere = operations.wasRemovedLocally(id)
             val entry = library.snapshot.value.entry(id)
             if (entry != null) isSecure = entry.isSecure
+            var open = edit
             val error = when {
-                entry == null && (isRemovedHere || isGone) -> Outcome.Failure(LibraryError.NotFound)
-                isRemovedHere -> library.update(id, edit)
-                isSecure && edit.content == null -> library.updateSecure(id, edit, base)
-                else -> library.update(id, edit, base)
-            }.errorOrNull()
+                entry == null && (isRemovedHere || isGone) -> LibraryError.NotFound
+                isRemovedHere -> library.update(id, edit).errorOrNull()
+                entry?.isSecure == true && edit.content != null -> {
+                    // The text first and alone. It is kept as a copy, once: when the vault refuses the
+                    // rest, that is offered again without it, whatever the user does with the copy.
+                    val others = edit.copy(content = null)
+                    val refusal = library.update(id, SnippetEdit(content = edit.content), others.appliedTo(base)).errorOrNull()
+                    if (refusal == null || refusal == LibraryError.WriteFailed) open = others
+                    if (open.isEmpty || open === edit) refusal else library.updateSecure(id, others, base).errorOrNull() ?: refusal
+                }
+                isSecure && edit.content == null -> library.updateSecure(id, edit, base).errorOrNull()
+                else -> library.update(id, edit, base).errorOrNull()
+            }
             saving = SnippetEdit()
-            if (edit.content != null) noteOrdinaryCopy(edit.content)
+            // Also when it became secure only just now.
+            if (edit.content != null && noteOrdinaryCopy(edit.content)) open = open.copy(content = null)
             isRefusedByVault = error is LibraryError.VaultRefused
             // A write failure keeps the edit in the library.
             if (error != null && error != LibraryError.NotFound && error != LibraryError.WriteFailed) {
-                pending = edit.mergedWith(pending)
-                agreed = edit.takenBackFrom(agreed, base)
+                pending = open.mergedWith(pending)
+                agreed = open.takenBackFrom(agreed, base)
                 offerEditAgain()
             } else {
-                library.snapshot.value.entry(id)?.let { editor?.onEditSaved(it) }
+                library.snapshot.value.entry(id)?.let { saved -> tellEditors { it.onEditSaved(saved) } }
             }
+            // The body the user saw is a secret by now.
+            if (unsavedEdit.content == null && library.snapshot.value.entry(id)?.isSecure == true) agreed = agreed.copy(content = "")
             editError = error?.takeIf { it != LibraryError.NotFound }?.let { uiText(R.string.editor_save_error, libraryErrorText(it)) }
-            editor?.onSaveEnded()
+            tellEditors { it.onSaveEnded() }
         }
     }
 
@@ -292,22 +341,34 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
                     isRefusedByVault && wasOpen -> Long.MAX_VALUE
                     else -> CHECK_MILLIS
                 }
-                if (withTimeoutOrNull(patience) { vault.state.first { isVaultOpen() != wasOpen } } != null) attempts = 0
+                if (awaitUnlessDeleted(patience) { isVaultOpen() != wasOpen }) attempts = 0
                 saveEdit()
             }
         }
     }
 
+    /** @return whether [isReached] became true, or the user deleted the snippet, within [millis]. */
+    private suspend fun awaitUnlessDeleted(millis: Long, isReached: () -> Boolean): Boolean =
+        withTimeoutOrNull(millis) { combine(vault.state, library.snapshot) { _, _ -> isReached() || isDeletedHere() }.first { it } } != null
+
+    private fun isDeletedHere() = operations.wasRemovedLocally(id)
+
     private fun isVaultOpen() = vault.state.value is VaultState.Unlocked
 
-    /** The snippet has moved into the vault, which was locked: the user has to know where the text is, and that it is readable. */
-    private fun noteOrdinaryCopy(text: String) {
+    /**
+     * The snippet has moved into the vault, which was locked: the user has to know where the text is,
+     * and that it is readable.
+     *
+     * @return whether there is such a copy.
+     */
+    private fun noteOrdinaryCopy(text: String): Boolean {
         val snapshot = library.snapshot.value
-        if (snapshot.entry(id)?.isSecure != true) return
+        if (snapshot.entry(id)?.isSecure != true) return false
         // The same text may have been kept before, and that copy edited or made secure since.
         val copy = LocalMerge.typedCopyIds(id, text).map(snapshot::entry).takeWhile { it != null }
-            .firstOrNull { it?.isSecure == false && it.snippet.content == text } ?: return
+            .firstOrNull { it?.isSecure == false && it.snippet.content == text } ?: return false
         raise(EditorNotice.KeptAsOrdinary(copy.snippet.id))
+        return true
     }
 
     private fun raise(notice: EditorNotice) {
@@ -319,19 +380,36 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
 
     // region The secure body
 
+    /**
+     * The first keystroke over the text of an earlier editor tells whether it goes on with that text,
+     * which then needs no version of its own.
+     */
     fun typeBody(text: String) {
         if (body == null) {
-            if (leftBodies.isNotEmpty() && leftBodies.last() in text) leftBodies.removeAt(leftBodies.lastIndex)
-            if (savedLeftBody?.let { it.text in text } == true) savedLeftBody = null
+            val written = writing?.takeIf { it.isLeft }
+            when {
+                leftBodies.isNotEmpty() -> if (leftBodies.last() in text) leftBodies.removeAt(leftBodies.lastIndex)
+                written != null -> written.isContinued = written.text in text
+                savedLeftBody?.let { it in text } == true -> typedOver = null
+            }
+            savedLeftBody = null
         }
         body = text
         lockedSince = null
     }
 
+    /** Before the saves of a reveal: what was saved until now is the stored body like any other. */
+    fun onRevealing() = forgetSavedLeftBody()
+
     /** The stored body is on the screen, in this [version]. */
     fun onRevealed(version: BodyVersion) {
-        if (version != bodyVersion) savedLeftBody = null
+        if (version != bodyVersion) forgetSavedLeftBody()
         bodyVersion = version
+    }
+
+    private fun forgetSavedLeftBody() {
+        savedLeftBody = null
+        if (shownBody == null && writing == null) typedOver = null
     }
 
     /** One at a time: each save goes over the version the one before it made. */
@@ -339,38 +417,38 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
         bodyMutex.withLock {
             dropBodyWhenDue()
             while (leftBodies.isNotEmpty()) {
-                val text = leftBodies.removeAt(0)
-                val typedOver = savedLeftBody?.typedOver ?: bodyVersion
-                if (!store(text) { leftBodies.add(0, text) }) return@withLock
-                savedLeftBody = LeftBody(text, typedOver)
+                val left = Writing(leftBodies.removeAt(0), isLeft = true)
+                val under = typedOver ?: bodyVersion
+                if (!store(left) { if (!left.isContinued) leftBodies.add(0, left.text) }) return@withLock
+                typedOver = under.takeUnless { left.isContinued }
+                savedLeftBody = left.text.takeIf { body == null && editor != null }
             }
             val text = body ?: return@withLock
             val typing = editor
             body = null
             bodyEditingSince = null
-            val isStored = store(text) {
+            val isStored = store(Writing(text, isLeft = false)) {
                 when {
                     typing !== editor && editor != null -> if (leftBodies.isEmpty()) leftBodies += text
                     body == null -> body = text
                 }
             }
-            if (isStored) savedLeftBody = null
+            if (isStored) typedOver = null
         }
-        editor?.onSaveEnded()
+        tellEditors { it.onSaveEnded() }
     }
 
     /** @param keep puts the text back: the vault did not take it. */
-    private suspend fun store(text: String, keep: () -> Unit): Boolean {
-        isSavingBody = true
-        val typedOver = savedLeftBody?.typedOver ?: bodyVersion
-        val base = typedOver?.takeUnless { operations.wasRemovedLocally(id) }?.let { BodyBase(it, agreed) }
-        val result = vault.updateBody(id, text, base)
-        isSavingBody = false
+    private suspend fun store(text: Writing, keep: () -> Unit): Boolean {
+        writing = text
+        val base = (typedOver ?: bodyVersion)?.takeUnless { isDeletedHere() }?.let { BodyBase(it, agreed) }
+        val result = vault.updateBody(id, text.text, base)
+        writing = null
         val error = (result as? VaultResult.Failure)?.error
         when {
             result is VaultResult.Success -> bodyVersion = result.value
             // Only the user's own deletion ends what was typed.
-            operations.wasRemovedLocally(id) -> forgetBody()
+            isDeletedHere() -> forgetBody()
             else -> {
                 keep()
                 offerBodyAgain()
@@ -390,6 +468,7 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
         body = null
         leftBodies.clear()
         savedLeftBody = null
+        typedOver = null
         lockedSince = null
     }
 
@@ -401,12 +480,12 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
             while (shownBody != null) {
                 if (isVaultOpen() && attempts < ATTEMPTS) {
                     attempts += 1
-                    withTimeoutOrNull(RETRY_MILLIS) { vault.state.first { it !is VaultState.Unlocked } }
+                    awaitUnlessDeleted(RETRY_MILLIS) { !isVaultOpen() }
                 } else {
                     attempts = 0
                     awaitKey()
                 }
-                if (operations.wasRemovedLocally(id)) forgetBody()
+                if (isDeletedHere()) forgetBody()
                 saveBody()
             }
         }
@@ -414,19 +493,17 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
 
     /** Until the vault is open again, the snippet is deleted here, or the text has been dropped. */
     private suspend fun awaitKey() {
-        vault.state.first { it !is VaultState.Unlocked }
-        if (shownBody == null) return
+        awaitUnlessDeleted(Long.MAX_VALUE) { !isVaultOpen() }
+        if (shownBody == null || isDeletedHere()) return
         if (lockedSince == null) lockedSince = all.clock.nowMillis()
         bodyError = uiText(R.string.editor_secure_edit_waits)
-        editor?.onSaveEnded()
+        tellEditors { it.onSaveEnded() }
         while (shownBody != null) {
             // In steps: this wait stands still in deep sleep, and the clock does not.
             val left = (lockedSince ?: return) + LOCKED_TEXT_MILLIS - all.clock.nowMillis()
-            val isOver = withTimeoutOrNull(left.coerceIn(1, CHECK_MILLIS)) {
-                combine(vault.state, library.snapshot) { state, _ -> state is VaultState.Unlocked || operations.wasRemovedLocally(id) }.first { it }
-            }
+            val isOver = awaitUnlessDeleted(left.coerceIn(1, CHECK_MILLIS), ::isVaultOpen)
             dropBodyWhenDue()
-            if (isOver != null) {
+            if (isOver) {
                 lockedSince = null
                 return
             }
@@ -440,7 +517,7 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
         forgetBody()
         bodyError = uiText(R.string.editor_secure_edit_dropped)
         raise(EditorNotice.SecureEditDropped)
-        editor?.onSaveEnded()
+        tellEditors { it.onSaveEnded() }
     }
 
     // endregion

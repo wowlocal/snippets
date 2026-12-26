@@ -92,7 +92,8 @@ import java.util.UUID
  *
  * A change from another device goes into every field without unsaved typing, also the one the user
  * is in, as on iOS (`refreshOrdinaryEditorInPlace`). Unsaved typing is saved together with what it
- * was typed over ([UnsavedText.agreed], [UnsavedText.bodyVersion]), so the library keeps the other device's text beside it.
+ * was typed over ([UnsavedText.agreed], [UnsavedText.bodyVersion]), so the library keeps the other
+ * device's text beside it.
  *
  * The revealed secure body lives in [securePanel] only: never in saved state, wiped on lock.
  *
@@ -128,6 +129,7 @@ class EditorViewModel(
     private class AdviceRequest(val draft: KeywordDraft, val snapshot: LibrarySnapshot)
 
     private val adviceRequests = MutableStateFlow<AdviceRequest?>(null)
+
     // What a late keystroke in each field was typed over.
     private val replacedNames = ReplacedTexts()
     private val replacedKeywords = ReplacedTexts()
@@ -366,7 +368,7 @@ class EditorViewModel(
         if (!isVisible || unreadNotices.isEmpty()) return
         readingJob = viewModelScope.launch {
             delay(READING_MILLIS)
-            unreadNotices.forEach(notices::seen)
+            unreadNotices.forEach { notices.seen(it, id) }
             unreadNotices.clear()
         }
     }
@@ -386,7 +388,8 @@ class EditorViewModel(
 
     override fun onCleared() {
         isVisible = false
-        notices.release(unreadNotices)
+        wipeSecureBody()
+        if (unreadNotices.isNotEmpty()) notices.release(id)
         saveJob?.cancel()
         // The tag field may be gone before it could report the loss of focus that commits its text.
         if (tagInput.isNotBlank() && state.value.status != EditorStatus.Gone) {
@@ -420,6 +423,7 @@ class EditorViewModel(
                 return
             }
             unsaved.forget()
+            wipeSecureBody()
             state.update { it.copy(status = EditorStatus.Gone) }
             when {
                 // Deleted here: the delete that removed it already closed the editor.
@@ -584,6 +588,7 @@ class EditorViewModel(
 
     /** What the last reveal left to save goes first: it still needs the version it was typed over. While it cannot, it is the body. */
     private suspend fun revealWithTyping(): VaultResult<String> {
+        unsaved.onRevealing()
         unsaved.saveBody()
         if (unsaved.shownBody != null) {
             // Not [SecureVault.reveal]: the entry may be gone, and this brings it back.
