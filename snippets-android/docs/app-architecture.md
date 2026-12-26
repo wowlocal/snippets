@@ -9,8 +9,8 @@ specification (`design/DESIGN.md` and the screen files) says *what* the app does
 | Package | Holds | May depend on |
 |---|---|---|
 | `data` | Contracts: interfaces and immutable models (`LibraryRepository`, `SecureVault`, `SyncController`, `LibraryQueryEngine`, `SnippetResolver`, `KeywordAdvisor`, `AppSettings`, `Outcome`, typed errors). No Android UI types, no strings. | `:core` (`core.model`, `core.search`, `core.text`, `core.clock`) |
-| `data.core` | Contract implementations that are real today because `:core` already has the logic: `CoreLibraryQueryEngine`, `CoreSnippetResolver`, `CoreKeywordAdvisor`, `ContentMatch`. | `data`, `:core` |
-| `data.fake` | Deterministic in-memory fakes of the contracts `:core` cannot back yet (`FakeLibraryRepository` over `FakeLibraryStore`, `FakeSecureVault`, `FakeLibraryBackup` with the real file format, `FakeSyncController`) and of the ones hermetic tests replace (`FakeAppSettings`, `FakeDiagnosticsArchive`), wired together by `FakeBackends`. | `data`, `platform` |
+| `data.core` | The contracts over `:core`: `CoreLibraryRepository` (`LibraryStore`), `CoreSecureVault` (`SecureSnippetStore`, `VaultSession`), `CoreLibraryBackup` (`EncryptedBackupService`), `LocalSyncController` (no provider; `Check Again` of a quarantined library), `CoreLibraryQueryEngine`, `CoreSnippetResolver`, `CoreKeywordAdvisor`, `ContentMatch`. | `data`, `platform`, `:core` |
+| `data.fake` | **In `src/debug` only.** Deterministic in-memory fakes for tests about screens and for the debug demo (`FakeLibraryRepository` over `FakeLibraryStore`, `FakeSecureVault`, `FakeLibraryBackup` with the real file format, `FakeSyncController`) and of the ones hermetic tests replace (`FakeAppSettings`, `FakeDiagnosticsArchive`), wired together by `FakeBackends`. | `data`, `platform` |
 | `platform` | Android services behind small interfaces: `ClipboardService` (sensitive flag, timed clear, `AlarmManager` backstop), `DeviceAuthenticator` (`BiometricDeviceAuthenticator` behind `AppAuthenticator`, + `FakeDeviceAuthenticator`), `PreferencesAppSettings`, `Documents` (SAF), `TimeFormatter`, `ShareSheet`, `SecureWindowEffect` (`FLAG_SECURE`), `ScreenCaptureState`, `IcuDateRenderer`, keyboard shortcuts. | `data` |
 | `platform.security` | The Android Keystore: `KeystoreVaultKeyStore` (`core.vault.VaultKeyStore`), `KeystoreSecretStore` (`SecretStore`). See "Keys and authentication". | `:core` |
 | `app` | The shell: `AppContainer` (manual DI), `SnippetsApp` (root composable), `SnippetsNavHost`, `LaunchOptions`, `IncomingRequests` (links, shares, documents, shortcuts), `Overlays`. Debug-only `LaunchOptionsReader` and `DemoLibrary` and every `@Preview` live in `src/debug`; `src/release` has a reader that ignores every extra. | everything |
@@ -170,7 +170,7 @@ look at the privacy notice (`diagnostics_privacy`) and `docs/diagnostics.md` of 
   `ViewModelStore`; `MainActivityTest` covers the real activity (extras, hardware keys through `onKeyDown`,
   recreation). `IcuDateRendererL05Test` runs the core L05 placeholder vectors on device ICU.
   Visual checks of `FLAG_SECURE` windows use `captureToImage()`.
-- `AppHarness` and `MainActivityTest` build `AppContainer(hermetic = true)`: scripted
+- `AppHarness` and `MainActivityTest` build `AppContainer(hermetic = true)` (a factory in `src/debug`): scripted
   authenticator, settings and diagnostics in memory. `platform.security` and the biometric tests
   use the real Keystore and set and clear a screen lock through the shell.
 
@@ -190,9 +190,10 @@ the vault, plus:
 | `fakes.store.setAvailability(…)` | Loading or quarantined library |
 | `clipboard.secureClipLifetimeMillis` | Shorter secure-clip lifetime |
 
-Debug launch extras (`LaunchOptionsReader`): `demo-seed=standard`, `ui-testing-reset=true`,
-`ui-testing-auth=approve|cancel|fail` (switches from the system prompt to the scripted one), `ui-testing-secure-clip-seconds=<n>`. Release builds
-ignore them and contain no demo content.
+Debug launch extras (`LaunchOptionsReader`): `demo-seed=standard` (the demo library in memory
+instead of the real one), `ui-testing-reset=true` (a real library in a new empty folder, vault key
+in memory, scripted prompt), `ui-testing-auth=approve|cancel|fail`,
+`ui-testing-secure-clip-seconds=<n>`. Release builds ignore them and contain no demo content.
 
 ## Test tags
 
@@ -202,45 +203,44 @@ ignore them and contain no demo content.
 `ui.components.TestTags`; screen tags in `feature/<name>/XTags`. `testTagsAsResourceId` is set
 on the root, so UI Automator and `adb uiautomator dump` see them.
 
-## Integration checklist
+## The real library
 
-What a real implementation must provide when it replaces a fake (`AppContainer` is the only
-place that changes):
+`CoreBackends` is what the app runs on. It puts one `LibraryStore`, one `SecureSnippetStore` and
+one `EncryptedBackupService` on one storage root, `noBackupFilesDir/Library`, laid out as on Apple
+(`StorageLocations`). One process, one instance per root.
 
-- **Launch order** of the container that builds the real stores: `SyncStateFile.loadOrCreate`, then
-  `SecureSnippetStore`, then `reconcileInterruptedMove()`, all before any edit or sync. The crash
-  marker is written only into a `state.json` that already exists; without one an interrupted "make
-  ordinary" is undone instead of finished. Off the main thread, with the library `Loading`.
-- **After a promote or demote that failed without a crash**, call `reconcileInterruptedMove()` right
-  away, so a half-finished move does not wait for the next launch.
-- `SecureSnippetStore(session, keyStore, locations, deviceId, policy, sync, io, libraryIo, now)`:
-  pass `container.vaultKeys` as the key store, and to `VaultSession` `container.vaultAuthenticator`
-  and `container.clock`. `AppContainer.clock` is already `core.vault.MonotonicClock`.
-- **LibraryRepository** (store + bridge): `snapshot` starts `Loading`, then publishes immutable
-  snapshots built with `LibrarySnapshot.build(ordinary, secureShells, …)` (display order and
-  tag order from `core.search`), secure bodies never included; every mutation visible in the
-  snapshot before it returns; `update` field-level, no-op without touching `updatedAt`, keyword
-  sanitised and tags normalised, duplicates allowed; autosave persistence lagging behind with
-  `flush()` waiting for it; `discardBlankDraft` only for the remembered blank draft; delete
-  tokens restoring at the original index once (50 kept); duplicate rule (copy disabled when the
-  source is enabled with a keyword, inserted after the source); quarantine reported as
-  `RecoveryRequired`; import conflicts refuse the whole import and are listed (at most 8);
-  `importShared` compares the reviewed replacement again and stores the entry disabled in the same
-  step; `create` with a keyword and `isEnabled = false` in one step (creation links); `checkRecovery`
-  and `recoverWith` only while quarantined; typed errors, never throws.
-- **LibraryBackup** over `core.backup.EncryptedBackupService`: `restore` authenticates
-  (`ImportBackup`) whenever the backup holds secure snippets. The core service prompts only when
-  this device already has the vault's key, so ask `container.authenticator` in the other case.
-- **SecureVault**: `state` with `NoVault` / `Locked(lastLock)` / `Unlocked(deadline)` /
-  `KeyMissing(owner)` / `Unavailable(cause)`; `reveal` prompts only without a session;
-  `withBodyOnce` authenticates every time and ends a session; session 5 min idle, 30 min max,
-  locks on `onAppBackgrounded` with `LeftApp`; pre-lock hooks run while the key still works;
-  `Cancelled` for a dismissed prompt; ids kept on promotion and demotion; `withBodyOnce` for an
-  insertion uses `VaultAuthenticationReason.Insert`; `KeyMissing` when `presence` is `ABSENT`,
-  never for `UNKNOWN`; `Unavailable(NoScreenLock)` re-read on every return to the foreground.
-- **SyncController**: `status` with the engine state, provider, `hasFetchedLibrary`,
-  `recoveryAction`; `syncNow` unpaced and returning when the round ends; `performRecovery`;
-  `setEnabled` (merge on enable); starts "not set up".
-- **Secrets for sync**: `container.secrets`; `SecretRead.Unavailable` is never "no key".
-- Leaving the foreground (`MainActivity.onStop` → `AppContainer.onAppBackgrounded`): flush,
-  lock, and push a waiting Git change (WorkManager) once sync exists.
+- **Opening.** `SnippetsApplication.onCreate` starts it off the main thread: state file, vault
+  store, `reconcileInterruptedMove()`, `snippets.json`. Until then the library is `Loading` and
+  refuses every change; the splash stays (at most 1.5 s). A failure to open is tried again when the
+  app comes back. Another process of the package never opens it.
+- **A change** is in the snapshot when the call returns. The editor hands text over after 300 ms
+  without a keystroke, and after 2 s at the latest; the store writes it at once. `saveProblem` is
+  set while accepted changes cannot be written: both screens show a banner until it is over.
+- **Leaving the foreground** (`AppContainer.onAppBackgrounded`): every open editor saves
+  (`PendingEdits`), the store flushes, the vault locks (after 2 s even if the disk does not answer),
+  then `SyncSeams.pushWaitingChange`.
+- **The vault.** Nothing touches the session on the main thread; it blocks on files and on the
+  Keystore. `CoreSecureVault.lock` runs the editors' hooks, waits for saves under way, then closes
+  the session, so its timer is here and not in `VaultSession`. An operation that may prompt waits
+  its turn; `lock` does not. After a promote or demote that failed, the half-finished move is
+  repaired at once.
+- **What an earlier run could not save** is offered by `UnsavedHost` (`feature.unsaved`).
+- **A quarantined library** stays quarantined until `Check Again` (`UnsyncedRecovery`), which
+  refuses once a provider's files exist: then only the engine may end it.
+
+**Seams for sync** are in `SyncSeams`: the `VaultProviderPolicy`, the `SecureSyncBookkeeping`, the
+`StoreSyncDelegate` (set before the first change), the `SyncController`, a hook after opening and
+the push on leaving. The coordinator implements it; `SyncSeams.None` is a device without a
+provider.
+
+`BuildVariant` is the one difference between build types. Debug builds run StrictMode and read the
+launch extras; release builds have neither, and no fake.
+
+### Testing it
+
+- JVM: `RealLibrary` (`app/src/test/.../testing`) assembles the same parts on temporary files, with
+  a scripted prompt and a key store in memory. `relaunch()` is a new process on the same files.
+- Device: `LiveApp` (`app/src/androidTest/.../live`) runs `MainActivity` on a root of its own;
+  `LiveVaultTest` uses the system prompt and the Android Keystore, `LiveScaleTest` reports times.
+- `scripts/kill-soak.sh [rounds]` kills the debug app at random moments while `SoakActivity` edits;
+  every new process checks that nothing acknowledged is missing.

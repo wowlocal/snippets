@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -119,6 +120,7 @@ class LibraryViewModel(
     private var spinnerJob: Job? = null
     private var tipJob: Job? = null
     private var isOnScreen = false
+    private val isCovered = MutableStateFlow(false)
 
     val uiState: StateFlow<LibraryUiState> = state.asStateFlow()
 
@@ -134,6 +136,9 @@ class LibraryViewModel(
         viewModelScope.launch {
             combine(library.snapshot, queryText, filterKeys) { snapshot, text, keys -> Triple(snapshot, text, keys) }
                 .mapLatest { (snapshot, text, keys) ->
+                    // Every pause in the typing in an editor above changes the library. A large
+                    // one is searched and mapped again when somebody can see it.
+                    if (snapshot.entries.size > ALWAYS_CURRENT) isCovered.first { !it }
                     val result = queryEngine.search(snapshot, LibraryQuery(text, keys))
                     val rows = withContext(defaultDispatcher) { result.rows.map(mapper::row) }
                     Listing(snapshot, result, rows)
@@ -173,6 +178,7 @@ class LibraryViewModel(
      */
     fun onVisibilityChanged(visible: Boolean) {
         isOnScreen = visible
+        isCovered.value = !visible
         if (!visible) tipJob?.cancel()
     }
 
@@ -684,6 +690,7 @@ class LibraryViewModel(
     companion object {
         private const val KEY_QUERY = "library.query"
         private const val KEY_FILTERS = "library.filters"
+        private const val ALWAYS_CURRENT = 500
         const val LOADING_SPINNER_DELAY_MILLIS = 300L
         const val SWIPE_TIP_DELAY_MILLIS = 2_400L
 

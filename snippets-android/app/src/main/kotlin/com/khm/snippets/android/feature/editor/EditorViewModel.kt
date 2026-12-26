@@ -65,7 +65,9 @@ import com.khm.snippets.android.ui.model.UnavailableCause
 import com.khm.snippets.android.ui.theme.Motion
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -73,6 +75,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -96,6 +100,8 @@ import java.util.UUID
  * @param appScope Outlives the ViewModel: the final save and the blank-draft discard run there.
  * @param clipboardStandIn Shown for `{clipboard}` in the placeholder preview.
  * @param pendingEdits Leaving the foreground saves this editor through it.
+ * @param adviceDispatcher Compares the keyword with every other one: too much for the main thread
+ *   in a large library, so it follows the typing instead of holding it up.
  * @param isPlainTextLibrary A plain-text Git library is active (the make-ordinary dialog says so).
  */
 class EditorViewModel(
@@ -113,10 +119,15 @@ class EditorViewModel(
     private val isPlainTextLibrary: () -> Boolean,
     pendingEdits: PendingEdits = PendingEdits(),
     private val clock: MonotonicClock = MonotonicClock.System,
+    private val adviceDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : ViewModel(), EditorActions, EditorDraft {
     private val state = MutableStateFlow(EditorUiState())
     private val effectChannel = EffectChannel<EditorEffect>()
     private val saveMutex = Mutex()
+
+    private class AdviceRequest(val draft: KeywordDraft, val snapshot: LibrarySnapshot)
+
+    private val adviceRequests = MutableStateFlow<AdviceRequest?>(null)
     private val focused: MutableSet<EditorField> = EnumSet.noneOf(EditorField::class.java)
     private var pending = SnippetEdit()
     private var saveJob: Job? = null
@@ -160,6 +171,7 @@ class EditorViewModel(
     init {
         onSnapshot(library.snapshot.value)
         viewModelScope.launch { library.snapshot.collect(::onSnapshot) }
+        viewModelScope.launch { adviceRequests.filterNotNull().collectLatest(::advise) }
         viewModelScope.launch { vault.state.collect(::onVaultState) }
         viewModelScope.launch { captureRisk.collect(::onCaptureRisk) }
         viewModelScope.launch { library.saveProblem.collect { publish() } }
@@ -714,7 +726,7 @@ class EditorViewModel(
 
     // region State
 
-    /** Recomputes everything derived from the fields and the library. Cheap; runs on every keystroke. */
+    /** Recomputes everything derived from the fields and the library. Runs on every keystroke, so it is cheap. */
     private fun publish() {
         val snapshot = library.snapshot.value
         val entry = snapshot.entry(id) ?: return
@@ -726,6 +738,7 @@ class EditorViewModel(
             contentFirstLine = Snippet(name = "", keyword = "", content = content).contentFirstLine,
             isEnabled = enabled,
         )
+        adviceRequests.value = AdviceRequest(draft, snapshot)
         val placeholders = if (isSecure) emptyList() else resolver.placeholderRanges(body)
         val libraryTags = snapshot.tags.map { TagUi(it.name, it.key) }
         state.update {
@@ -736,9 +749,6 @@ class EditorViewModel(
                 namePlaceholder = EditorInput.namePlaceholder(body, isSecure),
                 bodyPlaceholders = placeholders.map { range -> TextHighlight(range.start, range.end) },
                 preview = if (placeholders.isEmpty()) null else resolver.preview(body, clipboardStandIn),
-                keywordMessage = EditorInput.keywordMessage(advisor.advice(draft, snapshot)),
-                keywordSuggestions = if (keyword.text.isEmpty()) advisor.suggestions(draft, snapshot) else emptyList(),
-                existingKeywords = advisor.existingMatches(keyword.text, id, snapshot),
                 tags = tags.map { tag -> TagUi(tag, SnippetTagging.filterKey(tag)) },
                 tagCompletions = EditorInput.tagCompletions(tagInput, libraryTags, tags),
                 isEnabled = enabled,
@@ -748,6 +758,20 @@ class EditorViewModel(
                     ?: library.saveProblem.value?.let { problem -> uiText(R.string.editor_save_error, saveProblemText(problem)) },
             )
         }
+    }
+
+    /** The keyword's message, suggestions and neighbours. A newer request replaces one that is waiting. */
+    private suspend fun advise(request: AdviceRequest) {
+        val draft = request.draft
+        val snapshot = request.snapshot
+        val (message, suggestions, existing) = withContext(adviceDispatcher) {
+            Triple(
+                EditorInput.keywordMessage(advisor.advice(draft, snapshot)),
+                if (draft.keyword.isEmpty()) advisor.suggestions(draft, snapshot) else emptyList(),
+                advisor.existingMatches(draft.keyword, id, snapshot),
+            )
+        }
+        state.update { it.copy(keywordMessage = message, keywordSuggestions = suggestions, existingKeywords = existing) }
     }
 
     private fun savedText(appleSeconds: Double): UiText =
@@ -810,6 +834,7 @@ class EditorViewModel(
                     appScope = container.appScope,
                     pendingEdits = container.pendingEdits,
                     clock = container.clock,
+                    adviceDispatcher = container.dispatchers.default,
                     clipboardStandIn = clipboardStandIn,
                     isPlainTextLibrary = {
                         val status = container.sync.status.value

@@ -124,17 +124,18 @@ object SnippetLibraryCodec {
 
     private fun arrayOf(snippets: List<Snippet>): JsonValue = JsonValue.Array(snippets.map(::objectOf))
 
-    // The writer sorts the keys; these are the nine, and there will not be a tenth.
+    // In the order the writer wants them, so that it does not have to sort. These are the nine,
+    // and there will not be a tenth.
     private fun objectOf(snippet: Snippet): JsonValue = JsonValue.Object(
         mapOf(
-            "id" to JsonValue.Text(Uuids.uppercase(snippet.id)),
-            "name" to JsonValue.Text(snippet.name),
-            "keyword" to JsonValue.Text(snippet.keyword),
             "content" to JsonValue.Text(snippet.content),
-            "tags" to JsonValue.Array(snippet.tags.map { JsonValue.Text(it) }),
+            "createdAt" to JsonValue.Real(snippet.createdAt),
+            "id" to JsonValue.Text(Uuids.uppercase(snippet.id)),
             "isEnabled" to JsonValue.Bool(snippet.isEnabled),
             "isPinned" to JsonValue.Bool(snippet.isPinned),
-            "createdAt" to JsonValue.Real(snippet.createdAt),
+            "keyword" to JsonValue.Text(snippet.keyword),
+            "name" to JsonValue.Text(snippet.name),
+            "tags" to JsonValue.Array(snippet.tags.map { JsonValue.Text(it) }),
             "updatedAt" to JsonValue.Real(snippet.updatedAt),
         ),
     )

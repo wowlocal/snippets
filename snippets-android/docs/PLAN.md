@@ -58,7 +58,7 @@ Orchestrator's running plan. Updated as waves finish.
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
 | `sync.engine` | in progress (`android/engine`) |
 | `git` (SSH connector, setup) | done; SSH untested on a device; needs the coordinator and screens |
-| `store` | done; not wired to the app yet |
+| `store` | done; the app runs on it |
 | `sync.app` (bridge, coordinator, provider selection) | after engine and store |
 | `icloud` | designed (`spec/05-icloud.md`); waits for the owner's experiments E1-E6 |
 | `cloud` (Snippets Cloud) | last |
@@ -122,9 +122,9 @@ Orchestrator's running plan. Updated as waves finish.
 
 ## Follow-ups queue (small, do in a consolidation pass)
 
-- App wiring: `restore` returning `Success(false)` means already restored; the store does not treat
-  a draft of only spaces as blank (the app's fake does); `flush()` rewrites the whole file, so
-  measure it on a slow phone; `BackupMerge.plan` compares every pair and is slow for large backups.
+- (done) App wiring. Left from it: `BackupMerge.plan` compares every pair and is slow for large
+  backups; writing `snippets.json` takes seconds at 10,000 snippets (encoding, off the main thread;
+  typing stays smooth).
 
 - `core.merge.ConflictCopies` refuses conflict dates before 1582 for ordinary copies, which would
   stop sync; use Foundation's date like the projection does for secure copies.
@@ -154,7 +154,6 @@ Orchestrator's running plan. Updated as waves finish.
 - Move `core.search.SwiftStrings` (hasPrefix, contains, split) into `core.text`.
 - App: `android.icu`-backed `DateRenderer` (ICU pattern semantics, CLDR closer to Apple's) and
   re-run the L05 allow-list on device.
-- App: call `FoundationTables.warmUp()` off the main thread at start.
 - Git transport must use the cache's atomic install and serialise cache access.
 - Utilities review (independent) still owed; wire review still owed.
 - On-device (instrumented) runs of core: Inflater, IDN, Normalizer, AES-GCM/PBKDF2 providers,

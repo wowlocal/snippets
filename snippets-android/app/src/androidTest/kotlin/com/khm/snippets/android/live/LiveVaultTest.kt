@@ -13,6 +13,7 @@ import com.khm.snippets.android.data.VaultUnavailableCause
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.platform.security.ScreenLock
 import com.khm.snippets.android.platform.security.SystemPrompt
+import com.khm.snippets.android.platform.security.shell
 import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.core.crypto.RecoveryKey
 import kotlinx.coroutines.runBlocking
@@ -82,7 +83,13 @@ class LiveVaultTest {
 
         // Making it secure opened the session: no prompt now.
         app.tap(TestTags.SECURE_REVEAL)
-        app.type(TestTags.SECURE_BODY, "sk-second")
+        app.waitFor(TestTags.SECURE_BODY)
+        // The body is kept from accessibility services and so from test input: typed with keys, which
+        // also shows that it has the focus after a reveal.
+        rule.waitForIdle()
+        Thread.sleep(FOCUS_MILLIS)
+        shell("input text more")
+        val edited = "sk-first" to "more"
         // Leaving saves the edit and locks.
         app.activity.moveToState(Lifecycle.State.CREATED)
         app.waitUntil("locked") { app.container.vault.state.value is VaultState.Locked }
@@ -99,13 +106,14 @@ class LiveVaultTest {
         app.tap(TestTags.SECURE_REVEAL)
         prompt.approve("Reveal “$NAME”")
         app.waitFor(TestTags.SECURE_BODY)
-        assertEquals("sk-second", body())
+        val second = body()
+        assertTrue("the edit was not saved before the lock: $second", edited.second in second && second.length == edited.first.length + edited.second.length)
 
         // Copying asks again, although the session is open, and ends it.
         app.tap(EditorTags.COPY)
         prompt.approve("Copy “$NAME”")
         app.waitFor(TestTags.COUNTDOWN_ROW)
-        assertEquals("sk-second" to true, clip())
+        assertEquals(second to true, clip())
         assertTrue(app.container.vault.state.value is VaultState.Locked)
         app.tap(TestTags.COUNTDOWN_CLEAR)
 
@@ -115,10 +123,10 @@ class LiveVaultTest {
         app.tap(TestTags.DIALOG_CONFIRM)
         prompt.approve("Make this secure snippet ordinary")
         app.waitUntil("ordinary") { app.entries().singleOrNull()?.isSecure == false }
-        assertEquals("sk-second", app.entries().single().snippet.content)
-        assertEquals("sk-second", app.disk().single().content)
+        assertEquals(second, app.entries().single().snippet.content)
+        assertEquals(second, app.disk().single().content)
         app.launch(systemPrompt = true)
-        assertEquals("sk-second", app.entries().single().snippet.content)
+        assertEquals(second, app.entries().single().snippet.content)
     }
 
     @Test
@@ -151,5 +159,8 @@ class LiveVaultTest {
 
     private companion object {
         const val NAME = "Atlas token"
+
+        /** The keyboard and the focus arrive a few frames after the body. Nothing can ask for that: the field has no semantics. */
+        const val FOCUS_MILLIS = 1_500L
     }
 }

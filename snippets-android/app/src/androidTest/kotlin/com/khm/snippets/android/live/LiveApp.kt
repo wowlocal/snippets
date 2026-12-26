@@ -94,7 +94,7 @@ internal class LiveApp(private val rule: ComposeTestRule, private val keys: Vaul
 
     fun everythingOnDisk(): String = root.walk().filter { it.isFile }.joinToString("\n") { it.readText(Charsets.ISO_8859_1) }
 
-    fun node(tag: String): SemanticsNodeInteraction = rule.onNodeWithTag(tag)
+    fun node(tag: String): SemanticsNodeInteraction = rule.onNodeWithTag(tag, useUnmergedTree = true)
 
     fun waitFor(tag: String) = waitFor(hasTestTag(tag))
 
