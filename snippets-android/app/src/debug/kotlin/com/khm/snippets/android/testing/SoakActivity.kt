@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.random.Random
@@ -88,7 +89,7 @@ class SoakActivity : Activity() {
             var report = check()
             if (syncs && report.startsWith("OK")) {
                 connect(folder)
-                if (verifies) report = verify(folder, installation("Second"))
+                if (verifies) report = verify(folder, withContext(Dispatchers.Main) { installation("Second") })
             }
             Log.i(TAG, report)
             runOnUiThread { text.text = report }

@@ -324,8 +324,12 @@ class LiveSyncTest {
                 }
                 second.body(second.entry(token)!!)
                 second.sync()
+                // The copy of the other text is secure, too: the first one needs its open vault for it.
+                runBlocking { first.container.sync.syncNow() }
+                first.body(first.entry(token)!!)
                 first.sync()
-                val expected = listOf("edited before it knew", "written after the replacement", "written before it knew")
+                // The new library has no common history with the old one, so both texts of the token stay.
+                val expected = listOf("edited before it knew", "s3cret", "written after the replacement", "written before it knew")
                 assertEquals(expected, second.bodies())
                 assertEquals(expected, first.bodies())
             }
