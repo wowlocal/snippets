@@ -130,8 +130,9 @@ fun LibraryDestination(
         snapshotFlow { viewModel.uiState.value.content }.first { it !is LibraryContent.Loading }
         initialFocusDecided = true
         if (inputModeManager.inputMode == InputMode.Keyboard && viewModel.uiState.value.content == LibraryContent.Rows) {
-            awaitFrame()
-            firstRowFocus.requestFocusIfAttached()
+            // The list needs a few frames to lay out its first row.
+            var attempts = 0
+            do awaitFrame() while (!firstRowFocus.requestFocusIfAttached() && ++attempts < FIRST_ROW_FRAMES)
         }
     }
 
@@ -181,3 +182,4 @@ fun LibraryDestination(
 }
 
 private const val RESULTS_ANNOUNCEMENT_DELAY_MILLIS = 1_000L
+private const val FIRST_ROW_FRAMES = 30

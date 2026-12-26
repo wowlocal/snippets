@@ -21,8 +21,8 @@ import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 
 /**
- * Stands in for a route whose screen is not built yet. It shows the route name so the gap is
- * obvious on a device and addressable in tests (`placeholder.<routeName>`); the engineer who
+ * Stands in for a route whose screen is not built yet, in words a user can read: builds with
+ * placeholders are tried by people. Tests find it as `placeholder.<routeName>`; the engineer who
  * builds the screen replaces the entry in `SnippetsNavHost`.
  *
  * @param showBack False inside the detail pane of a two-pane scene.
@@ -34,11 +34,11 @@ fun PlaceholderScreen(route: Route, onBack: () -> Unit, showBack: Boolean = true
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .semantics { paneTitle = route.routeName }
+            .semantics { paneTitle = title }
             .testTag(PLACEHOLDER_TAG_PREFIX + route.routeName),
         topBar = {
             TopAppBar(
-                title = { Text(route.routeName, modifier = Modifier.testTag(TestTags.TOPBAR_TITLE)) },
+                title = { Text(if (route.routeName.startsWith("settings/sync")) stringResource(R.string.settings_sync) else "", modifier = Modifier.testTag(TestTags.TOPBAR_TITLE)) },
                 navigationIcon = {
                     if (showBack) {
                         SnippetsIconButton(
@@ -56,7 +56,7 @@ fun PlaceholderScreen(route: Route, onBack: () -> Unit, showBack: Boolean = true
         EmptyState(
             tagArea = "placeholder",
             title = title,
-            message = stringResource(R.string.placeholder_message, route.routeName),
+            message = stringResource(R.string.placeholder_message),
             modifier = Modifier.fillMaxSize().padding(padding),
             icon = SnippetsIcon.Info,
         )

@@ -4,9 +4,9 @@
     <string name="action_back">Back</string>
     <string name="action_undo">Undo</string>
 
-    <!-- Placeholder for a route whose screen is not built yet (Android development aid). -->
-    <string name="placeholder_title">Not Built Yet</string>
-    <string name="placeholder_message">The screen for the route %1$s is not part of this build yet.</string>
+    <!-- A screen that is still being built -->
+    <string name="placeholder_title">Not Available Yet</string>
+    <string name="placeholder_message">This part of Snippets is still being built. Everything you save stays on this device.</string>
 
     <!-- Time (components.md §1.1) -->
     <string name="time_yesterday">Yesterday</string>
