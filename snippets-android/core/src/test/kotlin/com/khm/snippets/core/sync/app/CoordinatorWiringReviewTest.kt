@@ -3,6 +3,7 @@ package com.khm.snippets.core.sync.app
 import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.model.Snippet
+import com.khm.snippets.core.projection.SecureConflict
 import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.store.LibraryPhase
@@ -227,5 +228,39 @@ class CoordinatorWiringReviewTest {
         wait(60.0)
         next.assertSynced()
         assertEquals((30 until 40).mapTo(HashSet()) { "text $it" }, next.bodies)
+    }
+
+    /** A fetched losing version has become a snippet of its own here, and the round has ended before it could be sent. */
+    @Test fun leavingTheAppSendsTheCopyOfAFetchedLosingVersion() = phoneTest {
+        val cloud = Cloud()
+        val conflict = SecureConflict()
+        cloud.memory.seed(listOf(WireCodec.seal(conflict.survivor, SyncKeyMaterial.sealer(cloud.material()))))
+        val phone = phone("aaaaaaa1", TestVault.SHARED) { listOf(TestBackend(SyncProviderId.GIT, cloud, it)) }
+        val app = phone.launch()
+        app.sync.switchTo(SyncProviderId.GIT)
+        assertEquals(true, app.sync.pushWaitingChange())
+        assertEquals(true, conflict.variant.copyId in cloud.held())
+        assertEquals(true, phone.isJournalEmpty)
+    }
+
+    /** Nothing else goes out in that sync, so only the snippet that was turned off can ask for the round that sends it. */
+    @Test fun aKeywordTurnedOffByAnotherDeviceAloneIsSentBeforeItIsSynced() = phoneTest {
+        val cloud = Cloud()
+        val phone = phone { listOf(TestBackend(SyncProviderId.GIT, cloud, it)) }
+        val app = phone.launch()
+        app.sync.switchTo(SyncProviderId.GIT)
+        val older = app.add("older")
+        app.store.update(older, SnippetChanges(keyword = ";k")).value()
+        app.store.saved()
+        app.sync.syncByHand()
+        assertEquals(true, cloud.held().getValue(older).fields!!.isEnabled)
+        val later = now() + 100
+        val newer = MergeFixtures.plainEnvelope(
+            UUID.randomUUID(), AppleTime.hlcMillis(later), "bbbbbbb2", "newer", keyword = ";k", createdAt = later, updatedAt = later,
+        )
+        cloud.memory.seed(listOf(WireCodec.seal(newer, SyncKeyMaterial.sealer(cloud.material()))))
+        assertEquals(SyncActionResult.Done, app.sync.syncByHand())
+        assertEquals(false, app.store.state.value.ordinary.single { it.id == older }.isEnabled)
+        assertEquals(false, cloud.held().getValue(older).fields!!.isEnabled)
     }
 }

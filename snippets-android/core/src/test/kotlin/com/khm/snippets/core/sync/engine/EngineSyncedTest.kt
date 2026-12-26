@@ -10,6 +10,7 @@ import com.khm.snippets.core.projection.SecureConflict
 import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
+import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncRecordVersion
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -144,6 +145,24 @@ class EngineSyncedTest {
         assertIdle(engine.sync())
         assertTrue(conflict.variant.copyId in backend.held(), "the losing version is only here")
         assertFalse(engine.hasUnsentChanges())
+    }
+
+    /** The round after a repair gives up before it fetches: the library changed twice under what it had to put back. */
+    @Test fun aRoundThatDidNotGetToItsEndIsNotSynced() = engineTest {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        val id = device.library.write(1).single()
+        backend.configure { unreachable = true }
+        device.engine(followUpRounds = follows).sync()
+        backend.configure { unreachable = false }
+        assertTrue(device.journal.entry(id) != null, "the only copy of an edit")
+        device.library.remove(id)
+        device.base = SyncBase(journalEstablished = true, requiresNonDestructiveLibraryMerge = true)
+        device.library.missNext = 2
+        val engine = device.relaunched(followUpRounds = follows)
+        assertIs<SyncEngineState.Offline>(engine.sync())
+        assertIdle(engine.sync(bypassingBackoff = true))
+        assertTrue(id in device.library.envelopes && id in live(backend.held()))
     }
 
     /** The user kept changing the library while something was applied to it, twice in a row. */
