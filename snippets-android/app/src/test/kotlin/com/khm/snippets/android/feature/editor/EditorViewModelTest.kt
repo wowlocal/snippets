@@ -488,4 +488,38 @@ class EditorViewModelTest {
         assertEquals(uiText(R.string.editor_keyword_duplicate, "dup", "Entry 3"), state.keywordMessage!!.text)
         assertTrue(state.keywordSuggestions.isEmpty())
     }
+
+    /** The field reports the loss of focus only while it is on screen: a screen that goes away may not hear of it. */
+    @Test
+    fun leavingKeepsATagThatWasTypedAndNotCommitted() = runTest {
+        val h = harness(ordinary)
+        val editor = h.editor(id(1))
+        editor.onTagInputChange("home")
+        h.store.clear()
+        advanceUntilIdle()
+        assertEquals(ordinary.snippet.tags + "home", h.stored(id(1))!!.tags)
+    }
+
+    @Test
+    fun aNewDraftWithOnlyATypedTagIsNotBlank() = runTest {
+        val h = harness(ordinary)
+        val draft = h.fakes.library.create(NewSnippet()).valueOrNull()!!
+        h.editor(draft).onTagInputChange("home")
+        h.store.clear()
+        advanceUntilIdle()
+        assertEquals(listOf("home"), h.stored(draft)?.tags)
+    }
+
+    @Test
+    fun leavingTheScreenLocksARevealedBodyAndSavesItsTyping() = runTest {
+        val h = harness(secure)
+        val editor = h.editor(id(2))
+        editor.onReveal()
+        runCurrent()
+        editor.onSecureBodyChange("typed")
+        editor.onLeftScreen()
+        assertEquals(SecurePanelState.Locked(), editor.securePanel)
+        runCurrent()
+        assertEquals("typed", h.secureBody(id(2)))
+    }
 }

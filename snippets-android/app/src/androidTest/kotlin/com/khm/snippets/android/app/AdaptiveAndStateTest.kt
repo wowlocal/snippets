@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.feature.library.LibraryTags
+import com.khm.snippets.android.feature.settings.SettingsTags
+import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.ui.components.TestTags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,6 +70,22 @@ class AdaptiveAndStateTest {
         rule.runOnIdle { app.size = AppHarness.TABLET }
         app.waitFor(LibraryTags.SCREEN)
         rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Project brief")
+    }
+
+    /** Settings cover both panes, so the user has left the screen the body was revealed on. */
+    @Test
+    fun settingsOverARevealedBodyLockIt() {
+        app.size = AppHarness.TABLET
+        app.start()
+        app.row(Demo.ATLAS_TOKEN).performClick()
+        app.waitFor(EditorTags.SCREEN)
+        rule.onNodeWithTag(TestTags.SECURE_REVEAL).performClick()
+        app.waitFor(TestTags.SECURE_BODY)
+        rule.runOnIdle { app.container.shortcuts.dispatch(AppShortcut.Settings) }
+        app.waitFor(SettingsTags.SCREEN)
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        app.waitFor(TestTags.SECURE_REVEAL)
+        rule.onAllNodesWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test

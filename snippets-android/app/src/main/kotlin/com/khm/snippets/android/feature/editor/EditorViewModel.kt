@@ -423,6 +423,12 @@ class EditorViewModel(
     override fun onCleared() {
         pendingEdit.close()
         saveJob?.cancel()
+        // The tag field may be gone before it could report the loss of focus that commits its text.
+        if (tagInput.isNotBlank()) {
+            tags = EditorInput.withTags(tags, listOf(tagInput))
+            pending = pending.mergedWith(SnippetEdit(tags = tags))
+            tagInput = ""
+        }
         // The store decides what blank means and only ever takes back its own draft.
         val blank = !isSecure && name.isEmpty() && keyword.text.isEmpty() && body.isEmpty() && tags.isEmpty()
         appScope.launch {
@@ -657,6 +663,8 @@ class EditorViewModel(
     }
 
     override fun onMenuOpened() = lockRevealed()
+
+    override fun onLeftScreen() = lockRevealed()
 
     /** Re-locks a revealed body: a pending edit is saved, then the plaintext leaves composition. */
     private fun lockRevealed() {

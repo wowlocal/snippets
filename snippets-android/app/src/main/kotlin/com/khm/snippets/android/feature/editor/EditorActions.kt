@@ -49,6 +49,9 @@ interface EditorActions {
     /** The editor menu or a dialog opens: a revealed body locks first. */
     fun onMenuOpened()
 
+    /** Another screen took the editor's place, for example Settings over two panes: a revealed body locks. */
+    fun onLeftScreen()
+
     /** The app stops: pending edits are written now. */
     fun onStop()
     fun onDismissDialog()

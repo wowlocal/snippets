@@ -115,6 +115,16 @@ class EditorFlowTest {
     }
 
     @Test
+    fun aTypedTagIsKeptWhenTheEditorCloses() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
+        rule.onNodeWithTag(EditorTags.TAGS + TestTags.Field.INPUT).performTextInput("Omega")
+        rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
+        rule.waitUntil(3_000) { "Omega" in snippet(Demo.QUICK_REPLY).tags }
+    }
+
+    @Test
     fun enabledSwitchWritesAtOnce() {
         app.start()
         open(Demo.QUICK_REPLY)
