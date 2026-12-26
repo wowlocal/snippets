@@ -2,19 +2,31 @@ package com.khm.snippets.android.app
 
 import android.content.Context
 import com.khm.snippets.android.data.AppSettings
+import com.khm.snippets.android.data.GitLibrarySetup
+import com.khm.snippets.android.data.ICloudLinking
 import com.khm.snippets.android.data.LibraryBackup
 import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.SyncController
+import com.khm.snippets.android.data.SyncOffer
+import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.android.platform.PreferencesAppSettings
+import com.khm.snippets.android.platform.sync.GitFlowStore
+import java.io.File
 
 /** The library in memory, for the debug demo and for tests that are about screens. Debug builds only. */
-class FakeAppBackends(services: AppServices, diagnostics: FakeDiagnosticsArchive, authenticator: FakeDeviceAuthenticator, hermetic: Boolean) : AppBackends {
+class FakeAppBackends(
+    services: AppServices,
+    diagnostics: FakeDiagnosticsArchive,
+    authenticator: FakeDeviceAuthenticator,
+    hermetic: Boolean,
+    override val offer: SyncOffer,
+) : AppBackends {
     val fakes = FakeBackends(
-        services.scope, services.clock, authenticator = authenticator, prompt = services.authenticator, diagnostics = diagnostics,
+        services.scope, services.clock, authenticator = authenticator, prompt = services.authenticator, diagnostics = diagnostics, offer = offer,
     )
     override val settings: AppSettings =
         if (hermetic) fakes.settings else PreferencesAppSettings(services.context, services.scope, services.dispatchers.io)
@@ -22,6 +34,9 @@ class FakeAppBackends(services: AppServices, diagnostics: FakeDiagnosticsArchive
     override val vault: SecureVault get() = fakes.vault
     override val backup: LibraryBackup get() = fakes.backup
     override val sync: SyncController get() = fakes.sync
+    override val gitSetup: GitLibrarySetup get() = fakes.git
+    override val gitFlowStore = GitFlowStore(File(services.context.cacheDir, "FakeGit/${System.nanoTime()}/setup.json"))
+    override val iCloud: ICloudLinking? get() = fakes.iCloud.takeIf { SyncProviderKind.ICloud in offer }
 
     override fun open() = Unit
 
@@ -37,14 +52,19 @@ val AppContainer.fakes: FakeBackends get() = checkNotNull(fakesOrNull) { "this c
 
 /** A container on fakes with scripted authentication: with [hermetic], nothing is left behind on the device. */
 @Suppress("ktlint:standard:function-naming", "FunctionName")
-fun AppContainer(context: Context, dispatchers: AppDispatchers = AppDispatchers(), hermetic: Boolean): AppContainer {
+fun AppContainer(
+    context: Context,
+    dispatchers: AppDispatchers = AppDispatchers(),
+    hermetic: Boolean,
+    offer: SyncOffer = SyncOffer(hasICloud = false, hasSnippetsCloud = false),
+): AppContainer {
     val diagnostics = FakeDiagnosticsArchive()
     val authenticator = FakeDeviceAuthenticator()
     val container = AppContainer(
         context,
         dispatchers,
         memoryDiagnostics = if (hermetic) AppDiagnostics(diagnostics, diagnostics) else null,
-    ) { FakeAppBackends(it, diagnostics, authenticator, hermetic) }
+    ) { FakeAppBackends(it, diagnostics, authenticator, hermetic, offer) }
     if (hermetic) container.authenticator.scripted = authenticator
     return container
 }

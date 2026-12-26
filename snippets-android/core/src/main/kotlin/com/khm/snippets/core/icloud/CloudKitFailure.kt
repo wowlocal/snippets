@@ -13,7 +13,10 @@ sealed class CloudKitFailure(message: String) : Exception(message) {
     class OtherAccount : CloudKitFailure("other account")
 
     /** The service refused the call. */
-    class Refused internal constructor(internal val error: CloudKitError) : CloudKitFailure("refused: ${error.kind}")
+    class Refused internal constructor(internal val error: CloudKitError) : CloudKitFailure("refused: ${error.kind}") {
+        /** Apple keeps this account's data from the app; Advanced Data Protection is the usual cause. */
+        val isAccessDenied: Boolean get() = error.kind == CloudKitErrorKind.ACCESS_DENIED
+    }
 
     /** No answer. Whether the request was carried out is not known. */
     class Unreachable(val detail: String) : CloudKitFailure("unreachable: $detail")

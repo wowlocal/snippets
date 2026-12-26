@@ -6,7 +6,7 @@ import com.khm.snippets.core.vault.VaultAuthenticationResult
 import java.util.UUID
 
 /** A library's recovery code, on its way to the user. Shown once; never stored, logged or put in a message. */
-class GitRecoveryCode internal constructor(
+class GitRecoveryCode(
     /** `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXX`. */
     val text: String,
 ) {

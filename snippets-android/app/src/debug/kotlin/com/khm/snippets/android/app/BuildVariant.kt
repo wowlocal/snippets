@@ -2,6 +2,7 @@ package com.khm.snippets.android.app
 
 import android.content.Intent
 import android.os.StrictMode
+import com.khm.snippets.android.platform.sync.GitServices
 import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
@@ -46,7 +47,10 @@ object BuildVariant {
     /** The real library in an empty folder that the next launch empties again, with a key that dies with the process. */
     private fun throwawayContainer(application: SnippetsApplication): AppContainer {
         val container = AppContainer(application) { services ->
-            CoreBackends(services, root = File(services.context.cacheDir, "UiTesting/${System.nanoTime()}"), vaultKeys = InMemoryVaultKeyStore())
+            val root = File(services.context.cacheDir, "UiTesting/${System.nanoTime()}")
+            // Also the one launch that may use a Git server on the development machine.
+            val git = GitServices(services.secrets, File(root, "Git"), File(root, "GitScratch"), allowsLoopback = true)
+            CoreBackends(services, root = File(root, "Library"), vaultKeys = InMemoryVaultKeyStore(), git = git)
         }
         container.authenticator.scripted = FakeDeviceAuthenticator()
         container.appScope.launch(container.dispatchers.io) {

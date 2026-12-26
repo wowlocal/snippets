@@ -21,6 +21,7 @@ import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.ui.components.TestTags
 
@@ -39,16 +40,16 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     var fontScale: Float by mutableFloatStateOf(1f)
 
     /** Builds the container on the main thread, lets [configure] seed the fakes, shows the app. */
-    fun start(demo: Boolean = true, configure: AppContainer.() -> Unit = {}) {
-        prepare(demo, configure)
+    fun start(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
+        prepare(demo, offer, configure)
         rule.setContent { App() }
         rule.waitForIdle()
     }
 
     /** [start] without setting the content, for a test that composes [App] itself. */
-    fun prepare(demo: Boolean = true, configure: AppContainer.() -> Unit = {}) {
+    fun prepare(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            container = AppContainer(context, hermetic = true)
+            container = AppContainer(context, hermetic = true, offer = offer)
             if (demo) container.fakes.seed(DemoLibrary.standard())
             container.configure()
         }
@@ -121,6 +122,7 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
         val PHONE_LANDSCAPE = DpSize(891.dp, 411.dp)
         val TABLET = DpSize(1280.dp, 800.dp)
         const val TIMEOUT = 5_000L
+        val GIT_ONLY = SyncOffer(hasICloud = false, hasSnippetsCloud = false)
 
         /** `library.row.<id>` of demo entry [number] (see [DemoLibrary]). */
         fun rowTag(number: Int): String = TestTags.row(DemoLibrary.id(number).toString())

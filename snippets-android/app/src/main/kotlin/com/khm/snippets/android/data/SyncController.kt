@@ -1,13 +1,53 @@
 package com.khm.snippets.android.data
 
+import com.khm.snippets.core.git.GitSyncCoordination
 import kotlinx.coroutines.flow.StateFlow
+
+/** The providers this app knows. Which of them a build offers is [SyncOffer]. */
+enum class SyncProviderKind { ICloud, Git, SnippetsCloud }
+
+/** The providers of this build, in the order of the chooser. Git is always there. */
+class SyncOffer(hasICloud: Boolean, hasSnippetsCloud: Boolean) {
+    val kinds: List<SyncProviderKind> = buildList {
+        if (hasICloud) add(SyncProviderKind.ICloud)
+        add(SyncProviderKind.Git)
+        if (hasSnippetsCloud) add(SyncProviderKind.SnippetsCloud)
+    }
+    val hasChoice: Boolean get() = kinds.size > 1
+
+    operator fun contains(kind: SyncProviderKind): Boolean = kind in kinds
+}
 
 /** The provider that is set up on this device. */
 sealed interface SyncProvider {
-    /** @param location Host and path, for example `github.com/me/library`. */
-    data class Git(val location: String, val branch: String, val isPlainText: Boolean = false) : SyncProvider
+    val kind: SyncProviderKind
 
-    data class SnippetsCloud(val libraryId: String) : SyncProvider
+    data object ICloud : SyncProvider {
+        override val kind: SyncProviderKind get() = SyncProviderKind.ICloud
+    }
+
+    /** @param location Host and path, for example `github.com/me/library`. */
+    data class Git(val location: String, val branch: String, val isPlainText: Boolean = false) : SyncProvider {
+        override val kind: SyncProviderKind get() = SyncProviderKind.Git
+        override fun toString(): String = "Git(<hidden>)"
+    }
+
+    data class SnippetsCloud(val libraryId: String) : SyncProvider {
+        override val kind: SyncProviderKind get() = SyncProviderKind.SnippetsCloud
+    }
+}
+
+/** What this device is connected to, whether or not it syncs with it. Each connection is kept when sync goes elsewhere. */
+data class SyncConnections(
+    val iCloud: SyncProvider.ICloud? = null,
+    val git: SyncProvider.Git? = null,
+    val snippetsCloud: SyncProvider.SnippetsCloud? = null,
+) {
+    fun of(kind: SyncProviderKind): SyncProvider? = when (kind) {
+        SyncProviderKind.ICloud -> iCloud
+        SyncProviderKind.Git -> git
+        SyncProviderKind.SnippetsCloud -> snippetsCloud
+    }
 }
 
 /** A closed failure code of the sync layer (`git_http_401`, `quota_exceeded`, …). The UI phrases it. */
@@ -31,6 +71,9 @@ enum class VaultWait {
 
     /** The Git library's vault is not set up on this device. */
     GitVaultNotSetUp,
+
+    /** Secure snippets were set up on an Apple device after this one was linked. */
+    ICloudVaultNotLinked,
     Other,
 }
 
@@ -47,7 +90,10 @@ enum class SyncHaltReason(val code: String) {
     SchemaTooNew("schema_too_new"),
 }
 
-/** The numbers of a deletion batch that stopped sync. */
+/**
+ * The numbers of a deletion batch that stopped sync. A mass-deletion halt without them
+ * cannot be confirmed yet: its action is [SyncRecoveryAction.RefreshDeletionReview].
+ */
 data class DeletionReview(val deleting: Int, val total: Int, val keeps: Int, val allowedWithoutConfirmation: Int)
 
 /** The engine state behind the status sentence. Times are seconds since 2001 (`AppleTime`). */
@@ -80,7 +126,11 @@ enum class SyncRecoveryAction(val needsConfirmation: Boolean) {
  * Everything the UI shows about sync.
  *
  * @param isEnabled The `Sync This Library` preference. "Local only" is this being false.
- * @param provider Null on a fresh install: nothing is set up.
+ * @param provider The provider sync uses, or would use when it is turned on: the selected one,
+ *   else the one that is connected. Null on a fresh install: nothing is set up.
+ * @param connections Everything this device is connected to.
+ * @param offersChoice This build has more than one provider. Only the wording depends on it: "turn
+ *   off sync" or "choose another provider".
  * @param hasFetchedLibrary True once one round ended idle with a sync date; until then an empty
  *   library shows the first-fetch state instead of the empty state.
  * @param recoveryAction The action a halt or start issue offers, or null.
@@ -91,7 +141,12 @@ data class SyncStatus(
     val state: SyncState = SyncState.Off,
     val hasFetchedLibrary: Boolean = false,
     val recoveryAction: SyncRecoveryAction? = null,
+    val connections: SyncConnections = SyncConnections(),
+    val offersChoice: Boolean = false,
 ) {
+    /** Sync runs with [kind] now. Everything that must not change under a running sync asks this. */
+    fun isActive(kind: SyncProviderKind): Boolean = isEnabled && provider?.kind == kind
+
     /** Sync Now is offered while sync runs normally. */
     val canSyncManually: Boolean
         get() = isEnabled && recoveryAction == null &&
@@ -111,7 +166,13 @@ sealed interface SyncError {
 
     /** The recovery action no longer applies. */
     data object ActionUnavailable : SyncError
+
+    /** Another switch, or another change of the account, is running. */
+    data object Busy : SyncError
 }
+
+/** What a provider switch is doing, in this order (`dialog/switch-progress`). */
+enum class SyncSwitchPhase { CheckingDestination, ComparingLibraries, UploadingChanges, VerifyingSync }
 
 /** Sync as the library and Settings drive it. The library never waits for any of this. */
 interface SyncController {
@@ -128,4 +189,24 @@ interface SyncController {
      * or off. Turning it on needs a provider.
      */
     suspend fun setEnabled(enabled: Boolean): Outcome<Unit, SyncError>
+
+    /**
+     * `Switch and Sync`: merges this device's library with the one [kind] is connected to, then
+     * syncs only with it. Also starts sync that was off. The provider before keeps its copy and
+     * its connection. Succeeds only when the first round with the new provider ended in sync;
+     * after a failure [status] says where things stand, and nothing was deleted.
+     *
+     * @param onPhase Called when a phase begins, on any thread; never for an implementation that
+     *   does not know its phases.
+     */
+    suspend fun switchTo(kind: SyncProviderKind, onPhase: (SyncSwitchPhase) -> Unit = {}): Outcome<Unit, SyncError>
+
+    /**
+     * A connection was saved, changed or removed (by the Git or iCloud setup): read them again,
+     * so that [status] shows them. Returns when it does.
+     */
+    suspend fun connectionsChanged()
+
+    /** What the setup of a Git library asks of whoever runs sync. */
+    val gitCoordination: GitSyncCoordination
 }

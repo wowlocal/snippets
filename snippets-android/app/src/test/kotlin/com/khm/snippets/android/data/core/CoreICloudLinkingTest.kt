@@ -1,0 +1,210 @@
+package com.khm.snippets.android.data.core
+
+import com.khm.snippets.android.data.ICloudError
+import com.khm.snippets.android.data.ICloudLinkStep
+import com.khm.snippets.android.data.ICloudState
+import com.khm.snippets.android.data.Outcome
+import com.khm.snippets.android.platform.DeviceVaultAuthenticator
+import com.khm.snippets.android.platform.security.SecretRead
+import com.khm.snippets.android.platform.sync.AppICloudSessionStore
+import com.khm.snippets.android.testing.MemorySecretStore
+import com.khm.snippets.android.testing.RealLibrary
+import com.khm.snippets.core.crypto.AesGcm
+import com.khm.snippets.core.crypto.Base64Std
+import com.khm.snippets.core.crypto.Base64Url
+import com.khm.snippets.core.crypto.Bytes
+import com.khm.snippets.core.crypto.Hkdf
+import com.khm.snippets.core.crypto.KeyWrap
+import com.khm.snippets.core.crypto.RecoveryKey
+import com.khm.snippets.core.crypto.Utf8
+import com.khm.snippets.core.icloud.CloudKitEnvironment
+import com.khm.snippets.core.icloud.CloudKitFailure
+import com.khm.snippets.core.icloud.CloudKitHttpEngine
+import com.khm.snippets.core.icloud.CloudKitHttpRequest
+import com.khm.snippets.core.icloud.CloudKitHttpResponse
+import com.khm.snippets.core.icloud.CloudKitSchema
+import com.khm.snippets.core.icloud.CloudKitWebClient
+import com.khm.snippets.core.icloud.testing.FakeCloudKit
+import com.khm.snippets.core.wire.SyncKeyMaterial
+import com.khm.snippets.core.wire.WireIdentity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+import java.util.UUID
+
+/** Linking against an imitation of Apple's web service, with a real vault and a link file sealed as Swift seals it. */
+class CoreICloudLinkingTest {
+    private val apple = FakeCloudKit().apply { createZone(CloudKitSchema.LIBRARY_ZONE) }
+    private val library = RealLibrary().open()
+    private val secrets = MemorySecretStore()
+
+    /** The client only ever talks to Apple; this is where its requests go instead. */
+    private val engine = object : CloudKitHttpEngine {
+        override suspend fun execute(request: CloudKitHttpRequest, maximumBodyBytes: Long): CloudKitHttpResponse = withContext(Dispatchers.IO) {
+            val connection = URI(request.url.replace("https://api.apple-cloudkit.com", apple.origin)).toURL().openConnection() as HttpURLConnection
+            connection.requestMethod = request.method
+            val status = try {
+                request.body?.let {
+                    connection.doOutput = true
+                    connection.outputStream.use { out -> out.write(it) }
+                }
+                connection.responseCode
+            } catch (_: IOException) {
+                throw CloudKitFailure.Unreachable("network")
+            }
+            val body = (if (status < 400) connection.inputStream else connection.errorStream)?.readBytes()
+            CloudKitHttpResponse(status, connection.headerFields.filterKeys { it != null }.map { (name, values) -> name.lowercase() to values.first() }.toMap(), body)
+        }
+    }
+
+    private fun linking() = CoreICloudLinking(
+        CloudKitWebClient(CloudKitEnvironment.PRODUCTION, FakeCloudKit.API_TOKEN, AppICloudSessionStore(secrets), engine),
+        secrets, File(library.root, "ICloud"), DeviceVaultAuthenticator(library.owner), { "Move" }, Dispatchers.IO,
+    ).also { it.open(library.secure) }
+
+    private val linking = linking()
+    private val material = Bytes.random(SyncKeyMaterial.MATERIAL_BYTE_COUNT)
+    private val vaultKey = Bytes.random(32)
+    private val steps = ArrayList<ICloudLinkStep>()
+
+    @After
+    fun close() {
+        apple.close()
+        library.close()
+    }
+
+    private suspend fun signIn(user: String = FakeCloudKit.DEVICE_USER): Outcome<Unit, ICloudError> {
+        assertTrue(linking.signInPage() is Outcome.Success)
+        val token = URLEncoder.encode(apple.signIn(user), "UTF-8")
+        return linking.finishSignIn("cloudkit-icloud.com.khm.snippets://signed-in?ckWebAuthToken=$token")
+    }
+
+    /** What an Apple device leaves for this phone. @return the code it shows. */
+    private suspend fun leaveLink(withVault: Boolean = true, identity: String? = null, modifiedAt: Long = System.currentTimeMillis()): String {
+        val secret = RecoveryKey.generate()
+        val id = UUID.randomUUID().toString()
+        val account = identity ?: Base64Std.encode(AppICloudSessionStore(secrets).load()!!.identity.data)
+        val salt = Bytes.random(32)
+        val vault = if (withVault) {
+            val wrap = KeyWrap.wrap(vaultKey, secret, KeyWrap.Purpose.RECOVERY, "k-apple", salt)
+            """{"kdf":{"alg":"pbkdf2-hmac-sha256","iterations":600000,"saltP":"${Base64Url.encode(Bytes.random(16))}"},"keyWrap":"$wrap","kid":"k-apple","vaultSalt":"${Base64Url.encode(salt)}","wrapRecovery":null}"""
+        } else {
+            "null"
+        }
+        val key = Base64Std.encode(material.copyOf(32))
+        val wireSalt = Base64Std.encode(material.copyOfRange(32, 64))
+        val plaintext = """{"accountIdentity":"$account","library":{"key":"$key","salt":"$wireSalt","schemaVersion":1,"scopeID":"sync-v1"},"schemaVersion":1,"vault":$vault}"""
+        val aad = Utf8.encode("snippets-icloud-link-v1\u0000$id")
+        val sealed = AesGcm.sealCombined(Hkdf.deriveKey(secret, Utf8.encode("snippets-icloud-link-salt-v1"), aad), Bytes.random(12), Utf8.encode(plaintext), aad)
+        val file = """{"algorithm":"snippets-icloud-link-hkdf-sha256-aes256gcm-v1","ciphertext":"${Base64Std.encode(sealed)}","linkID":"$id","schemaVersion":1}"""
+        apple.createZone(CloudKitSchema.LINK_ZONE)
+        apple.now = { modifiedAt }
+        apple.put(CloudKitSchema.LINK_RECORD, FakeCloudKit.fields(CloudKitSchema.LINK_REV, false, Utf8.encode(file)), CloudKitSchema.LINK_ZONE)
+        return RecoveryKey.formatted(secret)
+    }
+
+    /** One record of the library, sealed under [key]. */
+    private fun addRecord(key: ByteArray) {
+        val id = UUID.randomUUID()
+        val blob = SyncKeyMaterial.sealer(key).seal(ByteArray(64), WireIdentity(id, "r1", false))
+        apple.put(id.toString(), FakeCloudKit.fields("r1", false, blob))
+    }
+
+    private suspend fun link(code: String, moves: Boolean = false) = linking.link(code, moves) { steps += it }
+
+    private fun error(outcome: Outcome<Unit, ICloudError>) = (outcome as Outcome.Failure).error
+
+    @Test
+    fun aLinkStoresTheKeysAndUsesTheCodeUp() = runBlocking {
+        addRecord(material)
+        linking.refresh()
+        assertEquals(ICloudState.NotLinked(isSignedIn = false), linking.state.value)
+        assertTrue(signIn() is Outcome.Success)
+        assertEquals(ICloudState.NotLinked(isSignedIn = true), linking.state.value)
+        assertTrue(linking.findLibrary() is Outcome.Success)
+        val code = leaveLink()
+        assertEquals(ICloudError.CodeInvalid, error(link("7K2M")))
+        assertEquals(ICloudError.CodeIncorrect, error(link(RecoveryKey.formatted(RecoveryKey.generate()))))
+        assertTrue(link(code.lowercase()) is Outcome.Success)
+        assertEquals(ICloudLinkStep.entries, steps.takeLast(3))
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = true), linking.state.value)
+        assertArrayEquals(material, (secrets.read(linking.keyName) as SecretRead.Found).value)
+        assertEquals("k-apple", library.secure.document!!.kid)
+        assertTrue(apple.recordNames(CloudKitSchema.LINK_ZONE).isEmpty())
+        assertEquals(ICloudError.CodeMissing, error(link(code)))
+
+        // Another process finds the link; no key is in the file that says so.
+        val next = linking()
+        next.refresh()
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = true), next.state.value)
+        val record = File(library.root, "ICloud/link.json").readText()
+        assertFalse(record.contains(Base64Std.encode(material.copyOf(32))) || record.contains(code))
+    }
+
+    @Test
+    fun nothingIsStoredWhenTheKeyOpensNothing() = runBlocking {
+        addRecord(Bytes.random(64))
+        signIn()
+        assertEquals(ICloudError.KeyMismatch, error(link(leaveLink())))
+        assertEquals(SecretRead.Absent, secrets.read(linking.keyName))
+        assertEquals(null, library.secure.document)
+        assertTrue(linking.state.value is ICloudState.NotLinked)
+    }
+
+    @Test
+    fun whatAppleSaysIsToldApart() = runBlocking {
+        assertEquals(ICloudError.SignInIncomplete, error(linking.finishSignIn("cloudkit-icloud.com.khm.snippets://signed-in")))
+        signIn()
+        assertEquals(ICloudError.CodeExpired, error(link(leaveLink(modifiedAt = System.currentTimeMillis() - 700_000))))
+        assertEquals(ICloudError.CodeOtherAccount, error(link(leaveLink(identity = Base64Std.encode(Bytes.random(32))))))
+        apple.deleteZone(CloudKitSchema.LIBRARY_ZONE)
+        assertEquals(ICloudError.LibraryMissing, error(linking.findLibrary()))
+        apple.privateDatabaseBlocked = true
+        assertEquals(ICloudError.Blocked, error(linking.findLibrary()))
+        apple.privateDatabaseBlocked = false
+        apple.endSessions()
+        assertEquals(ICloudError.SignInRequired, error(linking.findLibrary()))
+        apple.apiTokenRevoked = true
+        assertEquals(ICloudError.AppToken, (linking.signInPage() as Outcome.Failure).error)
+        apple.close()
+        assertEquals(ICloudError.Offline, (linking().signInPage() as Outcome.Failure).error)
+    }
+
+    @Test
+    fun anotherAccountIsRefusedAndUnlinkingForgetsEverythingButTheVault() = runBlocking {
+        signIn()
+        assertTrue(link(leaveLink(withVault = false)) is Outcome.Success)
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = false), linking.state.value)
+        assertEquals(ICloudError.OtherAccount, error(signIn(FakeCloudKit.OTHER_USER)))
+        assertTrue(signIn() is Outcome.Success)
+        assertTrue(linking.unlink() is Outcome.Success)
+        assertEquals(ICloudState.NotLinked(isSignedIn = false), linking.state.value)
+        assertEquals(emptySet<String>(), secrets.names)
+    }
+
+    @Test
+    fun secureSnippetsOfThisDeviceMoveOnlyWhenAsked() = runBlocking {
+        val pending = library.vault.prepareVaultSetup()
+        library.vault.commitVaultSetup((pending as com.khm.snippets.android.data.VaultResult.Success).value!!)
+        library.vault.session.unlock(com.khm.snippets.core.vault.VaultAuthenticationReason.MakeSecure).fill(0)
+        library.secure.addSecure("Token", "token", "body".toByteArray(), emptyList(), true, false)
+        signIn()
+        val code = leaveLink()
+        assertEquals(ICloudError.VaultMoveRequired(1), error(link(code)))
+        assertFalse(library.secure.document!!.kid == "k-apple")
+        assertTrue(link(code, moves = true) is Outcome.Success)
+        assertEquals("k-apple", library.secure.document!!.kid)
+        assertEquals(1, library.secure.count)
+    }
+}

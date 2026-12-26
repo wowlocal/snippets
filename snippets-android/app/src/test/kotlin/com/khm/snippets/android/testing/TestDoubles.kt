@@ -177,4 +177,22 @@ object SourceStrings {
     }
 
     operator fun get(id: Int): String = byName.getValue(names.getValue(id))
+
+    private val plurals: Map<Int, String> by lazy {
+        com.khm.snippets.android.R.plurals::class.java.fields.associate { it.getInt(null) to it.name }
+    }
+
+    /** The English text of [text] with its arguments, or the resource name of a plural with them. */
+    fun resolve(text: com.khm.snippets.android.feature.shared.UiText): String = when (text) {
+        is com.khm.snippets.android.feature.shared.UiText.Res -> text.args.foldIndexed(get(text.id)) { index, sentence, argument ->
+            sentence.replace(Regex("%${index + 1}\\$[sd]"), Regex.escapeReplacement(argumentText(argument)))
+        }
+        is com.khm.snippets.android.feature.shared.UiText.Plural -> "${plurals.getValue(text.id)}(${text.args.joinToString { argumentText(it) }})"
+        is com.khm.snippets.android.feature.shared.UiText.Raw -> text.value
+        is com.khm.snippets.android.feature.shared.UiText.Sentences -> text.parts.joinToString(" ") { resolve(it) }
+        is com.khm.snippets.android.feature.shared.UiText.Lines -> text.parts.joinToString("\n") { resolve(it) }
+    }
+
+    private fun argumentText(argument: Any): String =
+        if (argument is com.khm.snippets.android.feature.shared.UiText) resolve(argument) else argument.toString()
 }

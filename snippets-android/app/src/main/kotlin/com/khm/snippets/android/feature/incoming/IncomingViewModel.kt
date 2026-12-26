@@ -51,6 +51,7 @@ import kotlinx.coroutines.withContext
  * A link changes nothing before the user accepts its review, and what it brings is stored
  * disabled.
  *
+ * @param offerLinkCode Takes the code of an `icloud-link`; null in a build without iCloud.
  * @param readClipboard Suspends until the window may read the clipboard, then reads it.
  */
 class IncomingViewModel(
@@ -63,6 +64,7 @@ class IncomingViewModel(
     private val readClipboard: suspend () -> String?,
     private val diagnostics: Diagnostics,
     private val defaultDispatcher: CoroutineDispatcher,
+    private val offerLinkCode: ((String) -> Unit)? = null,
 ) : ViewModel() {
     private class Pending(val received: SnippetDeepLink.Received, val replaced: Snippet?)
 
@@ -92,6 +94,13 @@ class IncomingViewModel(
             is IncomingRequest.Link -> review(request.url)
             is IncomingRequest.SharedText -> create(request)
             is IncomingRequest.Document -> transfers.send(TransferRequest.OpenDocument(request.uri))
+            is IncomingRequest.ICloudLinkCode -> {
+                val offer = offerLinkCode ?: return
+                offer(request.code)
+                effectChannel.send(IncomingEffect.OpenICloud)
+            }
+            // The activity gives it to the sign-in that is waiting for it.
+            is IncomingRequest.ICloudCallback -> Unit
             IncomingRequest.NewSnippet -> open(NewSnippet(), focusBody = true)
             IncomingRequest.NewFromClipboard -> {
                 val text = readClipboard()
@@ -276,6 +285,7 @@ class IncomingViewModel(
                     },
                     diagnostics = container.diagnostics,
                     defaultDispatcher = container.dispatchers.default,
+                    offerLinkCode = container.iCloudFlow?.let { it::offerCode },
                 )
             }
         }

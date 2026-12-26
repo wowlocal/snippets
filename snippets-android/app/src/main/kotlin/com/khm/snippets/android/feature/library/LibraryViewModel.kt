@@ -495,7 +495,7 @@ class LibraryViewModel(
     private fun optInVariant(status: SyncStatus): SyncOptIn = when (val provider = status.provider) {
         null -> SyncOptIn.NothingSetUp
         is SyncProvider.Git -> if (provider.isPlainText) SyncOptIn.PlainTextGit else SyncOptIn.Encrypted(SyncPresentation.providerName(provider))
-        is SyncProvider.SnippetsCloud -> SyncOptIn.Encrypted(SyncPresentation.providerName(provider))
+        SyncProvider.ICloud, is SyncProvider.SnippetsCloud -> SyncOptIn.Encrypted(SyncPresentation.providerName(provider))
     }
 
     // endregion
