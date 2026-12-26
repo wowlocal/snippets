@@ -16,6 +16,7 @@ import com.khm.snippets.android.app.PendingEdits
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.BodyBase
 import com.khm.snippets.android.data.BodyVersion
+import com.khm.snippets.android.data.EditorNotice
 import com.khm.snippets.android.data.KeywordAdvisor
 import com.khm.snippets.android.data.KeywordDraft
 import com.khm.snippets.android.data.LibraryAvailability
@@ -60,6 +61,7 @@ import com.khm.snippets.android.platform.CaptureRisk
 import com.khm.snippets.android.platform.ClipboardService
 import com.khm.snippets.android.platform.TimeFormatter
 import com.khm.snippets.android.ui.components.SnippetsHaptic
+import com.khm.snippets.android.ui.components.SnackbarTiming
 import com.khm.snippets.android.ui.model.LockReason
 import com.khm.snippets.android.ui.model.ProtectedCause
 import com.khm.snippets.android.ui.model.SecurePanelState
@@ -118,6 +120,7 @@ import java.util.UUID
  *
  * @param appScope Outlives the ViewModel: the final save and the blank-draft discard run there.
  * @param clipboardStandIn Shown for `{clipboard}` in the placeholder preview.
+ * @param notices Keeps what the editor's banners say until somebody has had the time to read it.
  * @param pendingEdits Leaving the foreground saves this editor through it.
  * @param adviceDispatcher Compares the keyword with every other one: too much for the main thread
  *   in a large library, so it follows the typing instead of holding it up.
@@ -136,6 +139,7 @@ class EditorViewModel(
     private val appScope: CoroutineScope,
     private val clipboardStandIn: String,
     private val isPlainTextLibrary: () -> Boolean,
+    private val notices: EditorNotices,
     pendingEdits: PendingEdits = PendingEdits(),
     private val clock: MonotonicClock = MonotonicClock.System,
     private val adviceDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
@@ -182,6 +186,13 @@ class EditorViewModel(
     private var secureEditingSince: Long? = null
     private val preLockHook: AutoCloseable
     private val pendingEdit: AutoCloseable
+
+    private var isVisible = false
+    private var isCleared = false
+
+    /** Their banners have not been on the screen for [READING_MILLIS] yet. */
+    private val unreadNotices = LinkedHashSet<EditorNotice>()
+    private var readingJob: Job? = null
 
     /** The vault is closing the session and took the body off the screen; the reason is still to come. */
     private var isLockAnnounced = false
@@ -429,7 +440,33 @@ class EditorViewModel(
     private fun noteOrdinaryCopy(text: String) {
         val snapshot = library.snapshot.value
         if (snapshot.entry(id)?.isSecure != true) return
-        if (snapshot.entry(LocalMerge.typedCopyId(id, text))?.isSecure == false) state.update { it.copy(isKeptAsOrdinary = true) }
+        val copyId = LocalMerge.typedCopyId(id, text)
+        if (snapshot.entry(copyId)?.isSecure != false) return
+        state.update { it.copy(isKeptAsOrdinary = true) }
+        raise(EditorNotice.KeptAsOrdinary(copyId))
+    }
+
+    /** What a banner says from now on. Until somebody has had the time to read it there, [notices] keeps it. */
+    private fun raise(notice: EditorNotice) {
+        if (!isCleared) unreadNotices += notice
+        notices.raise(notice, isHeld = !isCleared)
+        followReading()
+    }
+
+    /** The editor came on the screen, with its banners, or left it. */
+    fun onVisibilityChanged(visible: Boolean) {
+        isVisible = visible
+        followReading()
+    }
+
+    private fun followReading() {
+        readingJob?.cancel()
+        if (!isVisible || unreadNotices.isEmpty()) return
+        readingJob = viewModelScope.launch {
+            delay(READING_MILLIS)
+            unreadNotices.forEach(notices::seen)
+            unreadNotices.clear()
+        }
     }
 
     /** One at a time: each save goes over the version the one before it made. */
@@ -486,6 +523,7 @@ class EditorViewModel(
         if (secureBodyPending == null) return
         secureBodyPending = null
         secureSaveError = uiText(R.string.editor_secure_edit_dropped)
+        raise(EditorNotice.SecureEditDropped)
         publish()
     }
 
@@ -506,6 +544,9 @@ class EditorViewModel(
     }
 
     override fun onCleared() {
+        isVisible = false
+        isCleared = true
+        notices.release(unreadNotices)
         pendingEdit.close()
         saveJob?.cancel()
         // The tag field may be gone before it could report the loss of focus that commits its text.
@@ -1037,6 +1078,9 @@ class EditorViewModel(
         /** How often the last save of a closed editor is tried. */
         private const val FINAL_ATTEMPTS = 5
 
+        /** As long as a snackbar that says the same without an action. */
+        const val READING_MILLIS = SnackbarTiming.WITHOUT_ACTION_MILLIS
+
         fun factory(container: AppContainer, id: UUID, clipboardStandIn: String): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -1050,6 +1094,7 @@ class EditorViewModel(
                     time = container.timeFormatter,
                     captureRisk = container.screenCapture.risk,
                     appScope = container.appScope,
+                    notices = container.editorNotices,
                     pendingEdits = container.pendingEdits,
                     clock = container.clock,
                     adviceDispatcher = container.dispatchers.default,

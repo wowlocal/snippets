@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -96,6 +97,10 @@ fun EditorDestination(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onVisibilityChanged(true)
+        onPauseOrDispose { viewModel.onVisibilityChanged(false) }
+    }
     val activity = LocalActivity.current
     DisposableEffect(viewModel, activity) {
         // A rotation is not leaving the screen.

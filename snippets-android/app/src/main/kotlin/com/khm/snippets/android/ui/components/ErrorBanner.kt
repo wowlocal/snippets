@@ -42,7 +42,8 @@ private fun Banner(message: String, tag: String, icon: SnippetsIcon, tint: Color
         modifier = modifier
             .fillMaxWidth()
             .testTag(tag)
-            .semantics { liveRegion = LiveRegionMode.Assertive },
+            // One stop for a screen reader, which reads the text where the live region is.
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
         color = container,
         contentColor = content,
     ) {
