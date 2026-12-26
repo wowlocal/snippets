@@ -92,6 +92,7 @@ object TestTags {
         const val MESSAGE = ".message"
         const val ACTION = ".action"
         const val ACTION_2 = ".action-2"
+        const val ACTION_3 = ".action-3"
         const val DETAILS = ".details"
         const val CODE = ".code"
         const val CODE_COPY = ".code-copy"
@@ -115,6 +116,8 @@ object TestTags {
     const val SECRET_CODE = "secret.code"
     const val SECRET_COPY = "secret.copy"
     const val SECRET_COPIED = "secret.copied"
+    /** After the route tag: `git.code-show.warning`. */
+    const val SECRET_WARNING_SUFFIX = ".warning"
     const val SECRET_NOTE = "secret.note"
     const val SECRET_DONE = "secret.done"
     const val SECRET_CLOSE = "secret.close"

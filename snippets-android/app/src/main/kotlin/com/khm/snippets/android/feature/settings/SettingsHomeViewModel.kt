@@ -112,7 +112,7 @@ class SettingsHomeViewModel(
             initializer {
                 SettingsHomeViewModel(
                     savedState = createSavedStateHandle(),
-                    catalog = AndroidSettingsCatalog.create(container.platform.hasDynamicColor, title),
+                    catalog = AndroidSettingsCatalog.create(container.platform.hasDynamicColor, container.offer, title),
                     sync = container.sync,
                     vault = container.vault,
                     settings = container.settings,

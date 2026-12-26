@@ -83,3 +83,16 @@ val deviceTests by configurations.creating {
 }
 
 artifacts.add(deviceTests.name, deviceTestJar)
+
+// The imitation of Apple's web service, for `:app`'s tests of linking a device.
+val iCloudTestJar by tasks.registering(Jar::class) {
+    archiveClassifier = "icloud-tests"
+    from(sourceSets.test.get().output) { include("com/khm/snippets/core/icloud/testing/FakeCloudKit*") }
+}
+
+val iCloudTests by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+artifacts.add(iCloudTests.name, iCloudTestJar)

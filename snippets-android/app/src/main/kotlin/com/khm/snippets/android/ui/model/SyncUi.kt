@@ -87,6 +87,7 @@ enum class ProblemSeverity { Error, Warning }
  * @param message The complete sentence.
  * @param primaryAction Title of the first text button, or null.
  * @param secondaryAction Title of the second text button, or null.
+ * @param tertiaryAction Title of the third text button, or null.
  */
 @Immutable
 data class ProblemUi(
@@ -96,6 +97,7 @@ data class ProblemUi(
     val severity: ProblemSeverity = ProblemSeverity.Error,
     val primaryAction: String? = null,
     val secondaryAction: String? = null,
+    val tertiaryAction: String? = null,
 )
 
 /** State of one progress step; also its `stateDescription`. */

@@ -91,6 +91,8 @@ fun FlashableRow(key: String, flashedKey: String?, content: @Composable (highlig
 /**
  * A pane of Settings: top bar, content column of at most 640 dp, snackbars. In two panes only a
  * pane pushed inside the detail pane has an Up arrow, and the list pane hosts the snackbars.
+ *
+ * @param backBlockedReason Why the pane cannot be left now; the Up arrow is disabled and says so.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +102,7 @@ fun SettingsPaneScaffold(
     layout: WindowLayout,
     onBack: () -> Unit,
     nested: Boolean = false,
+    backBlockedReason: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -120,7 +123,7 @@ fun SettingsPaneScaffold(
                             .semantics { heading() },
                     )
                 },
-                navigationIcon = { if (nested || !layout.isTwoPane) UpButton(onBack) },
+                navigationIcon = { if (nested || !layout.isTwoPane) UpButton(onBack, backBlockedReason) },
                 colors = settingsBarColors(),
                 scrollBehavior = scrollBehavior,
             )
@@ -155,12 +158,14 @@ fun SettingsPaneScaffold(
 }
 
 @Composable
-internal fun UpButton(onBack: () -> Unit) {
+internal fun UpButton(onBack: () -> Unit, blockedReason: String? = null) {
     SnippetsIconButton(
         icon = SnippetsIcon.ArrowBack,
         contentDescription = stringResource(R.string.action_back),
         onClick = onBack,
         tag = TestTags.TOPBAR_BACK,
+        enabled = blockedReason == null,
+        stateDescription = blockedReason,
     )
 }
 

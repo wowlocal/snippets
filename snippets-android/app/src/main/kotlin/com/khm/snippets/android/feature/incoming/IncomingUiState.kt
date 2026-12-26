@@ -43,5 +43,8 @@ sealed interface IncomingEffect {
     /** The library, then [id] in the editor. */
     data class OpenEditor(val id: String, val focusBody: Boolean) : IncomingEffect
     data object ShowLibrary : IncomingEffect
+
+    /** `settings/sync/icloud`, for a link code. */
+    data object OpenICloud : IncomingEffect
     data class ShowSnackbar(val request: SnackbarRequest) : IncomingEffect
 }

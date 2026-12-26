@@ -7,6 +7,8 @@ import android.text.format.DateFormat
 import com.khm.snippets.android.data.AppSettings
 import com.khm.snippets.android.data.DiagnosticsArchive
 import com.khm.snippets.android.data.FileDiagnosticsArchive
+import com.khm.snippets.android.data.GitLibrarySetup
+import com.khm.snippets.android.data.ICloudLinking
 import com.khm.snippets.android.data.KeywordAdvisor
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryBackup
@@ -16,11 +18,16 @@ import com.khm.snippets.android.data.MonotonicClock
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.SnippetResolver
 import com.khm.snippets.android.data.SyncController
+import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.data.VaultLockCause
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.core.CoreLibraryQueryEngine
 import com.khm.snippets.android.data.core.CoreSnippetResolver
+import com.khm.snippets.android.feature.git.GitCodePresenter
+import com.khm.snippets.android.feature.git.GitFlow
+import com.khm.snippets.android.feature.icloud.ICloudFlow
 import com.khm.snippets.android.feature.shared.LibraryCommands
+import com.khm.snippets.android.feature.shared.ProviderSwitcher
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
 import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.feature.shared.TransferRequests
@@ -46,6 +53,7 @@ import com.khm.snippets.android.platform.TimeFormatter
 import com.khm.snippets.android.platform.security.KeystoreSecretStore
 import com.khm.snippets.android.platform.security.KeystoreVaultKeyStore
 import com.khm.snippets.android.platform.security.SecretStore
+import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.diagnostics.DiagnosticLifecycle
 import com.khm.snippets.core.diagnostics.Diagnostics
@@ -125,11 +133,11 @@ class AppContainer(
     val vaultAuthenticator = DeviceVaultAuthenticator(authenticator)
 
     /** For sync: library keys and tokens that background work reads without the owner. */
-    val secrets: SecretStore by lazy { KeystoreSecretStore(appContext, diagnostics) }
+    private val lazySecrets = lazy<SecretStore> { KeystoreSecretStore(appContext, diagnostics) }
 
     internal val backends: AppBackends = makeBackends(
         AppServices(
-            appContext, privateFolder, dispatchers, appScope, clock, diagnostics, authenticator, vaultAuthenticator, lazyVaultKeys,
+            appContext, privateFolder, dispatchers, appScope, clock, diagnostics, authenticator, vaultAuthenticator, lazyVaultKeys, lazySecrets,
         ),
     )
     val settings: AppSettings get() = backends.settings
@@ -137,6 +145,10 @@ class AppContainer(
     val vault: SecureVault get() = backends.vault
     val backup: LibraryBackup get() = backends.backup
     val sync: SyncController get() = backends.sync
+    val offer: SyncOffer get() = backends.offer
+    val gitSetup: GitLibrarySetup get() = backends.gitSetup
+    val gitFlowStore: GitFlowStore get() = backends.gitFlowStore
+    val iCloud: ICloudLinking? get() = backends.iCloud
 
     val resolver: SnippetResolver = CoreSnippetResolver(IcuDateRenderer.current { DateFormat.is24HourFormat(appContext) })
     val keywordAdvisor: KeywordAdvisor = CoreKeywordAdvisor()
@@ -163,6 +175,12 @@ class AppContainer(
     /** The library and the settings are here: the first frame shows what it will go on showing. */
     val isReady: Boolean
         get() = settings.isLoaded.value && library.snapshot.value.availability != LibraryAvailability.Loading
+
+    // Setting up sync outlives the screens it is started from: see each class.
+    val switcher = ProviderSwitcher(sync, library, overlays, appScope)
+    val gitCodes = GitCodePresenter()
+    val gitFlow = GitFlow(gitSetup, sync, switcher, gitCodes, gitFlowStore, overlays, appScope, dispatchers.io)
+    val iCloudFlow: ICloudFlow? = iCloud?.let { ICloudFlow(it, sync, switcher, overlays, clock, appScope) }
 
     init {
         diagnostics.record(DiagnosticEvent.AppStarted(app.forDiagnostics(), syncEnabled = sync.status.value.isEnabled))

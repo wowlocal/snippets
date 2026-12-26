@@ -1,6 +1,7 @@
 package com.khm.snippets.android.feature.settings
 
 import androidx.lifecycle.SavedStateHandle
+import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.DiagnosticsError
@@ -35,7 +36,7 @@ import java.io.File
 class SettingsTest {
     @get:Rule val main = MainDispatcherRule()
 
-    private val catalog = AndroidSettingsCatalog.create(hasDynamicColor = true, SourceStrings::get)
+    private val catalog = AndroidSettingsCatalog.create(hasDynamicColor = true, SyncOffer(hasICloud = false, hasSnippetsCloud = false), SourceStrings::get)
     private fun titles(query: String) = catalog.search(query).map { it.title }
 
     private fun TestScope.fakes() = FakeBackends(backgroundScope, testScheduler.monotonicClock())
@@ -61,7 +62,10 @@ class SettingsTest {
     @Test
     fun theWallpaperRowIsFoundOnlyWhereItExists() {
         assertEquals(listOf("Use Wallpaper Colors"), titles("material you"))
-        assertTrue(AndroidSettingsCatalog.create(hasDynamicColor = false, SourceStrings::get).search("material you").isEmpty())
+        assertTrue(AndroidSettingsCatalog.create(hasDynamicColor = false, SyncOffer(false, false), SourceStrings::get).search("material you").isEmpty())
+        // A provider the build does not have is not found either.
+        assertTrue(catalog.search("icloud").isEmpty())
+        assertEquals("Sync Provider", AndroidSettingsCatalog.create(true, SyncOffer(true, false), SourceStrings::get).search("icloud").single().title)
     }
 
     @Test
