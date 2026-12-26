@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.feature.editor.EditorEffect
@@ -22,14 +23,19 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 
-/** An open editor over the fake library and vault. */
-class EditorHarness(val scope: TestScope, sdk: Int = 35) {
+/**
+ * An open editor over the fake library and vault.
+ *
+ * @param vaultOf What the editor uses for the vault, for a test that puts something before it.
+ */
+class EditorHarness(val scope: TestScope, sdk: Int = 35, vaultOf: (SecureVault) -> SecureVault = { it }) {
     val clock = scope.testScheduler.monotonicClock()
     val fakes = FakeBackends(scope.backgroundScope, clock)
+    val vault = vaultOf(fakes.vault)
     val clipboard = FakeClipboard()
     val service = ClipboardService(clipboard, clock, scope.backgroundScope, RecordingScheduler(), PlatformInfo(sdk))
     val presenter = RecoveryKeyPresenter()
-    val operations = SnippetOperations(fakes.library, fakes.vault, resolver(), service, presenter, scope.backgroundScope)
+    val operations = SnippetOperations(fakes.library, vault, resolver(), service, presenter, scope.backgroundScope)
     val capture = MutableStateFlow(CaptureRisk.None)
     val store = ViewModelStore()
     val effects = mutableListOf<EditorEffect>()
@@ -40,7 +46,7 @@ class EditorHarness(val scope: TestScope, sdk: Int = 35) {
                 EditorViewModel(
                     id = id,
                     library = fakes.library,
-                    vault = fakes.vault,
+                    vault = vault,
                     resolver = resolver(),
                     advisor = CoreKeywordAdvisor(),
                     operations = operations,
