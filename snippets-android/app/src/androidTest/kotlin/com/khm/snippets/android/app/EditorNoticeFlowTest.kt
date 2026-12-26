@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -30,6 +31,7 @@ import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.core.merge.LocalMerge
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -130,8 +132,14 @@ class EditorNoticeFlowTest {
         app.waitUntilGone(EditorTags.SAVE_ERROR)
         saveScreenshot(name)
         val banner = rule.onNodeWithTag(EditorTags.KEPT_AS_ORDINARY).assertIsDisplayed()
-        banner.assertTextEquals(app.context.getString(R.string.editor_kept_as_ordinary))
-        assertEquals(LiveRegionMode.Assertive, banner.fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion))
+        val message = app.context.getString(R.string.editor_kept_as_ordinary)
+        banner.assertTextEquals(message)
+        // A moment later than it is drawn: what TalkBack says about the field that has gone would cut it short.
+        rule.waitUntil("it is announced", AppHarness.TIMEOUT) {
+            banner.fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion) == LiveRegionMode.Assertive
+        }
+        banner.assertContentDescriptionEquals(message)
+        assertTrue("read once", banner.fetchSemanticsNode().children.isEmpty())
         rule.waitUntil("its editor showed it", LONG) { unseen().isEmpty() }
     }
 
