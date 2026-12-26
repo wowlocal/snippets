@@ -621,11 +621,11 @@ class SyncJournal private constructor(
      * Nothing is lost with them. A merge with a losing version reaches the library, and the
      * base, only after its copy was sealed. So both sides are where they were: one in this
      * library, unless the user has replaced it since, and the other on the backend, which
-     * refuses whatever this device would put over it unseen and sends it again. One that is in
-     * [current] did get here, by another way, and stays.
+     * refuses whatever this device would put over it unseen and sends it again. The library
+     * itself never has one: it takes none of another vault, cannot be read if it holds one,
+     * and forgets them with its vault.
      */
-    fun releasingUnsealableVersions(current: Map<UUID, SyncEnvelope>, vaultKeyId: String?): SyncJournal =
-        change { releaseUnsealable(current, vaultKeyId) }
+    fun releasingUnsealableVersions(vaultKeyId: String?): SyncJournal = change { releaseUnsealable(vaultKeyId) }
 
     /**
      * Ordinary copies that never reached the library and have to be put there, sorted by id.
