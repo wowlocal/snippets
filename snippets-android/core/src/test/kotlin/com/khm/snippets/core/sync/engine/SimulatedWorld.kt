@@ -402,9 +402,11 @@ internal class SimulatedWorld(
             if (base.requiresNonDestructiveLibraryMerge || base.requiresTransportFullResync) return
             engine?.close()
             engine = null
-            val reading = library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base)).envelopes
-            readLibrary(library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base)))
-            val staged = (journal ?: SyncJournal.EMPTY).reconcileDependencies(reading, base).reconcile(reading, base, name, now())
+            val snapshot = library.snapshot((journal ?: SyncJournal.EMPTY).projectionKnowledge(base))
+            val reading = snapshot.envelopes
+            readLibrary(snapshot)
+            val staged = (journal ?: SyncJournal.EMPTY).notingChangedArrivals(reading, snapshot.lastSeen, base, name, now())
+                .reconcileDependencies(reading, base).reconcile(reading, base, name, now())
                 .prepareForTransportRekey(reading, base)
             disk.put(provider.journalFile, SyncJournalCodec.encode(staged))
             disk.put(provider.baseFile, SyncBaseCodec.encode(base.stagingTransportRekey()))
