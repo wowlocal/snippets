@@ -45,6 +45,9 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     /** Stands in for the on-screen keyboard's controller. */
     var keyboard: SoftwareKeyboardController? by mutableStateOf(null)
 
+    /** False starts as with a hardware keyboard in use. The device keeps the mode of the test before. */
+    var isTouch = true
+
     /** Builds the container on the main thread, lets [configure] seed the fakes, shows the app. */
     fun start(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
         prepare(demo, offer, configure)
@@ -54,6 +57,7 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
 
     /** [start] without setting the content, for a test that composes [App] itself. */
     fun prepare(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(isTouch)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             container = AppContainer(context, hermetic = true, offer = offer)
             if (demo) container.fakes.seed(DemoLibrary.standard())

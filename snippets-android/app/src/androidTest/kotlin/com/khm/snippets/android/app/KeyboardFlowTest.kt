@@ -36,7 +36,7 @@ import org.junit.runner.RunWith
 class KeyboardFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val app = AppHarness(rule)
+    private val app = AppHarness(rule).apply { isTouch = false }
     private val snapshot get() = app.container.library.snapshot.value
 
     private fun press(shortcut: AppShortcut): Boolean {
@@ -87,7 +87,6 @@ class KeyboardFlowTest {
     /** The list appears after the first frame, when the library has been read. */
     @Test
     fun aStartWithAHardwareKeyboardFocusesTheFirstRow() {
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         app.start()
         app.waitFor(LibraryTags.LIST)
         val first = snapshot.entries.first { it.snippet.isPinned }.id
@@ -96,7 +95,6 @@ class KeyboardFlowTest {
 
     @Test
     fun aStartIntoTheSearchKeepsTheFocusThere() {
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         app.start { incoming.offer(IncomingRequest.Search) }
         waitForFocus(TestTags.LIBRARY_SEARCH)
         rule.waitForIdle()
