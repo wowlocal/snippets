@@ -48,6 +48,29 @@ class CoordinatorWiringReviewTest {
         assertEquals(false, git.transport === before, "sync goes on with the old credentials")
     }
 
+    /** The screen that renewed the connection is closed while another change of sync still has the session. */
+    @Test fun aNewConnectionIsUsedAlthoughNobodyWaitsForItAnyMore() = phoneTest {
+        val phone = phone { listOf(TestBackend(SyncProviderId.GIT, Cloud(), it), TestBackend(SyncProviderId.ICLOUD, Cloud(2), it)) }
+        val app = phone.launch()
+        app.sync.switchTo(SyncProviderId.GIT)
+        app.assertSynced()
+        val before = phone.of(SyncProviderId.GIT).transport
+
+        val answer = CompletableDeferred<Unit>()
+        phone.of(SyncProviderId.ICLOUD).beforeCall = { answer.await(); unreachable() }
+        app.scope.launch { app.sync.switchTo(SyncProviderId.ICLOUD) }
+        settle()
+        val screen = app.scope.launch { app.sync.connectionsChanged() }
+        settle()
+        assertEquals(true, screen.isActive, "it waits")
+        screen.cancel()
+        answer.complete(Unit)
+        wait(60.0)
+        assertEquals(SyncProviderId.GIT, app.selection.current.provider)
+        assertEquals(false, phone.of(SyncProviderId.GIT).transport === before, "sync goes on with the old credentials")
+        app.assertSynced()
+    }
+
     private fun Phone.of(id: SyncProviderId) = backends.filterIsInstance<TestBackend>().first { it.id == id }
 
     /**
