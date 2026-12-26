@@ -93,9 +93,16 @@ internal class EngineContext(
         return compute {
             journal.entries.values.map { it.desired }.any {
                 it.id !in held && (it.id in round.refused || it.id in round.changed || sameVersion(it, round.known[it.id]))
-            }
+            } || journal.conflictDependencies.any { (sourceId, edge) -> sourceId !in held && isUnfinished(sourceId, edge) }
         }
     }
+
+    /**
+     * Whether a copy of the conflict has not arrived, or its source still goes out without the losing
+     * version. An edge whose source nobody has any more waits for nothing this device could send.
+     */
+    private fun isUnfinished(sourceId: UUID, edge: SyncJournal.ConflictDependency): Boolean =
+        !edge.copiesAccepted || journal.entry(sourceId) != null || base.envelope(sourceId) != null
 
     /** The library as it is now, projected against everything the journal knows. */
     suspend fun readLibrary(): SyncLibrarySnapshot = library.snapshot(store.knowledge())
@@ -148,8 +155,8 @@ internal class Approvals {
     var deletion: RecoveryContext.MassDeletion? = null
 
     /**
-     * The stop [deletion] was approved for. It stays on disk until the whole round is
-     * durable; otherwise a crash halfway would leave a smaller rest that no longer stops.
+     * The stop [deletion] was approved for. It stays on disk until all that was fetched is
+     * applied and durable; otherwise a crash halfway would leave a smaller rest that no longer stops.
      */
     var deletionInFlight: Halt? = null
 
@@ -159,10 +166,14 @@ internal class Approvals {
     /** The deletion stop that belongs to the round now running, whatever is allowed about it. */
     val deletionReview: Halt? get() = deletionInFlight ?: deletionRefresh
 
-    fun clear() {
-        reset = null
+    fun finishDeletion() {
         deletion = null
         deletionInFlight = null
         deletionRefresh = null
+    }
+
+    fun clear() {
+        reset = null
+        finishDeletion()
     }
 }
