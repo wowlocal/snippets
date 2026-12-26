@@ -36,7 +36,7 @@ import kotlin.test.assertTrue
  *
  * Swift runs its real engine, bridge, stores, vault and iCloud transport; only CKSyncEngine
  * is replaced (`CloudKit.swift` in the tool). On this side [SharedLibrary]'s Kotlin device
- * still stands in for the engine, which is being ported.
+ * stands in for the engine; `SwiftEngineInteropTest` does the same with the real one.
  */
 class ICloudInteropTest {
 

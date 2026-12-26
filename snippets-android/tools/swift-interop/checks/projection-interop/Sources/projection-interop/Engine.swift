@@ -1,8 +1,9 @@
 import Foundation
 @testable import SnippetsCore
 
-// The engine alone, for `EngineDifferentialTest`: devices whose library is a map of
-// envelopes, over one `InMemoryTransport` per world. Times come from the client, so both
+// The engine alone, for `SwiftEngineInteropTest`: devices whose library is a map of
+// envelopes, over one `InMemoryTransport` per world, or each over the shipping iCloud
+// transport into the client's fake service. Times come from the client, so both
 // implementations mint the same clocks.
 
 final class ValueLibrary: SyncLibraryAccess {
@@ -26,11 +27,13 @@ final class EngineWorld {
     let transport: InMemoryTransport
     private let root: URL
     private let sealer: SnippetCryptoSealer
+    private let iCloud: (origin: String, user: String)?
     private var devices: [String: EngineDevice] = [:]
 
-    init(root: URL, pageSize: Int, sealer: SnippetCryptoSealer) {
+    init(root: URL, pageSize: Int, sealer: SnippetCryptoSealer, iCloud: (origin: String, user: String)? = nil) {
         self.root = root
         self.sealer = sealer
+        self.iCloud = iCloud
         transport = InMemoryTransport(pageSize: pageSize)
         try? FileManager.default.removeItem(at: root)
     }
@@ -39,7 +42,14 @@ final class EngineWorld {
         if let device = devices[name] { return device }
         let folder = root.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let device = EngineDevice(name: name, folder: folder, transport: transport, sealer: sealer)
+        let connect: () throws -> any SyncTransport = { [transport, iCloud] in
+            guard let iCloud else { return transport }
+            // The checkpoint of the iCloud transport lies in the support folder that is selected.
+            Device.use(folder)
+            SnippetStorageLocations.createAllDirectories()
+            return try iCloudTransport(origin: iCloud.origin, user: iCloud.user)
+        }
+        let device = EngineDevice(name: name, folder: folder, connect: connect, sealer: sealer)
         devices[name] = device
         return device
     }
@@ -80,21 +90,21 @@ final class EngineDevice {
     let library = ValueLibrary()
     private let name: String
     private let folder: URL
-    private let transport: InMemoryTransport
+    private let connect: () throws -> any SyncTransport
     private let sealer: SnippetCryptoSealer
     private var engine: SyncEngine?
 
-    init(name: String, folder: URL, transport: InMemoryTransport, sealer: SnippetCryptoSealer) {
+    init(name: String, folder: URL, connect: @escaping () throws -> any SyncTransport, sealer: SnippetCryptoSealer) {
         self.name = name
         self.folder = folder
-        self.transport = transport
+        self.connect = connect
         self.sealer = sealer
     }
 
-    private func current() -> SyncEngine {
+    private func current() throws -> SyncEngine {
         if let engine { return engine }
         let made = SyncEngine(
-            transport: transport, library: library, sealer: sealer, device: name,
+            transport: try connect(), library: library, sealer: sealer, device: name,
             baseURL: folder.appendingPathComponent("base.json"),
             journalURL: folder.appendingPathComponent("journal.json"),
             stateURL: folder.appendingPathComponent("state.json"),
@@ -105,20 +115,21 @@ final class EngineDevice {
         return made
     }
 
-    func put(_ envelope: SyncEnvelope) {
+    func put(_ envelope: SyncEnvelope) throws {
         library.envelopes[envelope.id] = envelope
-        current().cancelUserInitiatedDeletions([envelope.id])
+        try current().cancelUserInitiatedDeletions([envelope.id])
     }
 
-    func remove(_ id: UUID, noted: Bool) {
+    func remove(_ id: UUID, noted: Bool) throws {
         library.envelopes[id] = nil
-        if noted { current().noteUserInitiatedDeletions([id]) }
+        if noted { try current().noteUserInitiatedDeletions([id]) }
     }
 
     func restart() { engine = nil }
 
     func sync(now: Date, followUps: Int) async throws -> Object {
-        let engine = current()
+        let engine = try current()
+        Device.use(folder)
         engine.now = { now }
         engine.followUpRoundsAfterSettledOffers = followUps
         let state: String = switch await engine.sync(bypassingBackoff: true) {

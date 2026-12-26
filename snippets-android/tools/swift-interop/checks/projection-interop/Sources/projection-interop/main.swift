@@ -4,8 +4,8 @@ import Foundation
 // projection-interop <work directory>
 //
 // Reads one JSON object per line and answers each with one line; see `handle`. An error
-// answers `{"error": <Type.case>}` and the tool goes on. The Kotlin test
-// (`ProjectionInteropTest`) is the only client.
+// answers `{"error": <Type.case>}` and the tool goes on. The clients are three Kotlin tests:
+// `ProjectionInteropTest`, `ICloudInteropTest` and `SwiftEngineInteropTest`.
 
 guard CommandLine.arguments.count == 2 else {
     FileHandle.standardError.write(Data("usage: projection-interop <work directory>\n".utf8))
@@ -112,7 +112,8 @@ func handle(_ request: Object) async throws -> Object {
     // The engine alone, on plain values.
     case "world":
         world = EngineWorld(
-            root: work.appendingPathComponent("world", isDirectory: true), pageSize: request["pageSize"] as? Int ?? 100, sealer: sealer)
+            root: work.appendingPathComponent("world", isDirectory: true), pageSize: request["pageSize"] as? Int ?? 100, sealer: sealer,
+            iCloud: try request.optionalString("iCloudOrigin").map { ($0, try request.string("iCloudUser")) })
         return [:]
     case "engineFaults": try world.configure(request); return [:]
     case "engineBackend": return try world.backend()
