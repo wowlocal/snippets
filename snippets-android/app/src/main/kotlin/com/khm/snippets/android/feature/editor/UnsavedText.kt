@@ -90,6 +90,7 @@ class UnsavedTexts(
  *
  * The next editor shows a body that an earlier one left. Typing that goes on with it takes its place;
  * typing that replaces it does not end it, as if it came from another device: the vault then has both.
+ * Only one of several open editors shows the body ([shownIn]), so none types over what another has saved.
  *
  * What ends the plaintext in each field is a table in `docs/design/screens-secure.md` §3.2; a new field
  * goes there and into `PlaintextInMemoryTest`.
@@ -104,6 +105,9 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
 
         /** The vault is about to lock. What is typed after this could not be saved any more. */
         fun onLocking()
+
+        /** The secure body leaves this one's screen: another editor has opened, or reveals it. */
+        fun onShownElsewhere() = Unit
         fun onNotice(notice: EditorNotice)
     }
 
@@ -114,6 +118,9 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
     /** Those that are open, the newest last: the one before it may still be on its way out. */
     private val editors = ArrayList<Editor>()
     private val editor: Editor? get() = editors.lastOrNull()
+
+    /** The one that reveals or shows the secure body, or did last: [body] was typed there. */
+    private var shownIn: Editor? = null
 
     /** Typed and not in the library yet. */
     var pending = SnippetEdit()
@@ -213,14 +220,17 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
             editError = null
             bodyError = null
         }
-        leaveBody()
+        showOnlyIn(null)
         forgetSavedLeftBody()
     }
 
-    /** From now on [body] is another editor's. */
-    private fun leaveBody() {
+    /** What the others typed and is not saved stays, as text that they have left. */
+    private fun showOnlyIn(next: Editor?) {
+        if (next != null && next === shownIn) return
+        shownIn = next
         body?.let(leftBodies::add)
         body = null
+        editors.filter { it !== next }.forEach(Editor::onShownElsewhere)
     }
 
     private fun tellEditors(tell: (Editor) -> Unit) = editors.toList().forEach(tell)
@@ -234,11 +244,12 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
         val wasNewest = this.editor === editor
         editors -= editor
         if (editors.isEmpty()) {
+            shownIn = null
             forgetSavedLeftBody()
-        } else if (wasNewest) {
-            // Back in the one before it, which must not type over what this one left.
-            leaveBody()
-            library.snapshot.value.entry(id)?.let { entry -> tellEditors { it.onEditSaved(entry) } }
+        } else {
+            // The others must not type over what this one left.
+            if (shownIn === editor) showOnlyIn(null)
+            if (wasNewest) library.snapshot.value.entry(id)?.let { entry -> tellEditors { it.onEditSaved(entry) } }
         }
         all.scope.launch {
             save()
@@ -398,8 +409,14 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
         lockedSince = null
     }
 
-    /** Before the saves of a reveal: what was saved until now is the stored body like any other. */
-    fun onRevealing() = forgetSavedLeftBody()
+    /** Before the saves of a reveal in [editor]: what was saved until now is the stored body like any other. */
+    fun onRevealing(editor: Editor) {
+        showOnlyIn(editor)
+        forgetSavedLeftBody()
+    }
+
+    /** Whether [editor] may show what it revealed: no other one has opened or revealed since. */
+    fun isShownIn(editor: Editor): Boolean = shownIn === editor
 
     /** The stored body is on the screen, in this [version]. */
     fun onRevealed(version: BodyVersion) {
@@ -424,12 +441,12 @@ class UnsavedText internal constructor(internal val id: UUID, private val all: U
                 savedLeftBody = left.text.takeIf { body == null && editor != null }
             }
             val text = body ?: return@withLock
-            val typing = editor
+            val typing = shownIn
             body = null
             bodyEditingSince = null
             val isStored = store(Writing(text, isLeft = false)) {
                 when {
-                    typing !== editor && editor != null -> if (leftBodies.isEmpty()) leftBodies += text
+                    typing !== shownIn && editor != null -> if (leftBodies.isEmpty()) leftBodies += text
                     body == null -> body = text
                 }
             }

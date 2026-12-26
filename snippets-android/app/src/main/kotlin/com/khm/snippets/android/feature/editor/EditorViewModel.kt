@@ -191,6 +191,8 @@ class EditorViewModel(
             securePanel = SecurePanelState.Locked()
         }
 
+        override fun onShownElsewhere() = wipeSecureBody()
+
         override fun onNotice(notice: EditorNotice) = showNotices(listOf(notice))
     }
     private val unsaved = unsavedTexts.open(id, unsavedEditor)
@@ -571,6 +573,7 @@ class EditorViewModel(
                         // It may have locked again since the owner answered.
                         vaultState !is VaultState.Unlocked ->
                             securePanel = SecurePanelState.Locked(reasonOf((vaultState as? VaultState.Locked)?.lastLock))
+                        !unsaved.isShownIn(unsavedEditor) -> securePanel = SecurePanelState.Locked()
                         else -> {
                             securePanel = SecurePanelState.Revealed(result.value)
                             effectChannel.send(EditorEffect.FocusSecureBody)
@@ -588,7 +591,7 @@ class EditorViewModel(
 
     /** What the last reveal left to save goes first: it still needs the version it was typed over. While it cannot, it is the body. */
     private suspend fun revealWithTyping(): VaultResult<String> {
-        unsaved.onRevealing()
+        unsaved.onRevealing(unsavedEditor)
         unsaved.saveBody()
         if (unsaved.shownBody != null) {
             // Not [SecureVault.reveal]: the entry may be gone, and this brings it back.

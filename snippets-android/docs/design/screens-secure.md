@@ -116,23 +116,36 @@ is on, once for each snippet it happened to, or once for all of them at the next
 text is gone without a word.
 
 **Plaintext in memory** *(Android)*. Every field that can hold a body, and what ends it. The first seven are
-`UnsavedText`'s, one per snippet, the rest the editor's. `PlaintextInMemoryTest` checks the table and fails when
-`UnsavedText` gets a field that is not in it. "Stays" means that it is offered further on.
+`UnsavedText`'s, one per snippet, the rest the editor's. Of several open editors only the last to reveal it shows the
+secure body: when another one opens, or reveals it, the panel of the first locks and its typing becomes a left body.
+`PlaintextInMemoryTest` checks the table and fails when `UnsavedText` gets a field that is not in it. "Stays" means that it is offered further on.
 
 | Field | Saved | Refused | Lock | 30 minutes after it | Deleted here | Deleted elsewhere | Next editor | Editor left |
 |---|---|---|---|---|---|---|---|---|
 | `body`: typed, not in the vault | ends | stays | tried once more; stays, unseen | ends, with the notice | ends | stays; saving it brings the snippet back | becomes a left body | stays |
 | `leftBodies`: the same of earlier editors | ends, or becomes `savedLeftBody` if an editor is open that has typed nothing yet | stays | as `body` | as `body` | ends | as `body` | shown by it; ends if it types on in the text, stays if it types something else | stays |
-| `savedLeftBody`: in the vault, kept to see whether the next keystroke goes on with it | is saved | – | ends | gone since the lock | ends | ends | ends; also with a keystroke or the next reveal | ends |
+| `savedLeftBody`: in the vault, kept to see whether the next keystroke goes on with it | is saved | – | ends | gone since the lock | ends | ends | ends; also with a keystroke or the next reveal ² | ends |
 | `writing`: on its way into the vault | ends, or becomes `savedLeftBody` | goes back | the lock waits for the answer | gone since the lock | ends with the answer | ends with the answer | ends with the answer | ends with the answer |
 | `pending.content`: typed into an ordinary body | ends | stays | if the snippet is secure by now: into the vault, else an ordinary copy with the notice; ends | gone since the lock ¹ | ends | stays; brings the snippet back | shown by it | stays |
 | `saving.content`: on its way into the library | ends | goes back | ends with the answer | – | ends with the answer | ends with the answer | ends with the answer | ends with the answer |
 | `agreed.content`: the ordinary body that was typed over | is the library's; empty for a secure snippet | stays with `pending` | ends with `pending` | gone since the lock ¹ | ends | stays with `pending` | stays | ends with the holder |
-| `securePanel` | stays, revealed | stays | ends | – | ends | ends | its own | ends |
+| `securePanel` | stays, revealed | stays | ends | – | ends | ends | ends; its own after a reveal | ends |
+| the text field on screen: its text, what the keyboard is connected to, and its undo history with what was deleted from it (up to 100,000 characters), a secure body | stay | stay | end with the next frame, also in the background | – | end | end | end; its own after a reveal | end |
+| the same, an ordinary body | stay; end as soon as the snippet is secure | | | | end with the editor | end with the editor | its own | end with the editor |
 | `bodyField`, `replacedBodies`, title, preview, keyword advice: an ordinary body | stay; empty as soon as the snippet is secure | | | | end with the editor | end with the editor | its own | end with the editor |
 
 ¹ Not limited while the library itself cannot be read (`Library Recovery Required`): then nobody knows yet whether the snippet is secure,
-and it is the only copy of ordinary text. A reveal in progress passes the body on without keeping it, and asks right
+and it is the only copy of ordinary text.
+
+² A reveal ends what was saved before it. What the reveal itself has to save, because the vault had not taken it yet, is
+the body it shows, and stays until the first keystroke, the lock or the end of the editor: replaced text is a version of
+its own only as long as the first keystroke can be compared with it.
+
+Compose keeps the undo history in the composition and nowhere else, not in the saved state either: it goes when the
+field does, and a field that comes back starts with none (`SecureBodyPanelTest`, `SecureBodyBehindTheAppTest`,
+`EditorFlowTest`). Like every text here it is not overwritten, only not referred to any more.
+
+A reveal in progress passes the body on without keeping it, and asks right
 before showing it whether the vault is still open. An editor that has been left is not referred to any more; when its
 memory is reused is up to the runtime.
 
