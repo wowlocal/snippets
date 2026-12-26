@@ -218,7 +218,11 @@ internal class SimulatedWorld(
             val source = if (id in known || id in fetchedKnowledge) null else ConflictCopies.conflictCopyProvenance(envelope)?.sourceId
             known[id] = knows(source ?: id) + fetchedKnowledge[source ?: id].orEmpty()
             unrecorded.add(id)
-            if (source != null) freshCopies.add(id)
+            if (source != null) {
+                freshCopies.add(id)
+                // It goes out as it was made, also when the user changes it before anybody reads it.
+                knowledge.getOrPut(id to envelope.envelopeHash()) { knows(id) }
+            }
         }
 
         /** What the versions this round fetched knew. */

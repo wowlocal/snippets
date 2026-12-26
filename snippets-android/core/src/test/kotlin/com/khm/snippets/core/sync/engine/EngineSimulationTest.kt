@@ -144,7 +144,8 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun threeDevices() = simulate("three devices", 3, SimulatedWorld.Options(), steps = 20..60, known = listOf(11714))
 
-    @Test fun threeDevicesWithAVault() = simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60)
+    @Test fun threeDevicesWithAVault() =
+        simulate("three devices, vault", 3, SimulatedWorld.Options(secure = true), steps = 20..60, known = listOf(214542))
 
     /** New accounts, replaced remote libraries, damaged checkpoints, new keys and lost library files. */
     @Test fun oneDeviceThroughResets() = simulate("one device, resets", 1, SimulatedWorld.Options(resets = true), steps = 15..40)
