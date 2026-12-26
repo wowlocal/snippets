@@ -275,16 +275,24 @@ class LibraryStore(
     // Changing
 
     /**
-     * Creates an enabled snippet without a keyword at the front of the library.
+     * Creates a snippet at the front of the library: enabled and without a keyword, unless a
+     * reviewed creation link brings one (then `isEnabled` is false, in the same step).
      *
      * With nothing in it, it is a blank draft: it is remembered so that asking again gives
      * the same one while it is still blank, and so that [discardBlankDraft] can take it out.
      */
-    suspend fun create(name: String = "", content: String = "", tags: List<String> = emptyList()): StoreResult<UUID> =
+    suspend fun create(
+        name: String = "",
+        content: String = "",
+        tags: List<String> = emptyList(),
+        keyword: String = "",
+        isEnabled: Boolean = true,
+    ): StoreResult<UUID> =
         change {
             val time = now()
-            val snippet = Snippet(name = name, keyword = "", content = content, tags = tags, createdAt = time, updatedAt = time)
-                .wellFormed()
+            val snippet = Snippet(
+                name = name, keyword = keyword, content = content, tags = tags, isEnabled = isEnabled, createdAt = time, updatedAt = time,
+            ).wellFormed()
             if (snippet.isBlankDraft) currentBlankDraft()?.let { return@change success(it.id) }
             history.willAct(snippets)
             blankDraft = if (snippet.isBlankDraft) BlankDraft(snippet.id, history.depth, history.top) else null

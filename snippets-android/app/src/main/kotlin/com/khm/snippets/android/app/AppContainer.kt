@@ -1,12 +1,14 @@
 package com.khm.snippets.android.app
 
 import android.content.Context
+import android.os.StrictMode
 import android.os.SystemClock
 import android.text.format.DateFormat
 import com.khm.snippets.android.data.AppSettings
 import com.khm.snippets.android.data.DiagnosticsArchive
 import com.khm.snippets.android.data.FileDiagnosticsArchive
 import com.khm.snippets.android.data.KeywordAdvisor
+import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryBackup
 import com.khm.snippets.android.data.LibraryQueryEngine
 import com.khm.snippets.android.data.LibraryRepository
@@ -18,8 +20,6 @@ import com.khm.snippets.android.data.VaultLockCause
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.core.CoreLibraryQueryEngine
 import com.khm.snippets.android.data.core.CoreSnippetResolver
-import com.khm.snippets.android.data.fake.FakeBackends
-import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.feature.shared.LibraryCommands
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
 import com.khm.snippets.android.feature.shared.SnippetOperations
@@ -36,10 +36,8 @@ import com.khm.snippets.android.platform.ClipboardService
 import com.khm.snippets.android.platform.DeviceVaultAuthenticator
 import com.khm.snippets.android.platform.DiagnosticsObserver
 import com.khm.snippets.android.platform.Documents
-import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.android.platform.IcuDateRenderer
 import com.khm.snippets.android.platform.PlatformInfo
-import com.khm.snippets.android.platform.PreferencesAppSettings
 import com.khm.snippets.android.platform.ResumedActivity
 import com.khm.snippets.android.platform.ScreenCaptureState
 import com.khm.snippets.android.platform.ShareSheet
@@ -58,28 +56,24 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
  * The app's object graph, built once per process by [com.khm.snippets.android.SnippetsApplication]
  * (manual DI). Everything screens use is reached through here and typed by its contract.
  *
- * SEAM: [library], [vault], [backup] and [sync] are fakes ([fakes]) until the library store, the
- * vault store and the sync coordinator of `:core` are wired. Everything else is real:
- * [authenticator], [settings], [diagnostics], [vaultKeys], [secrets], [documents], the clipboard,
- * [resolver], [keywordAdvisor] and [newQueryEngine]. `docs/app-architecture.md` lists what a
- * replacement must provide.
- *
- * @param hermetic Tests: the scripted authenticator, settings and diagnostics in memory, nothing
- *   left behind on the device.
+ * @param memoryDiagnostics Tests: a log in memory. By default the app's log on disk.
+ * @param makeBackends What stands behind the data contracts. The app never passes anything:
+ *   fakes exist in debug builds only (`FakeAppBackends`).
  */
 class AppContainer(
     context: Context,
     val dispatchers: AppDispatchers = AppDispatchers(),
-    hermetic: Boolean = false,
+    memoryDiagnostics: AppDiagnostics? = null,
+    makeBackends: (AppServices) -> AppBackends = { CoreBackends(it) },
 ) {
     private val appContext = context.applicationContext
-    private var launchApplied = false
 
     /** Outlives every screen: undo, clipboard timers, final saves of a closed editor. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatchers.main)
@@ -95,17 +89,17 @@ class AppContainer(
     val resumedActivity = ResumedActivity()
     val overlays = Overlays()
     val incoming = IncomingRequests()
+    val pendingEdits = PendingEdits()
 
     /** The activity window has focus: only then does Android answer a clipboard read. */
     val windowFocus = MutableStateFlow(false)
 
-    private val scriptedAuthenticator = FakeDeviceAuthenticator()
-    private val memoryDiagnostics = FakeDiagnosticsArchive()
-    private val diagnosticsLog = if (hermetic) {
+    private val privateFolder = privateFolder(appContext)
+    private val diagnosticsLog = if (memoryDiagnostics != null) {
         null
     } else {
         DiagnosticsFileLog(
-            folder = File(appContext.noBackupFilesDir, DIAGNOSTICS_FOLDER),
+            folder = File(privateFolder, DIAGNOSTICS_FOLDER),
             app = app.forDiagnostics(),
             // One writer thread, kept free of the shared pools: log lines stay in order.
             executor = dispatchers.io.limitedParallelism(1).asExecutor(),
@@ -114,31 +108,35 @@ class AppContainer(
     }
 
     /** Where every layer records its typed events (`core.diagnostics`). */
-    val diagnostics: Diagnostics = diagnosticsLog ?: memoryDiagnostics
-    val diagnosticsArchive: DiagnosticsArchive = diagnosticsLog?.let { FileDiagnosticsArchive(it, dispatchers.io) } ?: memoryDiagnostics
+    val diagnostics: Diagnostics = diagnosticsLog ?: checkNotNull(memoryDiagnostics).sink
+    val diagnosticsArchive: DiagnosticsArchive =
+        diagnosticsLog?.let { FileDiagnosticsArchive(it, dispatchers.io) } ?: checkNotNull(memoryDiagnostics).archive
 
-    /** The system prompt; `ui-testing-auth` and [hermetic] tests answer it from a script. */
+    /** The system prompt; a test can put a scripted one in its place. */
     val authenticator = AppAuthenticator(
         system = BiometricDeviceAuthenticator(appContext, resumedActivity, dispatchers.main),
-        scripted = scriptedAuthenticator,
         clock = clock,
         diagnostics = diagnostics,
-        usesScripted = hermetic,
     )
 
     /** For `core.vault`: where the vault key lives, and the prompt in front of it. */
-    val vaultKeys: VaultKeyStore by lazy { KeystoreVaultKeyStore(appContext, diagnostics) }
-    val vaultAuthenticator: DeviceVaultAuthenticator by lazy { DeviceVaultAuthenticator(authenticator) }
+    private val lazyVaultKeys = lazy<VaultKeyStore> { KeystoreVaultKeyStore(appContext, diagnostics) }
+    val vaultKeys: VaultKeyStore by lazyVaultKeys
+    val vaultAuthenticator = DeviceVaultAuthenticator(authenticator)
 
     /** For sync: library keys and tokens that background work reads without the owner. */
     val secrets: SecretStore by lazy { KeystoreSecretStore(appContext, diagnostics) }
 
-    val fakes = FakeBackends(appScope, clock, authenticator = scriptedAuthenticator, prompt = authenticator, diagnostics = memoryDiagnostics)
-    val settings: AppSettings = if (hermetic) fakes.settings else PreferencesAppSettings(appContext)
-    val library: LibraryRepository get() = fakes.library
-    val vault: SecureVault get() = fakes.vault
-    val backup: LibraryBackup get() = fakes.backup
-    val sync: SyncController get() = fakes.sync
+    internal val backends: AppBackends = makeBackends(
+        AppServices(
+            appContext, privateFolder, dispatchers, appScope, clock, diagnostics, authenticator, vaultAuthenticator, lazyVaultKeys,
+        ),
+    )
+    val settings: AppSettings get() = backends.settings
+    val library: LibraryRepository get() = backends.library
+    val vault: SecureVault get() = backends.vault
+    val backup: LibraryBackup get() = backends.backup
+    val sync: SyncController get() = backends.sync
 
     val resolver: SnippetResolver = CoreSnippetResolver(IcuDateRenderer.current { DateFormat.is24HourFormat(appContext) })
     val keywordAdvisor: KeywordAdvisor = CoreKeywordAdvisor()
@@ -162,46 +160,63 @@ class AppContainer(
     val libraryCommands = LibraryCommands()
     val transfers = TransferRequests()
 
+    /** The library and the settings are here: the first frame shows what it will go on showing. */
+    val isReady: Boolean
+        get() = settings.isLoaded.value && library.snapshot.value.availability != LibraryAvailability.Loading
+
     init {
         diagnostics.record(DiagnosticEvent.AppStarted(app.forDiagnostics(), syncEnabled = sync.status.value.isEnabled))
         if (diagnosticsLog != null) appScope.launch(dispatchers.io) { diagnosticsLog.refreshSummary() }
         appScope.launch { DiagnosticsObserver(diagnostics).observe(vault.state, sync.status) }
     }
 
+    /** Starts loading the library. Once, right after the container is built. */
+    fun open() = backends.open()
+
+    private var wasLaunched = false
+
     /**
-     * Applies the launch extras of the first activity of this process. Later activities (a
+     * True for the first activity of this container, whose launch extras count. Later ones (a
      * configuration change, a restore after process death with the same intent) change nothing.
      */
-    fun applyLaunchOptions(options: LaunchOptions) {
-        if (launchApplied) return
-        launchApplied = true
-        options.authAnswer?.let {
-            scriptedAuthenticator.answer = it
-            authenticator.usesScripted = true
-        }
-        options.seed?.let(fakes::seed)
-        options.secureClipSeconds?.let { clipboard.secureClipLifetimeMillis = it * MILLIS_PER_SECOND }
-        if (options.resetHints) appScope.launch { settings.resetHints() }
-    }
+    internal fun beginLaunch(): Boolean = !wasLaunched.also { wasLaunched = true }
 
     fun onAppForegrounded() {
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.BECAME_ACTIVE))
-        // The screen lock may have been set or removed in system settings meanwhile.
-        fakes.vault.refresh()
+        appScope.launch { backends.onForegrounded() }
     }
 
-    /** The app left the foreground: pending writes are flushed and the vault locks. */
+    /**
+     * The app left the foreground: what is typed goes into the library and onto the disk, the vault
+     * saves and locks, and sync gets its last chance.
+     */
     fun onAppBackgrounded() {
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.ENTERED_BACKGROUND))
+        // API 28-29: the screen-lock step of a prompt stops our activity, and nobody left.
+        val hasLeft = !authenticator.isPromptAnActivity
         appScope.launch {
-            library.flush()
-            // API 28-29: the screen-lock step of a prompt stops our activity, and nobody left.
-            if (!authenticator.isPromptAnActivity) vault.lock(VaultLockCause.LeftApp)
+            pendingEdits.saveAll()
+            val saving = launch { library.flush() }
+            // A disk that does not answer must not keep secrets on the screen.
+            withTimeoutOrNull(FLUSH_PATIENCE_MILLIS) { saving.join() }
+            if (hasLeft) vault.lock(VaultLockCause.LeftApp)
+            saving.join()
+            backends.onLibrarySaved()
         }
     }
 
     private companion object {
-        const val MILLIS_PER_SECOND = 1_000L
         const val DIAGNOSTICS_FOLDER = "Diagnostics/Logs"
+        const val FLUSH_PATIENCE_MILLIS = 2_000L
+
+        /** One `stat` that everything else is built on; the only disk access allowed on the main thread. */
+        fun privateFolder(context: Context): File {
+            val before = StrictMode.allowThreadDiskWrites()
+            try {
+                return context.noBackupFilesDir
+            } finally {
+                StrictMode.setThreadPolicy(before)
+            }
+        }
     }
 }

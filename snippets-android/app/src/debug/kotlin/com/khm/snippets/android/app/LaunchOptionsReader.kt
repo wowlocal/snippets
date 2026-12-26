@@ -21,7 +21,7 @@ object LaunchOptionsReader {
         if (intent == null) return LaunchOptions.Default
         return LaunchOptions(
             seed = if (intent.getStringExtra(EXTRA_DEMO_SEED) == DEMO_STANDARD) DemoLibrary.standard() else null,
-            resetHints = intent.getBooleanExtra(EXTRA_RESET, false),
+            reset = intent.getBooleanExtra(EXTRA_RESET, false),
             authAnswer = when (intent.getStringExtra(EXTRA_AUTH)) {
                 "approve" -> AuthResult.Success
                 "cancel" -> AuthResult.Cancelled

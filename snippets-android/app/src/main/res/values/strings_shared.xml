@@ -29,7 +29,10 @@
     <string name="error_generic">Something went wrong. Nothing was changed. Try again.</string>
     <string name="error_snippet_missing">The snippet no longer exists.</string>
     <string name="error_library_recovery_required">The ordinary snippet library could not be read and remains preserved. Import a complete Snippets JSON export to recover it.</string>
-    <string name="error_library_write_failed">The change is kept on this device, but it could not be saved yet. Snippets keeps trying.</string>
+    <string name="error_library_write_failed">Your changes are still open in Snippets, but they could not be saved yet. Snippets keeps trying.</string>
+    <string name="error_library_storage">This device’s storage is full or not available. Your changes are still open in Snippets, which keeps trying. Free some space before you close it.</string>
+    <string name="error_library_file_damaged">The library file can’t be read any more, so nothing is written over it. Your changes are still open in Snippets. Export them before you close it.</string>
+    <string name="error_library_not_writable">One snippet can’t be written to the library file. Your changes are still open in Snippets. Copy what you need before you close it.</string>
     <string name="error_vault_locked">The vault is locked.</string>
     <string name="error_vault_no_key">No vault key is available on this device.</string>
     <string name="error_vault_key_not_on_device">The key for your secure snippets is not on this device yet. Restore it with your recovery key under Secure Snippets, or, for a Git library, choose Set Up Secure Snippets in the Git repository screen.</string>
@@ -37,6 +40,7 @@
     <string name="error_vault_newer_metadata">This secure snippet contains metadata from a newer version. Update Snippets before making it ordinary.</string>
     <string name="error_vault_keyword_exists">That keyword already exists.</string>
     <string name="error_vault_invalid_text">The secure snippet does not contain valid text.</string>
+    <string name="error_vault_write_failed">It could not be saved on this device. Nothing was changed. Try again, and free some space if the storage is full.</string>
     <string name="error_vault_sync_is_on">Turn off sync first.</string>
     <string name="error_auth_not_approved">Snippets couldn’t confirm it’s you. Nothing was changed.</string>
     <string name="error_recovery_key_typo">That recovery key has a typo in it.</string>
@@ -74,6 +78,7 @@
     <string name="snackbar_secure_deleted">Secure snippet deleted.</string>
     <string name="snackbar_deleted_elsewhere">“%1$s” was deleted on another device.</string>
     <string name="snackbar_syncing">Syncing…</string>
+    <string name="snackbar_still_unreadable">The library still can’t be read. Import a complete export first.</string>
     <string name="snackbar_connecting">Connecting to %1$s…</string>
     <string name="snackbar_copied_share_link">Copied share link.</string>
     <string name="snackbar_made_secure">The body is now in the encrypted vault.</string>

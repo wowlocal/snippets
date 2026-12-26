@@ -88,6 +88,9 @@ sealed interface VaultError {
 
     /** Removing the vault is refused while sync is on. */
     data object SyncIsOn : VaultError
+
+    /** The change could not be written to storage. Nothing was changed. */
+    data object WriteFailed : VaultError
     data object Unknown : VaultError
 }
 
@@ -173,7 +176,10 @@ interface SecureVault {
      */
     suspend fun lock(cause: VaultLockCause = VaultLockCause.Manual)
 
-    /** Registers work to run right before every lock. Close the handle to unregister. */
+    /**
+     * Registers work to run right before every lock, on the main thread, while [updateBody] still
+     * works. Close the handle to unregister.
+     */
     fun addPreLockHook(hook: suspend () -> Unit): AutoCloseable
 }
 

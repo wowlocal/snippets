@@ -39,9 +39,11 @@ import androidx.compose.ui.semantics.semantics
 import com.khm.snippets.android.R
 import com.khm.snippets.android.feature.shared.AppDialogHost
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
+import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.WidthClass
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.ui.components.NewSnippetFab
+import com.khm.snippets.android.ui.components.ErrorBanner
 import com.khm.snippets.android.ui.components.SecureCopyCountdown
 import com.khm.snippets.android.ui.components.SnippetsSnackbarHost
 import com.khm.snippets.android.ui.model.CountdownUi
@@ -115,6 +117,7 @@ fun LibraryScreen(
                     .background(if (scrolled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface),
                 contentModifier = contentWidth,
             )
+            state.saveError?.let { ErrorBanner(it.resolve(), LibraryTags.SAVE_ERROR) }
             if (countdown != null) {
                 SecureCopyCountdown(state = countdown, onClearNow = actions::onClearClipboardNow)
             }

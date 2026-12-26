@@ -13,6 +13,13 @@
             android:theme="@style/Theme.Snippets"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Edits a throwaway library until scripts/kill-soak.sh kills it. Exported for adb. -->
+        <activity
+            android:name=".testing.SoakActivity"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.Snippets" />
+
         <!-- The secret store in a second process, for the process-death test. -->
         <provider
             android:name=".testing.SecretProbeProvider"

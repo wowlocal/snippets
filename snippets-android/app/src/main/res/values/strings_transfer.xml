@@ -101,5 +101,7 @@
     <string name="import_conflict_keyword_secure">“%1$s” uses keyword \\%2$s, which belongs to the secure snippet “%3$s”.</string>
     <string name="import_conflict_keyword_taken">“%1$s” matches the existing ID of “%2$s”, but keyword \\%3$s belongs to “%4$s”.</string>
     <string name="import_conflict_secure_id">The secure snippet “%1$s” has the same ID as the ordinary snippet “%2$s”.</string>
+    <string name="import_conflict_belongs_to_secure">Keyword \\%1$s belongs to the secure snippet “%2$s”.</string>
+    <string name="import_conflict_belongs_to_ordinary">Keyword \\%1$s belongs to the ordinary snippet “%2$s”.</string>
     <string name="import_conflict_secure_keyword">The secure snippet “%1$s” uses keyword \\%2$s, which belongs to “%3$s”.</string>
 </resources>

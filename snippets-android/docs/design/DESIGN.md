@@ -368,7 +368,8 @@ All text pairs used by this spec are ≥ 4.5:1. `outlineVariant` (1.62 / 1.97) i
 
 - Launcher: adaptive icon; foreground = the existing artwork (`app/src/main/res/drawable-nodpi/snippets_app_icon.png`, redrawn to fit the 66 dp safe zone), background `#080711`, monochrome layer from `ic_launcher_monochrome.xml`.
 - Splash (`Theme.Snippets.Starting`, `androidx.core:core-splashscreen`): background `#FCF8FD` light, `#141316` dark; icon = launcher foreground on its `#080711` disc; no branding image; exit = default fade, 200 ms. (The old `#FFF8F4` / `#101114` splash colours are retired with the terracotta scheme.)
-- Status and navigation bars: transparent; icon appearance follows the theme (`enableEdgeToEdge()` with `SystemBarStyle.auto`).
+- Status and navigation bars: transparent, without the system’s contrast scrim; icon appearance follows the **app’s** theme, not the system’s (`SystemBars` in `SnippetsApp.kt`). `SystemBarStyle.auto` drew a light strip behind three-button navigation when the app was dark on a light system.
+- The window background before the first frame is `surface` (light and dark resources).
 
 ---
 

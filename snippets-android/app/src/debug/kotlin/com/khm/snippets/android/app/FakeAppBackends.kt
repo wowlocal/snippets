@@ -1,0 +1,53 @@
+package com.khm.snippets.android.app
+
+import android.content.Context
+import com.khm.snippets.android.data.AppSettings
+import com.khm.snippets.android.data.LibraryBackup
+import com.khm.snippets.android.data.LibraryRepository
+import com.khm.snippets.android.data.SecureVault
+import com.khm.snippets.android.data.SyncController
+import com.khm.snippets.android.data.fake.FakeBackends
+import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
+import com.khm.snippets.android.platform.FakeDeviceAuthenticator
+import com.khm.snippets.android.platform.PreferencesAppSettings
+
+/** The library in memory, for the debug demo and for tests that are about screens. Debug builds only. */
+class FakeAppBackends(services: AppServices, diagnostics: FakeDiagnosticsArchive, authenticator: FakeDeviceAuthenticator, hermetic: Boolean) : AppBackends {
+    val fakes = FakeBackends(
+        services.scope, services.clock, authenticator = authenticator, prompt = services.authenticator, diagnostics = diagnostics,
+    )
+    override val settings: AppSettings =
+        if (hermetic) fakes.settings else PreferencesAppSettings(services.context, services.scope, services.dispatchers.io)
+    override val library: LibraryRepository get() = fakes.library
+    override val vault: SecureVault get() = fakes.vault
+    override val backup: LibraryBackup get() = fakes.backup
+    override val sync: SyncController get() = fakes.sync
+
+    override fun open() = Unit
+
+    override suspend fun onForegrounded() = fakes.vault.refresh()
+
+    override suspend fun onLibrarySaved() = Unit
+}
+
+/** The fakes behind this container, or null when it has a real library. */
+val AppContainer.fakesOrNull: FakeBackends? get() = (backends as? FakeAppBackends)?.fakes
+
+val AppContainer.fakes: FakeBackends get() = checkNotNull(fakesOrNull) { "this container has a real library" }
+
+/** A container on fakes with scripted authentication: with [hermetic], nothing is left behind on the device. */
+@Suppress("ktlint:standard:function-naming", "FunctionName")
+fun AppContainer(context: Context, dispatchers: AppDispatchers = AppDispatchers(), hermetic: Boolean): AppContainer {
+    val diagnostics = FakeDiagnosticsArchive()
+    val authenticator = FakeDeviceAuthenticator()
+    val container = AppContainer(
+        context,
+        dispatchers,
+        memoryDiagnostics = if (hermetic) AppDiagnostics(diagnostics, diagnostics) else null,
+    ) { FakeAppBackends(it, diagnostics, authenticator, hermetic) }
+    if (hermetic) container.authenticator.scripted = authenticator
+    return container
+}
+
+/** `demo-seed`: the system prompt stays, unless `ui-testing-auth` says otherwise. */
+internal fun demoContainer(context: Context): AppContainer = AppContainer(context, hermetic = false)
