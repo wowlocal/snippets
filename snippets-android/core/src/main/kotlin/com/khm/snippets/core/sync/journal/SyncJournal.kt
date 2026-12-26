@@ -449,8 +449,9 @@ class SyncJournal private constructor(
      *
      * An edit or a deletion is one of the version the user saw, also when [confirmed] does not
      * have it yet: the process may have died after that version was written to the library. The
-     * entry keeps it ([Entry.seen]) until the base has it or something later. Swift takes the change for one of the version before: a deleted snippet comes
-     * back on every device, and an edit makes a conflict with what it was made of.
+     * entry keeps it ([Entry.seen]) until the base has it or something later. Swift takes the
+     * change for one of the version before: a deleted snippet comes back on every device, and an
+     * edit makes a conflict with what it was made of.
      *
      * @param local what this device has under the id.
      * @param offeredThisRound what this round submitted under the id, in case the journal

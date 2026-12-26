@@ -43,7 +43,8 @@ internal fun JournalDraft.resetWithinLibrary(
     transformEntries { entry ->
         val id = entry.desired.id
         // A reset that is repeated after a crash finds an empty base, and the facts here.
-        val known = arrived(arriving, current[id]) ?: (before[id]?.knownVersion(confirmed.envelope(id)) ?: confirmed.envelope(id)) ?: before[id]?.preReviewMergeAncestor
+        val agreed = confirmed.envelope(id)
+        val known = arrived(arriving, current[id]) ?: before[id]?.knownVersion(agreed) ?: agreed ?: before[id]?.preReviewMergeAncestor
         val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
         entry.withReview(
             ancestor = current[id], known = true,
@@ -178,8 +179,10 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val id = entry.desired.id
         val ancestor = reviewed.envelope(id)
         when {
-            ancestor != null ->
-                entry.withReview(ancestor, known = true, arrived(arriving, ancestor) ?: before[id]?.knownVersion(prior?.get(id)) ?: prior?.get(id), before[id]?.offered?.envelope)
+            ancestor != null -> {
+                val agreed = arrived(arriving, ancestor) ?: before[id]?.knownVersion(prior?.get(id)) ?: prior?.get(id)
+                entry.withReview(ancestor, known = true, agreed, before[id]?.offered?.envelope)
+            }
             // Repair reviewed an intact library, so the absence of a record that was known
             // before is a fact. A recovered library leaves it unknown.
             prior != null && (id in before || id in prior) ->
