@@ -25,6 +25,8 @@ import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import com.khm.snippets.android.feature.editor.EditorDestination
 import com.khm.snippets.android.feature.editor.EditorEmptyPane
+import com.khm.snippets.android.feature.git.GitDestination
+import com.khm.snippets.android.feature.icloud.ICloudDestination
 import com.khm.snippets.android.feature.library.LibraryDestination
 import com.khm.snippets.android.feature.secure.SecureSettingsDestination
 import com.khm.snippets.android.feature.settings.AboutSettingsDestination
@@ -34,9 +36,12 @@ import com.khm.snippets.android.feature.settings.DiagnosticsSettingsDestination
 import com.khm.snippets.android.feature.settings.NoticesDestination
 import com.khm.snippets.android.feature.settings.SettingsHighlight
 import com.khm.snippets.android.feature.settings.SettingsHomeDestination
+import com.khm.snippets.android.feature.sync.SyncReviewDestination
+import com.khm.snippets.android.feature.sync.SyncSettingsDestination
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.EditorRoute
 import com.khm.snippets.android.nav.LibraryRoute
+import com.khm.snippets.android.nav.OverlaySceneStrategy
 import com.khm.snippets.android.nav.Panes
 import com.khm.snippets.android.nav.PlaceholderScreen
 import com.khm.snippets.android.nav.Route
@@ -49,6 +54,7 @@ import com.khm.snippets.android.nav.SettingsRoute
 import com.khm.snippets.android.nav.SettingsSecureRoute
 import com.khm.snippets.android.nav.SettingsSyncCloudRoute
 import com.khm.snippets.android.nav.SettingsSyncGitRoute
+import com.khm.snippets.android.nav.SettingsSyncICloudRoute
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.nav.TwoPaneSceneStrategy
@@ -80,7 +86,7 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
         ),
-        sceneStrategies = listOf(twoPane, SinglePaneSceneStrategy()),
+        sceneStrategies = listOf(OverlaySceneStrategy(), twoPane, SinglePaneSceneStrategy()),
         transitionSpec = { sharedAxis(forward = true, slidePx, reducedMotion) },
         popTransitionSpec = { sharedAxis(forward = false, slidePx, reducedMotion) },
         entryProvider = entryProvider {
@@ -93,7 +99,7 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
             entry<SettingsRoute>(metadata = Panes.list(width = { it.settingsPaneWidth }, placeholder = { Box(Modifier.fillMaxSize()) })) {
                 SettingsHomeDestination(container, navigator, layout, highlight)
             }
-            settingsPane<SettingsSyncRoute>(back, layout)
+            entry<SettingsSyncRoute>(metadata = Panes.detail()) { SyncSettingsDestination(container, navigator, layout, highlight, back) }
             entry<SettingsSecureRoute>(metadata = Panes.detail()) { SecureSettingsDestination(container, navigator, layout, highlight, back) }
             entry<SettingsBackupRoute>(metadata = Panes.detail()) { BackupSettingsScreen(layout, highlight, container.transfers::send, back) }
             entry<SettingsAppearanceRoute>(metadata = Panes.detail()) { AppearanceSettingsDestination(container, layout, highlight, back) }
@@ -103,9 +109,11 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
             }
             // Pushed inside the detail pane, so they keep their Up arrow there.
             entry<SettingsNoticesRoute>(metadata = Panes.detail()) { NoticesDestination(container, layout, back) }
-            settingsPane<SettingsSyncGitRoute>(back, layout, nested = true)
+            entry<SettingsSyncGitRoute>(metadata = Panes.detail()) { GitDestination(container, navigator, layout, back) }
+            entry<SettingsSyncICloudRoute>(metadata = Panes.detail()) { ICloudDestination(container, navigator, layout, back) }
             settingsPane<SettingsSyncCloudRoute>(back, layout, nested = true)
-            entry<SyncReviewRoute> { PlaceholderScreen(it, onBack = back) }
+            // A dialog of its own over whatever screen opened it.
+            entry<SyncReviewRoute>(metadata = OverlaySceneStrategy.overlay()) { SyncReviewDestination(container, onClose = { navigator.close(it) }) }
         },
     )
 }

@@ -12,7 +12,9 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.app.BuildVariant
+import com.khm.snippets.android.app.AppleSignInTab
 import com.khm.snippets.android.app.IncomingIntents
+import com.khm.snippets.android.app.IncomingRequest
 import com.khm.snippets.android.app.SnippetsApp
 import com.khm.snippets.android.platform.ScreenCaptureMonitor
 import com.khm.snippets.android.platform.appShortcutFor
@@ -27,6 +29,7 @@ import com.khm.snippets.android.platform.keyboardShortcutGroup
 class MainActivity : FragmentActivity() {
     private val container: AppContainer get() = (application as SnippetsApplication).container
     private lateinit var captureMonitor: ScreenCaptureMonitor
+    private val appleSignIn = AppleSignInTab(this) { container.iCloudFlow }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -34,8 +37,9 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         BuildVariant.onLaunch(application as SnippetsApplication, intent)
         container.resumedActivity.follow(this)
+        appleSignIn.follow()
         // Recreated: the request of this intent was handled by the instance before.
-        if (savedInstanceState == null) IncomingIntents.read(intent)?.let(container.incoming::offer)
+        if (savedInstanceState == null) receive(intent)
         // Loading takes a moment; if it ever takes longer, the screen says so itself.
         val splashEnd = SystemClock.elapsedRealtime() + MAXIMUM_SPLASH_MILLIS
         splash.setKeepOnScreenCondition { !container.isReady && SystemClock.elapsedRealtime() < splashEnd }
@@ -46,7 +50,13 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        IncomingIntents.read(intent)?.let(container.incoming::offer)
+        receive(intent)
+    }
+
+    private fun receive(intent: Intent?) {
+        val request = IncomingIntents.read(intent) ?: return
+        // It answers a step that is running, so it does not wait for one to end.
+        if (request is IncomingRequest.ICloudCallback) container.iCloudFlow?.onCallback(request.address) else container.incoming.offer(request)
     }
 
     override fun onStart() {

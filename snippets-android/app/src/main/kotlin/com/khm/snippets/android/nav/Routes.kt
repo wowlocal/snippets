@@ -61,6 +61,12 @@ data object SettingsSyncGitRoute : SettingsDestination {
     override val routeName: String get() = "settings/sync/git"
 }
 
+/** Exists in builds with an Apple API token; elsewhere it leads to `settings/sync`. */
+@Serializable
+data object SettingsSyncICloudRoute : SettingsDestination {
+    override val routeName: String get() = "settings/sync/icloud"
+}
+
 @Serializable
 data object SettingsSyncCloudRoute : SettingsDestination {
     override val routeName: String get() = "settings/sync/cloud"
@@ -109,6 +115,7 @@ val RouteSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigurat
             subclass(SettingsRoute::class)
             subclass(SettingsSyncRoute::class)
             subclass(SettingsSyncGitRoute::class)
+            subclass(SettingsSyncICloudRoute::class)
             subclass(SettingsSyncCloudRoute::class)
             subclass(SettingsSecureRoute::class)
             subclass(SettingsBackupRoute::class)

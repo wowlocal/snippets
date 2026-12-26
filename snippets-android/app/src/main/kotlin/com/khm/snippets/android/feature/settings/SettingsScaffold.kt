@@ -5,8 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -30,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -91,6 +97,8 @@ fun FlashableRow(key: String, flashedKey: String?, content: @Composable (highlig
 /**
  * A pane of Settings: top bar, content column of at most 640 dp, snackbars. In two panes only a
  * pane pushed inside the detail pane has an Up arrow, and the list pane hosts the snackbars.
+ *
+ * @param backBlockedReason Why the pane cannot be left now; the Up arrow is disabled and says so.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +108,7 @@ fun SettingsPaneScaffold(
     layout: WindowLayout,
     onBack: () -> Unit,
     nested: Boolean = false,
+    backBlockedReason: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -120,24 +129,33 @@ fun SettingsPaneScaffold(
                             .semantics { heading() },
                     )
                 },
-                navigationIcon = { if (nested || !layout.isTwoPane) UpButton(onBack) },
+                navigationIcon = { if (nested || !layout.isTwoPane) UpButton(onBack, backBlockedReason) },
                 colors = settingsBarColors(),
                 scrollBehavior = scrollBehavior,
             )
         },
         snackbarHost = {
             if (!layout.isTwoPane) {
-                SnippetsSnackbarHost(snackbars.controller.hostState, compact = layout.widthClass == WidthClass.Compact)
+                Box(modifier = Modifier.imePadding()) {
+                    SnippetsSnackbarHost(snackbars.controller.hostState, compact = layout.widthClass == WidthClass.Compact)
+                }
             }
         },
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
         containerColor = MaterialTheme.colorScheme.surface,
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                // The viewport ends at the bar and at the keyboard: what is scrolled into view is then seen.
+                .padding(top = padding.calculateTopPadding())
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(padding),
+                .padding(
+                    start = padding.calculateStartPadding(LocalLayoutDirection.current),
+                    end = padding.calculateEndPadding(LocalLayoutDirection.current),
+                    bottom = padding.calculateBottomPadding(),
+                ),
             // In a detail pane the rows start under the pane's title.
             contentAlignment = if (layout.isTwoPane) Alignment.TopStart else Alignment.TopCenter,
         ) {
@@ -155,12 +173,14 @@ fun SettingsPaneScaffold(
 }
 
 @Composable
-internal fun UpButton(onBack: () -> Unit) {
+internal fun UpButton(onBack: () -> Unit, blockedReason: String? = null) {
     SnippetsIconButton(
         icon = SnippetsIcon.ArrowBack,
         contentDescription = stringResource(R.string.action_back),
         onClick = onBack,
         tag = TestTags.TOPBAR_BACK,
+        enabled = blockedReason == null,
+        stateDescription = blockedReason,
     )
 }
 
