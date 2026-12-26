@@ -63,7 +63,7 @@ class SyncEngineTest {
         val firstDevice = valueDevice(transport = first, sealer = testSealer(1))
         val library = firstDevice.library
         val secondSealer = testSealer(9)
-        val secondDevice = TestDevice("aaaaaaa1", second, secondSealer, dispatcher) { library }
+        val secondDevice = TestDevice("aaaaaaa1", second, secondSealer, dispatcher) { _, _ -> library }
         val id = UUID.randomUUID()
         library.put(envelope(id, "on the first"))
         firstDevice.engine().sync()

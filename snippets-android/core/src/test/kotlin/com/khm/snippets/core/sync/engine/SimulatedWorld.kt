@@ -55,8 +55,9 @@ import java.util.UUID
 internal class SimulatedWorld(
     private val random: MergeRandom,
     deviceNames: List<String>,
-    private val options: Options,
-    private val dispatcher: CoroutineDispatcher,
+    val options: Options,
+    val dispatcher: CoroutineDispatcher,
+    private val makeLibrary: SimulatedWorld.(Device, StorageLocations) -> UserLibrary = { device, _ -> fileLibrary(device) },
     private val connect: (SimulatedWorld, String) -> SyncTransport = { world, _ -> world.MemoryConnection() },
 ) {
     class Options(
@@ -137,19 +138,23 @@ internal class SimulatedWorld(
     /** See [Device.forgetUnrecorded]. */
     private val adopted = HashSet<UUID>()
 
+    /** The library of the engine's own tests. */
+    fun fileLibrary(device: Device): UserLibrary =
+        FileLibrary(device.disk, device.name, if (options.secure) TestVault.SHARED else null, device::now) { device.agreed() }
+
     val devices = deviceNames.mapIndexed { index, name -> Device(name, skewMs = (index - 1) * 40_000L) }
 
     inner class Device(val name: String, private val skewMs: Long) {
         val disk = TestDisk()
         private val storage = StorageLocations(File("/nowhere/snippets-simulation/${UUID.randomUUID()}"))
         private val provider = storage.protocolLocations("0123456789abcdef0123456789abcdef")!!
-        val library = FileLibrary(disk, name, if (options.secure) TestVault.SHARED else null, ::now, { agreed() })
+        val library: UserLibrary = makeLibrary(this, storage)
         private val connection = connect(this@SimulatedWorld, name)
         private val transport = DeviceTransport(this, connection)
         private var engine: SyncEngine? = null
         private var owners = RecoveryClaimOwners(UUID.randomUUID())
         val reported = RecordingEvents()
-        val lastDeleted = ArrayList<Triple<UUID, FileLibrary.Deleted, Int>>()
+        val lastDeleted = ArrayList<Triple<UUID, Any, Int>>()
 
         /** The events behind each record as this device has it. */
         val known = HashMap<UUID, Set<Int>>()
@@ -169,7 +174,7 @@ internal class SimulatedWorld(
                     unrecordedAcceptances.clear()
                 }
                 // From here the library remembers that it had them.
-                if (step == "library:sidecar") unrecorded.removeAll(freshCopies)
+                if (step == "library:sidecar" || step == "write:library-metadata.json") unrecorded.removeAll(freshCopies)
             }
         }
 
@@ -217,7 +222,7 @@ internal class SimulatedWorld(
         val base: SyncBase? get() = disk.bytes(provider.baseFile)?.let(SyncBaseCodec::decode)
         val journal: SyncJournal? get() = disk.bytes(provider.journalFile)?.let(SyncJournalCodec::decode)
 
-        private fun agreed(): Map<UUID, SyncEnvelope> {
+        fun agreed(): Map<UUID, SyncEnvelope> {
             val base = base ?: return emptyMap()
             return (journal ?: SyncJournal.EMPTY).projectionKnowledge(base).envelopes
         }
@@ -225,7 +230,11 @@ internal class SimulatedWorld(
         private suspend fun engine(): SyncEngine = engine ?: SyncEngine.open(
             transport, ReadingLibrary(library, ::readLibrary), sealer, SyncEngineFiles(storage, provider, disk, lockTimeoutMillis = 5), name,
             owners, SyncEngineDispatchers(dispatcher, dispatcher), reported, followUpRounds = 2, now = ::now,
-        ).also { engine = it }
+        ).also {
+            engine = it
+            library.attach(it)
+            reported.onConsumed = library::deletionsConsumed
+        }
 
         /**
          * The round is over. What it took in, or got accepted, and did not write down counts as
@@ -247,12 +256,13 @@ internal class SimulatedWorld(
 
         private val unrecordedAcceptances = HashSet<UUID>()
 
-        fun kill() {
+        suspend fun kill() {
             forgetUnrecorded()
             fetchedKnowledge.clear()
             engine = null
             owners = RecoveryClaimOwners(UUID.randomUUID())
             disk.revive()
+            library.restart()
         }
 
         suspend fun round(faults: Faults = Faults()): SyncEngineState? {
@@ -339,8 +349,8 @@ internal class SimulatedWorld(
             engine = null
             val marker = LibraryQuarantineMarker(storage, disk)
             marker.write()
-            val kept = library.files.snippets.filter { random.int(3) > 0 }
-            log("$name recovers its library without ${library.files.snippets.size - kept.size} records")
+            val kept = library.ordinary.filter { random.int(3) > 0 }
+            log("$name recovers its library without ${library.ordinary.size - kept.size} records")
             library.replaceSnippets(kept)
         }
     }
@@ -486,7 +496,8 @@ internal class SimulatedWorld(
     /** What a sequential world must end with: text and name by record. */
     val expected = HashMap<UUID, Pair<String, String>>()
 
-    fun user(device: Device) {
+    suspend fun user(device: Device) {
+        if (device.isQuarantined && device.library !is FileLibrary) return
         val ids = device.library.liveIds.sortedWith(ConflictCopies.idOrder)
         when (random.int(12)) {
             in 0..4 -> if (ids.isEmpty()) create(device) else editBody(device, random.pick(ids))
@@ -500,7 +511,7 @@ internal class SimulatedWorld(
 
     private fun text(device: Device) = "${device.name.take(1)}${++texts}".also(typed::add)
 
-    private fun create(device: Device) {
+    private suspend fun create(device: Device) {
         if (records >= options.maximumRecords) return
         val id = MergeFixtures.id(++records)
         val text = text(device)
@@ -511,7 +522,7 @@ internal class SimulatedWorld(
         expected[id] = text to "Record $records"
     }
 
-    private fun editBody(device: Device, id: UUID) {
+    private suspend fun editBody(device: Device, id: UUID) {
         if (device.library.isSecure(id) && !device.library.isUnlocked) return editDetails(device, id)
         val old = device.library.body(id)
         val known = device.knows(id)
@@ -523,7 +534,7 @@ internal class SimulatedWorld(
         expected[id] = text to device.library.snippet(id).name
     }
 
-    private fun editDetails(device: Device, id: UUID) {
+    private suspend fun editDetails(device: Device, id: UUID) {
         event(device, id)
         if (options.tags && random.bool()) {
             val tags = device.library.snippet(id).tags
@@ -541,7 +552,7 @@ internal class SimulatedWorld(
         }
     }
 
-    private fun move(device: Device, id: UUID) {
+    private suspend fun move(device: Device, id: UUID) {
         if (!options.secure || !device.library.isUnlocked) return editDetails(device, id)
         event(device, id)
         val wasSecure = device.library.isSecure(id)
@@ -549,7 +560,7 @@ internal class SimulatedWorld(
         if (wasSecure) device.library.demote(id) else device.library.promote(id)
     }
 
-    private fun delete(device: Device, id: UUID) {
+    private suspend fun delete(device: Device, id: UUID) {
         // What a recovered library lacks before the review is not a deletion, and the app does not let anybody edit it.
         if (device.isQuarantined) return
         val text = device.library.body(id)
@@ -558,16 +569,16 @@ internal class SimulatedWorld(
         val inApp = random.bool()
         log("${device.name} deletes ${id.toString().takeLast(4)}: $text")
         remove(device, id, text, known, event, "deletion")
-        device.lastDeleted.add(Triple(id, device.library.delete(id), event))
+        device.library.delete(id)?.let { device.lastDeleted.add(Triple(id, it, event)) }
         if (inApp) device.noteDeletion(id)
         expected.remove(id)
     }
 
-    private fun undo(device: Device) {
+    private suspend fun undo(device: Device) {
         val (id, deleted, deletion) = device.lastDeleted.removeLastOrNull() ?: return
         if (id in device.library.liveIds) return
+        if (!device.library.restore(deleted)) return
         event(device, id)
-        device.library.restore(deleted)
         // Exactly the version that was there may go on, which knows of neither.
         removals.removeAll { it.event == deletion }
         device.cancelDeletion(id)
@@ -735,7 +746,7 @@ internal class SimulatedWorld(
             val expected = live.mapValues { MergeFixtures.canonical(it.value.cleaned()) }
             for (device in devices) {
                 val base = device.base!!
-                val shown = device.library.project(base.envelopes).envelopes.mapValues { MergeFixtures.canonical(it.value) }
+                val shown = device.library.projected(base.envelopes).mapValues { MergeFixtures.canonical(it.value) }
                 check(shown == expected) { "${device.name} and the backend differ in ${(shown.keys + expected.keys).filter { shown[it] != expected[it] }}" }
                 check(device.library.sidecar!!.envelopes.values.none { ConflictCopies.hasUnresolvedContentConflict(it) })
             }

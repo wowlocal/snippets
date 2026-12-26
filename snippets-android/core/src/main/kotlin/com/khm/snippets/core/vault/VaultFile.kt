@@ -137,7 +137,10 @@ class VaultFile(
      * from a newer build lands in [VaultLoadOutcome.TooNew] and not in "damaged", even
      * when the rest of it is unintelligible to this build.
      */
-    fun load(): VaultLoadOutcome<VaultDocument> = when (val read = io.read(file)) {
+    fun load(): VaultLoadOutcome<VaultDocument> = decode(io.read(file))
+
+    /** The outcome for bytes read earlier. */
+    internal fun decode(read: FileRead): VaultLoadOutcome<VaultDocument> = when (read) {
         is FileRead.Missing -> VaultLoadOutcome.Missing
         is FileRead.Unreadable -> VaultLoadOutcome.Unreadable(unreadable(read.cause))
         is FileRead.Bytes -> {
@@ -180,13 +183,15 @@ class VaultFile(
      * [transform] receives the vault as it is on disk now (`null` when there is none),
      * may run up to eight times and must have no side effects. What it throws propagates.
      *
+     * @param adopt given the result before the lock is released, so that a copy in memory
+     *   can never be replaced by an older one.
      * @throws VaultFileError.WriteFailed when the lock is busy, the write fails, or the
      *   file changed under every attempt.
      * @throws VaultFileError.WriteRefused when the vault on disk is unreadable, corrupt
      *   or from a newer build, or the transform returned a newer schema.
      */
     @Throws(VaultFileError::class)
-    fun update(lockTimeoutMillis: Long, transform: (VaultDocument?) -> VaultDocument): VaultDocument {
+    fun update(lockTimeoutMillis: Long, adopt: (VaultDocument) -> Unit = {}, transform: (VaultDocument?) -> VaultDocument): VaultDocument {
         val held = guard.acquire(lockTimeoutMillis)
             ?: throw VaultFileError.WriteFailed("another writer holds the vault; try again")
         try {
@@ -215,6 +220,7 @@ class VaultFile(
 
                 // Confirm ours is what survived, so a writer that raced is folded in on the next attempt.
                 if (!sameBytes(bytesOrNull(), data)) return@repeat
+                adopt(updated)
                 return updated
             }
             throw VaultFileError.WriteFailed("the vault changed under every write attempt; try again")

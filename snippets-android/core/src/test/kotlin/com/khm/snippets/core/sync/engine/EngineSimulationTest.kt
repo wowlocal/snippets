@@ -1,5 +1,6 @@
 package com.khm.snippets.core.sync.engine
 
+import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.merge.MergeRandom
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.runBlocking
@@ -18,7 +19,12 @@ import kotlin.coroutines.ContinuationInterceptor
  * -Pengine.threads=8` runs that many histories of every kind instead of the short default.
  * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it.
  */
-class EngineSimulationTest {
+class EngineSimulationTest : SimulatedHistories({ device, _ -> fileLibrary(device) })
+
+/** The histories, over whatever library a device is given. */
+abstract class SimulatedHistories internal constructor(
+    private val makeLibrary: SimulatedWorld.(SimulatedWorld.Device, StorageLocations) -> UserLibrary,
+) {
 
     private val count = System.getProperty("engine.simulations")?.toLong() ?: 60
     private val threads = System.getProperty("engine.threads")?.toInt() ?: 1
@@ -66,7 +72,7 @@ class EngineSimulationTest {
             runBlocking {
                 withTimeout(60_000) {
                     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-                    val played = SimulatedWorld(random, NAMES.take(devices), options, dispatcher).also { world = it }
+                    val played = SimulatedWorld(random, NAMES.take(devices), options, dispatcher, makeLibrary).also { world = it }
                     played.play(steps.first + random.int(steps.last - steps.first))
                     if (converges) played.settle() else played.runFor(rounds = 8)
                     played.verify(expectConvergence = converges)

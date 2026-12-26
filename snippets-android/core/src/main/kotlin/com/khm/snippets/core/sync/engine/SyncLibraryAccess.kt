@@ -57,7 +57,9 @@ interface SyncLibraryAccess {
      * at the moment of the call: the engine notes which deletions the user has asked for
      * just before it, and a read that happens later would show a deletion whose request it
      * does not know. `withContext(io) { store.read() }` breaks this; take the values
-     * first, then move the projection of them to another thread.
+     * first, then move the projection of them to another thread. A library that is not
+     * confined to the caller's thread cannot promise this. It reads the requested deletions in
+     * the same instant instead, and returns them as [SyncLibrarySnapshot.userDeletions].
      *
      * @param agreedBase the confirmed base overlaid with the journal. Use it instead of
      *   reading `base.json`: it holds what the running engine knows was accepted.
@@ -128,6 +130,11 @@ class SyncLibrarySnapshot(
      * has deleted since from one that never arrived.
      */
     val departedConflictCopyIds: Set<UUID> = emptySet(),
+    /**
+     * The deletions the user had asked for when this was read, or `null` when the reading was
+     * made before the first suspension and the engine's own note is exact.
+     */
+    val userDeletions: Set<UUID>? = null,
     private val primaryStates: (UUID) -> PrimaryState,
 ) {
     /** What primary storage holds for [id]: the token an apply compares again. */

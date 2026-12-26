@@ -231,8 +231,8 @@ class SwiftEngineInteropTest {
         /** What the user sees. The bodies of secure records only while the vault is open. */
         fun bodies(): Map<UUID, String>
         fun secureIds(): Set<UUID>
-        fun add(name: String, keyword: String, body: String, secure: Boolean): UUID
-        fun edit(kind: String, id: UUID, text: String = "")
+        suspend fun add(name: String, keyword: String, body: String, secure: Boolean): UUID
+        suspend fun edit(kind: String, id: UUID, text: String = "")
         fun envelopes(): List<String>
     }
 
@@ -269,14 +269,14 @@ class SwiftEngineInteropTest {
 
         override fun secureIds(): Set<UUID> = tool.call("read", device).vault()!!.records.mapTo(HashSet()) { it.id }
 
-        override fun add(name: String, keyword: String, body: String, secure: Boolean): UUID = UUID.fromString(
+        override suspend fun add(name: String, keyword: String, body: String, secure: Boolean): UUID = UUID.fromString(
             tool.call(
                 "edit", device, "kind" to if (secure) "addSecure" else "add",
                 "name" to name.toByteArray(), "keyword" to keyword.toByteArray(), "text" to body.toByteArray(),
             ).text("id"),
         )
 
-        override fun edit(kind: String, id: UUID, text: String) {
+        override suspend fun edit(kind: String, id: UUID, text: String) {
             tool.call("edit", device, "kind" to kind, "id" to id, "text" to text.toByteArray())
         }
 
@@ -301,7 +301,7 @@ class SwiftEngineInteropTest {
     ) : Member {
         override val side = "kotlin"
         private val vault = TestVault.SHARED
-        private val device: SimpleFileDevice = TestDevice(name, connected(TestDisk()), sealer, dispatcher) { disk ->
+        private val device: SimpleFileDevice = TestDevice(name, connected(TestDisk()), sealer, dispatcher) { disk, _ ->
             FileLibrary(disk, name, vault, AppleTime::now) { known() }
         }
         val library get() = device.library
@@ -377,10 +377,10 @@ class SwiftEngineInteropTest {
         override fun bodies() = library.liveIds.filter { isUnlocked || !library.isSecure(it) }.associateWith(library::body)
         override fun secureIds() = library.liveIds.filterTo(HashSet(), library::isSecure)
 
-        override fun add(name: String, keyword: String, body: String, secure: Boolean): UUID =
+        override suspend fun add(name: String, keyword: String, body: String, secure: Boolean): UUID =
             nextId().also { library.add(it, body, name, keyword, secure = secure) }
 
-        override fun edit(kind: String, id: UUID, text: String) {
+        override suspend fun edit(kind: String, id: UUID, text: String) {
             when (kind) {
                 "content" -> library.edit(id, body = text)
                 "name" -> library.edit(id, name = text)
@@ -449,7 +449,7 @@ class SwiftEngineInteropTest {
             }
         }
 
-        private fun add(member: Member) {
+        private suspend fun add(member: Member) {
             val secure = random.bool() && member.isUnlocked
             val body = text("new")
             val id = member.add(random.pick(listOf("Router", "Café", "", "👨‍👩‍👧 family")), "kw-${++written}", body, secure)
@@ -493,7 +493,7 @@ class SwiftEngineInteropTest {
 
         private suspend fun sync(member: Member): String = member.sync().also { note("${member.name} syncs: $it") }
 
-        private fun edit(member: Member, id: UUID) {
+        private suspend fun edit(member: Member, id: UUID) {
             val secure = id in member.secureIds()
             val seen = member.bodies()
             if (!secure && id !in seen) return add(member)
@@ -628,7 +628,7 @@ class SwiftEngineInteropTest {
         fun library(device: String): Map<UUID, SyncEnvelope> = device(device).library.envelopes
 
         private fun device(name: String) =
-            devices.getOrPut(name) { TestDevice(name, memory ?: connect(name), sealer, dispatcher) { ValueLibrary(it) } }
+            devices.getOrPut(name) { TestDevice(name, memory ?: connect(name), sealer, dispatcher) { disk, _ -> ValueLibrary(disk) } }
 
         override fun put(device: String, envelope: SyncEnvelope) {
             device(device).library.put(envelope)

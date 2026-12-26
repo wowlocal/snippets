@@ -64,12 +64,13 @@ class SyncEngine private constructor(
     private val events: SyncEngineEvents,
     private val followUpRounds: Int,
     files: SyncEngineFiles,
+    keyAdopted: (suspend () -> Unit)?,
 ) {
     private val halts = context.halts
     private val approvals = context.approvals
     private val deletionIntents = DeletionIntents(events)
     private val owedCopies = OwedCopies(context)
-    private val rounds = RoundRunner(context, ScopeReconciler(context, owedCopies), owedCopies, deletionIntents)
+    private val rounds = RoundRunner(context, ScopeReconciler(context, owedCopies), owedCopies, deletionIntents, keyAdopted)
     private val recovery = RecoveryController(context, files.libraryQuarantineMarker, onReviewed = { consecutiveFailures = 0 })
 
     private val turn = Mutex()
@@ -94,10 +95,11 @@ class SyncEngine private constructor(
     // The user's deletions
 
     /**
-     * The user deleted [ids] in this app. Call it on the confined dispatcher, together with
-     * the change of the library and before anything can suspend: a round that reads the
-     * library without knowing this publishes the deletion without the user's mark, and other
-     * devices may then stop and ask.
+     * The user deleted [ids] in this app. Call it together with the change of the library: a
+     * round that reads the library without knowing this publishes the deletion without the
+     * user's mark, and other devices may then stop and ask. Any thread will do for a library
+     * that fills in [SyncLibrarySnapshot.userDeletions]; for any other, only the confined
+     * dispatcher, before anything can suspend.
      */
     fun noteUserDeletions(ids: Set<UUID>) = deletionIntents.note(ids)
 
@@ -188,6 +190,12 @@ class SyncEngine private constructor(
     }
 
     private suspend fun hasPendingChanges(): Boolean = context.compute { context.journal.pending(context.base).isNotEmpty() }
+
+    /**
+     * Whether the journal holds something the backend has not accepted. What the user did after
+     * the last reading of the library is not in it yet. Waits for a running round.
+     */
+    suspend fun hasUnsentChanges(): Boolean = withContext(dispatchers.confined) { turn.withLock { hasPendingChanges() } }
 
     private operator fun SyncRoundReport.plus(round: RoundOutcome) = SyncRoundReport(
         rounds = rounds + 1,
@@ -293,6 +301,9 @@ class SyncEngine private constructor(
          *
          * @param claimOwners the one instance of this process launch.
          * @param followUpRounds see [sync]; a test that looks at single rounds passes 0.
+         * @param keyAdopted given when [sealer] has another key than the last engine on these
+         *   files. The first round that gets so far stages everything to be sealed again, and then
+         *   calls this to have it written down.
          * @param now seconds since 2001.
          */
         suspend fun open(
@@ -305,6 +316,7 @@ class SyncEngine private constructor(
             dispatchers: SyncEngineDispatchers,
             events: SyncEngineEvents = SyncEngineEvents.None,
             followUpRounds: Int = PRODUCTION_FOLLOW_UP_ROUNDS,
+            keyAdopted: (suspend () -> Unit)? = null,
             now: () -> Double = AppleTime::now,
         ): SyncEngine = withContext(dispatchers.confined) {
             val store = ProtocolStore(files, dispatchers.background, events, library::retainConflictPrerequisiteInstallReceipts)
@@ -312,7 +324,7 @@ class SyncEngine private constructor(
             val context = EngineContext(
                 transport, library, sealer, deviceId, now, dispatchers.background, store, halts, Approvals(),
             )
-            val engine = SyncEngine(context, dispatchers, events, followUpRounds, files)
+            val engine = SyncEngine(context, dispatchers, events, followUpRounds, files, keyAdopted)
             val pair = store.load()
             if (pair is ProtocolStore.Pair.Broken) halts.show(SyncEngineState.Halted(pair.reason, pair.detail))
             halts.load()

@@ -16,6 +16,7 @@ import com.khm.snippets.core.sync.transport.SyncScopePreflight
 import com.khm.snippets.core.sync.transport.SyncSubmission
 import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
+import com.khm.snippets.core.wire.SyncKeyMaterial
 import com.khm.snippets.core.wire.WireRecord
 import org.junit.Test
 import java.util.UUID
@@ -27,7 +28,15 @@ import kotlin.test.assertTrue
  * backend is asked: once just before it and once just after. Then the app starts again, the
  * user confirms whatever is asked, and the outcome has to be the one of an undisturbed run.
  */
-class EngineCrashTest {
+class EngineCrashTest : CrashHistories({ name, transport, vault -> fileDevice(name, transport, vault) })
+
+/** One device with the library a kind of crash test is about. */
+internal typealias UserDevice = TestDevice<out UserLibrary>
+
+/** The crash tests, over whatever library a device is given. */
+abstract class CrashHistories internal constructor(
+    private val makeDevice: EngineTestScope.(String, SyncTransport, TestVault) -> UserDevice,
+) {
 
     /** The backend of one device. Every call is a point to die at, and what comes back is another. */
     private class Connection(private val world: World) : SyncTransport by InMemoryTransport() {
@@ -60,7 +69,7 @@ class EngineCrashTest {
         override suspend fun acknowledgeFetched(through: SyncCursor?) = disk.step("acknowledge") {}
     }
 
-    private class World(scope: EngineTestScope) {
+    private class World(scope: EngineTestScope, private val makeDevice: EngineTestScope.(String, SyncTransport, TestVault) -> UserDevice) {
         var backend = InMemoryTransport()
         var account = 1
         var dataset = 1
@@ -68,13 +77,13 @@ class EngineCrashTest {
         val device = scope.connected("aaaaaaa1", TestVault.SHARED)
         val peer = scope.connected("bbbbbbb2", TestVault.SHARED)
 
-        private fun EngineTestScope.connected(name: String, vault: TestVault): SimpleFileDevice {
+        private fun EngineTestScope.connected(name: String, vault: TestVault): UserDevice {
             val connection = Connection(this@World)
-            return fileDevice(name, connection, vault).also { connection.disk = it.disk }
+            return makeDevice(name, connection, vault).also { connection.disk = it.disk }
         }
 
         /** Rounds, and whatever the stops ask for, until there is nothing left to do. */
-        suspend fun finish(engine: SyncEngine, device: SimpleFileDevice) {
+        suspend fun finish(engine: SyncEngine, device: UserDevice) {
             repeat(25) {
                 engine.recoveryAction?.let { engine.performRecovery(it) }
                 val before = device.events.reports.size
@@ -101,7 +110,7 @@ class EngineCrashTest {
         while (!isDone) {
             step += 1
             for (after in listOf(false, true)) {
-                val world = World(this)
+                val world = World(this, makeDevice)
                 prepare(world)
                 val device = world.device
                 device.disk.log.clear()
@@ -116,7 +125,7 @@ class EngineCrashTest {
                 try {
                     device.disk.revive()
                     world.settleBoth()
-                    val held = world.backend.held().filterValues { !it.deleted }
+                    val held = world.backend.held(device.sealer).filterValues { !it.deleted }
                     assertEquals(expected, held.values.filter { !it.secure }.mapNotNull(::contentOf).toSet() + bodies(device, held.filterValues { it.secure }.keys))
                     assertEquals(expected.size, held.size)
                     for (each in listOf(device, world.peer)) {
@@ -133,7 +142,7 @@ class EngineCrashTest {
         assertTrue(step > atLeast, "only $step steps")
     }
 
-    private fun bodies(device: SimpleFileDevice, ids: Set<UUID>) = ids.map(device.library::body).toSet()
+    private fun bodies(device: UserDevice, ids: Set<UUID>) = ids.map(device.library::body).toSet()
 
     private fun id(index: Int) = MergeFixtures.id(index)
 
@@ -189,8 +198,9 @@ class EngineCrashTest {
 
     @Test fun aReviewedMassDeletion() = atEveryStep(setOf("body 8", "body 9"), atLeast = 12) { world ->
         world.shared(*(1..9).map { it to "body $it" }.toTypedArray())
-        for (index in 1..7) world.peer.library.delete(id(index))
-        world.finish(world.peer.engine(), world.peer)
+        // Gone from the file, and not by the user's hand: such a deletion has no mark.
+        world.peer.library.replaceSnippets(world.peer.library.ordinary.filter { it.id in setOf(id(8), id(9)) })
+        world.finish(world.peer.relaunched(), world.peer)
         assertHalted(world.device.relaunched().sync(), HaltReason.MASS_DELETION)
     }
 
@@ -240,7 +250,7 @@ class EngineCrashTest {
         world.backend.configure { unreachable = true }
         world.device.engine().sync()
         world.backend.configure { unreachable = false }
-        world.device.library.replaceSnippets(world.device.library.files.snippets.filter { it.id == id(1) })
+        world.device.library.replaceSnippets(world.device.library.ordinary.filter { it.id == id(1) })
         world.device.marker.write()
         world.device.halt = Halt(HaltReason.LOCAL_LIBRARY_QUARANTINED, testDetail, 1.0, RecoveryContext.LocalLibraryQuarantine)
     }
@@ -259,8 +269,21 @@ class EngineCrashTest {
         world.finish(world.peer.engine(), world.peer)
     }
 
+    /** As above, but it is the engine that finds the new key and stages everything itself. */
+    @Test fun aKeyTheEngineHasToAdopt() = atEveryStep(setOf("edited", "two", "secret, edited", "edited there"), atLeast = 18) { world ->
+        world.shared(1 to "one", 2 to "two", 3 to "three", 4 to "deleted", 5 to "deleted there")
+        world.shared(6 to "secret", secure = true)
+        world.device.library.edit(id(1), body = "edited")
+        world.device.library.edit(id(6), body = "secret, edited")
+        world.device.library.delete(id(4))
+        world.peer.library.edit(id(3), body = "edited there")
+        world.peer.library.delete(id(5))
+        val next = SyncKeyMaterial.sealer(ByteArray(64) { 7 })
+        for (each in listOf(world.device, world.peer)) each.changeKey(next)
+    }
+
     @Test fun nothingIsLeftToDoAtTheEnd() = engineTest {
-        val world = World(this)
+        val world = World(this, makeDevice)
         world.shared(1 to "one")
         assertEquals(SyncJournal.EMPTY, world.device.journal)
         val log = world.device.disk.log
