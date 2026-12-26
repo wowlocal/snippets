@@ -286,4 +286,33 @@ class StoreSyncTest {
             assertEquals(libraries[0], libraries[2], "seed $seed")
         }
     }
+
+    /** An editor's typing waits for a pause, and sync does not wait for the editor. */
+    @Test fun anEditMadeOverAnOlderVersionLosesNoBody() = storeTest("edit-base", StoreFixture.PATIENT) { f ->
+        f.seed(plain(1, keyword = "one"), plain(2))
+        val store = f.opened()
+        val (id, base) = plain(1).id to store.ordinary.first()
+        store.applyRemote(f) { it.map { s -> if (s.id == id) s.copy(name = "Theirs", content = "theirs", updatedAt = 900_000_000.0) else s } }.value()
+
+        store.update(id, SnippetChanges(content = "typed"), base).value()
+        assertEquals(listOf("Theirs", "typed", "one"), store.snippet(id)!!.let { listOf(it.name, it.content, it.keyword) }, "the typing wins, whatever the clocks say")
+        val copy = store.ordinary.single { it.id != id && it.id != plain(2).id }
+        assertEquals(listOf("theirs", "", false, listOf("conflict")), listOf(copy.content, copy.keyword, copy.isEnabled, copy.tags))
+
+        store.update(id, SnippetChanges(content = "typed more"), base.copy(content = "typed")).value()
+        assertEquals(3, store.ordinary.size, "the next save is over a version it has seen")
+        assertTrue(store.undo().value() && store.undo().value())
+        assertEquals("theirs", store.snippet(id)?.content)
+    }
+
+    @Test fun anEditMadeOverAnOlderVersionBringsADeletedSnippetBack() = storeTest("edit-deleted", StoreFixture.PATIENT) { f ->
+        f.seed(plain(1), plain(2))
+        val store = f.opened()
+        val base = store.ordinary.first()
+        store.applyRemote(f) { it.filter { s -> s.id != base.id } }.value()
+        assertEquals(StoreFailure.NotFound, store.update(base.id, SnippetChanges(content = "typed")).reason())
+        assertEquals(StoreFailure.NotFound, store.update(base.id, SnippetChanges(content = base.content), base).reason())
+        store.update(base.id, SnippetChanges(content = "typed"), base).value()
+        assertEquals(listOf(base.name, "typed"), store.snippet(base.id)!!.let { listOf(it.name, it.content) })
+    }
 }

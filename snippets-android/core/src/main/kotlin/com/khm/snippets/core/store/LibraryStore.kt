@@ -336,18 +336,48 @@ class LibraryStore(
      * that changes nothing leaves `updatedAt` alone. A keyword that another snippet has is
      * allowed: the editor warns.
      *
+     * @param base the ordinary snippet the user made the changes on, for text that waited on
+     *   screen while sync could change the library underneath it. Then the changes are merged
+     *   ([LocalMerge.mergeEdit]): a body that nobody has seen here becomes a conflict copy, a
+     *   snippet that was deleted meanwhile comes back, and typing for one that has moved into the
+     *   vault is kept as a copy. Without it the changes go over whatever is there.
      * @return [StoreFailure.NotAvailableForSecure] when [changes] has a body for a secure
-     *   snippet; nothing is changed then.
+     *   snippet and there is no [base]; nothing is changed then.
      */
-    suspend fun update(id: UUID, changes: SnippetChanges): StoreResult<Unit> =
-        changeRow(id, secure = { shell -> changeSecure(shell, changes) }) { index ->
+    suspend fun update(id: UUID, changes: SnippetChanges, base: Snippet? = null): StoreResult<Unit> {
+        val seen = base?.wellFormed()
+        val edit = seen?.with(changes)
+        return changeRow(
+            id,
+            secure = { shell ->
+                if (seen == null || edit == null) return@changeRow changeSecure(shell, changes)
+                if (!FoundationText.canonicalEquals(edit.content, seen.content)) addCopy(LocalMerge.conflictCopy(id, edit.copy(updatedAt = now())))
+                changeSecure(shell, changes.copy(content = null))
+            },
+            missing = {
+                val restored = if (seen == null || edit == null) null else LocalMerge.mergeEdit(seen, edit, current = null).first
+                if (restored == null) return@changeRow failure(StoreFailure.NotFound)
+                history.willEdit(snippets)
+                commit(listOf(restored.copy(updatedAt = now())) + snippets, urgent = false, restored = setOf(id))
+                success(Unit)
+            },
+        ) { index ->
             val existing = snippets[index]
-            val updated = existing.with(changes)
-            if (updated == existing) return@changeRow success(Unit)
+            val isUnseen = seen != null && !LocalMerge.payloadEquals(seen, existing)
+            val (updated, copy) = if (isUnseen) LocalMerge.mergeEdit(seen!!, edit!!, existing) else existing.with(changes) to null
+            if (updated == null || updated == existing) return@changeRow success(Unit)
             history.willEdit(snippets)
-            commit(replacing(index, updated.copy(updatedAt = now())), urgent = false)
+            val next = replacing(index, updated.copy(updatedAt = now()))
+            commit(if (copy == null || next.any { it.id == copy.id }) next else next + copy, urgent = false)
             success(Unit)
         }
+    }
+
+    private fun addCopy(copy: Snippet) {
+        if (snippets.any { it.id == copy.id }) return
+        history.willEdit(snippets)
+        commit(snippets + copy)
+    }
 
     /** As [update], as an action of its own: one undo step and an immediate write. */
     suspend fun setPinned(id: UUID, pinned: Boolean): StoreResult<Unit> = act(id) { SnippetChanges(isPinned = pinned) }
@@ -1011,13 +1041,14 @@ class LibraryStore(
     private suspend fun <T> changeRow(
         id: UUID,
         secure: (shell: Snippet) -> StoreResult<T>,
+        missing: () -> StoreResult<T> = { failure(StoreFailure.NotFound) },
         ordinary: (index: Int) -> StoreResult<T>,
     ): StoreResult<T> = withContext(inOrder) {
         fun attempt(withVault: Boolean): StoreResult<T>? = memory.withLock {
             notReady()?.let { return@withLock it }
             val index = snippets.indexOfFirst { it.id == id }
             if (index >= 0) return@withLock ordinary(index)
-            val shell = shells.firstOrNull { it.id == id } ?: return@withLock failure(StoreFailure.NotFound)
+            val shell = shells.firstOrNull { it.id == id } ?: return@withLock missing()
             if (withVault) secure(shell) else null
         }
         attempt(withVault = false) ?: writes.withLock { checkNotNull(attempt(withVault = true)) }

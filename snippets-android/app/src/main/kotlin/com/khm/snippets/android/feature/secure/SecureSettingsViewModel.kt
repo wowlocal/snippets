@@ -288,9 +288,10 @@ class SecureSettingsViewModel(
                             VaultUnavailableCause.Unreadable -> R.string.vault_status_unreadable
                         },
                     ),
-                    keyStorage = uiText(R.string.vault_key_storage_local),
+                    keyStorage = uiText(keyStorage(vault.owner)),
                     lockNow = false,
-                    showRestore = vault.cause == VaultUnavailableCause.NoScreenLock,
+                    showGitRecovery = vault.owner == VaultOwner.GitLibrary,
+                    showRestore = vault.cause == VaultUnavailableCause.NoScreenLock && vault.owner != VaultOwner.GitLibrary,
                     // An unreadable vault is evidence, not something to clear away.
                     showRemove = vault.cause == VaultUnavailableCause.NoScreenLock,
                     removeBlockedBySync = removeBlocked,

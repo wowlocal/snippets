@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "snippets-android"
 include(":core")
 include(":app")
+include(":baselineprofile")

@@ -31,6 +31,8 @@ import com.khm.snippets.android.ui.model.SyncReviewKind
 import com.khm.snippets.android.ui.model.SyncReviewUi
 import com.khm.snippets.android.ui.model.SyncStatusUi
 import com.khm.snippets.android.ui.model.TagFilterUi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -444,5 +446,54 @@ class ComponentsTest {
         rule.waitForIdle()
         assertEquals(listOf("undo"), events)
         rule.onNodeWithTag("snackbar", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aSystemWithoutAnimationsIsNoticedAndFollowed() {
+        fun shell(command: String): String = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command),
+        ).use { it.readBytes().decodeToString().trim() }
+        val before = shell("settings get global animator_duration_scale")
+        try {
+            shell("settings put global animator_duration_scale 1")
+            var isReduced: Boolean? = null
+            rule.setThemedContent { isReduced = com.khm.snippets.android.ui.theme.SnippetsTheme.reducedMotion }
+            rule.waitUntil(3_000) { isReduced == false }
+            shell("settings put global animator_duration_scale 0")
+            rule.waitUntil(5_000) { isReduced == true }
+        } finally {
+            if (before == "null") shell("settings delete global animator_duration_scale") else shell("settings put global animator_duration_scale $before")
+        }
+    }
+
+    @Test
+    fun aCopiedRecoveryKeyStaysFiveMinutes() {
+        val deadlines = mutableListOf<Long>()
+        val scheduler = object : com.khm.snippets.android.platform.ClipClearScheduler {
+            override fun schedule(token: com.khm.snippets.android.platform.ClipToken, atElapsedMillis: Long) {
+                deadlines += atElapsedMillis
+            }
+            override fun cancel() = Unit
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        lateinit var service: com.khm.snippets.android.platform.ClipboardService
+        val presenter = com.khm.snippets.android.feature.shared.RecoveryKeyPresenter()
+        rule.runOnUiThread {
+            service = com.khm.snippets.android.platform.ClipboardService(
+                com.khm.snippets.android.platform.AndroidSnippetClipboard(context), { 1_000 }, scope, scheduler,
+            )
+        }
+        try {
+            rule.setThemedContent { com.khm.snippets.android.feature.secure.RecoveryKeyHost(presenter, service) }
+            scope.launch { presenter.present(com.khm.snippets.android.data.PendingRecoveryKey("7K2M9QXD4FTRHV3NP8WC6YABCDE", 4), com.khm.snippets.android.feature.shared.RecoveryKeyMode.Add) }
+            rule.waitUntil(5_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("secret.copy")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("secret.copy").performClick()
+            rule.waitUntil(3_000) { deadlines.isNotEmpty() }
+            assertEquals(listOf(301_000L), deadlines)
+        } finally {
+            scope.cancel()
+            rule.runOnUiThread { context.getSystemService(android.content.ClipboardManager::class.java).clearPrimaryClip() }
+        }
     }
 }

@@ -59,6 +59,27 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.FOOTER).assertIsDisplayed()
     }
 
+    /** Another device changes the body while the keyboard is composing a word in it. */
+    @Test
+    fun aRemoteChangeGoesIntoTheFocusedBodyAndTheNextKeyKeepsIt() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val body = rule.onNodeWithTag(EditorTags.BODY)
+        body.performClick()
+        body.performTextReplacement("one two")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "one two" }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            app.container.fakes.store.mutate {
+                val index = ordinaryIndex(DemoLibrary.id(Demo.QUICK_REPLY))
+                ordinary[index] = ordinary[index].copy(content = "zero one two")
+            }
+        }
+        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("zero one two")).fetchSemanticsNodes().isNotEmpty() }
+        instrumentation.sendStringSync("!")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "zero one two!" }
+    }
+
     @Test
     fun keywordSpaceCompletesTheNextPartAndWarnsOfDuplicates() {
         app.start()
@@ -91,6 +112,16 @@ class EditorFlowTest {
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("Alpha", "work") }
         rule.onNodeWithTag(TestTags.editorTag("alpha") + TestTags.Field.REMOVE, useUnmergedTree = true).performClick()
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("work") }
+    }
+
+    @Test
+    fun aTypedTagIsKeptWhenTheEditorCloses() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
+        rule.onNodeWithTag(EditorTags.TAGS + TestTags.Field.INPUT).performTextInput("Omega")
+        rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
+        rule.waitUntil(3_000) { "Omega" in snippet(Demo.QUICK_REPLY).tags }
     }
 
     @Test
@@ -236,5 +267,55 @@ class EditorFlowTest {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         val directory = File(app.context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
         File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test
+    fun anEmptyBodySaysPasteOrTypeAndIsMonospaced() {
+        app.start()
+        rule.onNodeWithTag(TestTags.LIBRARY_FAB).performClick()
+        app.waitFor(EditorTags.BODY)
+        app.waitFor(hasText("Paste or type"))
+        rule.onNodeWithTag(EditorTags.BODY).performTextInput("iiii\nWWWW")
+        rule.onAllNodes(hasText("Paste or type"), useUnmergedTree = true).assertCountEquals(0)
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val node = rule.onNodeWithTag(EditorTags.BODY).fetchSemanticsNode()
+        rule.runOnIdle { node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts) }
+        val layout = layouts.single()
+        assertEquals("every letter is as wide as the others", layout.getLineRight(0), layout.getLineRight(1), 0.5f)
+    }
+
+    /** A hardware Ctrl+Z works on the field's own text; what it brings back is saved like typing. */
+    @Test
+    fun ctrlZInTheBodyTakesBackTheTyping() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val before = snippet(Demo.QUICK_REPLY).content
+        rule.onNodeWithTag(EditorTags.BODY).performClick()
+        InstrumentationRegistry.getInstrumentation().sendStringSync("zz")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
+        repeat(2) {
+            val now = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                InstrumentationRegistry.getInstrumentation().sendKeySync(
+                    android.view.KeyEvent(now, now, action, android.view.KeyEvent.KEYCODE_Z, 0, android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON),
+                )
+            }
+            rule.waitForIdle()
+        }
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == before }
+    }
+
+    @Test
+    fun shareOpensTheSystemsSheetWithTheResolvedText() {
+        app.start()
+        open(Demo.MEETING_NOTES)
+        IntentTrap().use { trap ->
+            rule.onNodeWithTag(EditorTags.MORE).performClick()
+            rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_SHARE_TEXT)).performClick()
+            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("Meeting notes — 2") == true }
+            rule.onNodeWithTag(EditorTags.MORE).performClick()
+            rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_SHARE_LINK)).performClick()
+            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("snippets://") == true }
+        }
     }
 }

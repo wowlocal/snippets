@@ -64,7 +64,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        container.windowFocus.value = hasFocus
+        container.windowFocus.changed(this, hasFocus)
         if (hasFocus) container.clipboard.onForegrounded()
     }
 

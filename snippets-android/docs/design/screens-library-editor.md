@@ -104,7 +104,7 @@ The FAB is hidden while the IME is visible, while the library shows the first-ru
 
 | Action | Ordinary entry | Secure entry |
 |---|---|---|
-| Copy | Resolve placeholders (`{clipboard}` is read at this moment), write the clip, row `Copied` state, haptic `Confirm`. Resolved text empty: snackbar `“%s” has no content to copy.`, haptic `Reject`, nothing written | `BiometricPrompt` every time (`screens-secure.md` §2). On success: placeholders resolved, clip written with the sensitive flag, row `Copied` state, countdown row, haptic `Confirm`. Cancel: silent. Body empty: same snackbar |
+| Copy | Resolve placeholders (`{clipboard}` is read at this moment; after a system prompt the app waits up to 3 s for the window focus, without which Android answers no read, and then says so instead of inserting nothing: `Couldn’t Copy Snippet`), write the clip, row `Copied` state, haptic `Confirm`. Resolved text empty: snackbar `“%s” has no content to copy.`, haptic `Reject`, nothing written | `BiometricPrompt` every time (`screens-secure.md` §2). On success: placeholders resolved, clip written with the sensitive flag, row `Copied` state, countdown row, haptic `Confirm`. Cancel: silent. Body empty: same snackbar |
 | Edit | Open `editor/{id}` | Same; the body opens locked |
 | Pin / Unpin | Toggle; the row animates to its place; haptic `ToggleOn` / `ToggleOff` | Same (no authentication) |
 | Duplicate | Name gets the suffix ` Copy` (a blank name stays blank); keyword, content, tags and pin are copied; the copy is created disabled when the source was enabled and has a keyword; it is inserted directly after the source and opens in the editor | Not offered |
@@ -384,7 +384,7 @@ Help while the field has focus (a strip directly under the field, replacing the 
 |---|---|
 | Comma, Enter, IME `Done`, focus leaving the field | Commits the pending text as a tag |
 | Paste containing commas or newlines | Becomes several tags |
-| Enter while a completion exists | Accepts the first completion |
+| Enter or a hardware Tab while a completion exists | Accepts the first completion; Tab then stays in the field |
 | Backspace in an empty input | Removes the last tag |
 | Tap `×` on a chip | Removes that tag (description `Remove tag %s`) |
 
@@ -411,7 +411,8 @@ Content: Name → (Next) body. Details: Keyword → (Next) Tags → (Done). Two-
 | Secure body | Saved 300 ms after the last keystroke and on blur, on leaving the screen and when the vault locks |
 | Failure | A banner pinned under the tab row (compact) or top bar (two-pane): `errorContainer`, `error` icon, `Couldn’t save: %s` or `Secure edit wasn’t saved: %s`; assertive announcement; the footer shows the same text in `error`. It clears on the next successful save. Tag `editor.save-error` |
 | Failure seen from the library *(Android)* | The same banner under the search bar and tag row, `Couldn’t save: %s`, tag `library.save-error`, for as long as accepted changes are not on disk |
-| Remote change to the open entry | Applied field by field; a field with focus keeps its caret; a field being edited is not overwritten until it loses focus |
+| Remote change to the open entry | Applied field by field, also to the field with focus, which keeps its caret (as iOS does). A field with typing that is not saved yet keeps it: the typing wins, and another version of the body is kept as a conflict copy (`(conflict …)`, disabled, no keyword, tag `conflict`). A revealed secure body locks instead, after its unsaved typing was saved the same way; without typing nothing is written |
+| Typing when the entry is deleted elsewhere | The typing brings it back: an edit beats a delete |
 | Entry deleted elsewhere while open | Compact: pop to `library`. Two-pane: detail shows `editor.empty`. Snackbar `“%s” was deleted on another device.` *(Android)* |
 | Leaving | Flush; lock a revealed secure body; discard a blank draft. Back is never intercepted |
 | Undo | Text fields support Ctrl+Z / Ctrl+Shift+Z through the platform text undo |
@@ -531,9 +532,9 @@ Shortcuts are active on every window size when a hardware keyboard is attached. 
 | Ctrl+N | `Create New Snippet` | §2.2 |
 | Ctrl+Shift+N | `New from Clipboard` | §2.2 |
 | Ctrl+E | `Edit Snippet` | Two-pane: focus the editor's body (Name for a secure entry). Compact: open the editor for the focused row |
-| Ctrl+Backspace, Delete | `Delete Snippet` | Delete the selected or focused entry (§2.3) |
-| Tab / Shift+Tab | `Next Field` / `Previous Field` | Standard focus traversal |
-| Esc | `Return to Snippet List` | In the editor: two-pane moves focus to the list; compact goes back. In the search field: keeps the query and moves focus to the list |
+| Ctrl+Backspace, Delete | `Delete Snippet` | List focus: delete the focused entry (§2.3), as on iOS. Nothing from anywhere else |
+| Tab / Shift+Tab | `Next Field` / `Previous Field` | Standard focus traversal, also out of the body: Tab never types a tab |
+| Esc | `Return to Snippet List` | In the editor: two-pane moves focus to the selected row, scrolled into view; compact goes back. In the search field: keeps the query and moves focus to the list |
 | Ctrl+Shift+I / Ctrl+Shift+E | `Import` / `Export` | Import flow / Export for Sharing |
 | Ctrl+Z / Ctrl+Shift+Z | `Undo` / `Redo` | In a text field: text undo. With list focus while the `Undo` snackbar is showing: undo the delete |
 | ↓ / ↑ | `Next Snippet` / `Previous Snippet` | Move list focus; in two-pane the selection follows focus |

@@ -143,6 +143,26 @@ data class SnippetEdit(
     val isEmpty: Boolean
         get() = name == null && keyword == null && content == null && tags == null && isEnabled == null && isPinned == null
 
+    /** [snippet] with this edit's fields. */
+    fun appliedTo(snippet: Snippet): Snippet = snippet.copy(
+        name = name ?: snippet.name,
+        keyword = keyword ?: snippet.keyword,
+        content = content ?: snippet.content,
+        tags = tags ?: snippet.tags,
+        isEnabled = isEnabled ?: snippet.isEnabled,
+        isPinned = isPinned ?: snippet.isPinned,
+    )
+
+    /** [snippet] with this edit's fields taken from [older] instead. */
+    fun takenBackFrom(snippet: Snippet, older: Snippet): Snippet = SnippetEdit(
+        name = name?.let { older.name },
+        keyword = keyword?.let { older.keyword },
+        content = content?.let { older.content },
+        tags = tags?.let { older.tags },
+        isEnabled = isEnabled?.let { older.isEnabled },
+        isPinned = isPinned?.let { older.isPinned },
+    ).appliedTo(snippet)
+
     /** This edit with the non-null fields of [newer] laid over it. */
     fun mergedWith(newer: SnippetEdit): SnippetEdit = SnippetEdit(
         name = newer.name ?: name,

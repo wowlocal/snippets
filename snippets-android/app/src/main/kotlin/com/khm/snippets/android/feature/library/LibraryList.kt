@@ -1,5 +1,6 @@
 package com.khm.snippets.android.feature.library
 
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,10 +8,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -47,7 +52,15 @@ internal fun LibraryList(
     bottomPadding: Dp,
     firstRowFocus: FocusRequester,
     onRowFocused: (String?) -> Unit,
+    returnRow: String?,
+    returnFocus: FocusRequester,
+    onRowLeft: (String) -> Unit,
 ) {
+    // The keyboard would cover half of the results.
+    val keyboard by rememberUpdatedState(LocalSoftwareKeyboardController.current)
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) keyboard?.hide() }
+    }
     val touchExploration = rememberTouchExplorationEnabled()
     val layout = if (isTwoPane) SnippetRowLayout.TwoPane else SnippetRowLayout.SinglePane
     val firstId = state.pinned.firstOrNull()?.id ?: state.others.firstOrNull()?.id
@@ -59,8 +72,9 @@ internal fun LibraryList(
             },
             onAction = { action -> actions.onRowAction(row.id, action) },
             modifier = itemModifier
-                .onFocusChanged { if (it.isFocused) onRowFocused(row.id) }
-                .then(if (row.id == firstId) Modifier.focusRequester(firstRowFocus) else Modifier),
+                .onFocusChanged { if (it.isFocused) onRowFocused(row.id) else if (!it.hasFocus) onRowLeft(row.id) }
+                .then(if (row.id == firstId) Modifier.focusRequester(firstRowFocus) else Modifier)
+                .then(if (row.id == returnRow) Modifier.focusRequester(returnFocus) else Modifier),
             layout = layout,
             selected = row.id == selectedId,
             copied = row.id == state.copiedId,
@@ -93,6 +107,18 @@ internal fun LibraryList(
             )
         }
     }
+}
+
+/** The place of the row [id] in the list as [LibraryList] builds it; null when it is not listed. */
+internal fun LibraryUiState.listIndexOf(id: String): Int? {
+    var before = if (sync == LibrarySyncUi.Hidden) 0 else 1
+    if (pinned.isNotEmpty()) {
+        before += 1
+        val index = pinned.indexOfFirst { it.id == id }
+        if (index >= 0) return before + index
+        before += pinned.size + 1
+    }
+    return others.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { before + it }
 }
 
 private fun LazyListScope.rows(
@@ -132,6 +158,7 @@ internal fun LibrarySyncStatus(sync: LibrarySyncUi, actionRunning: Boolean, acti
                 actionTitle = when (val action = sync.action) {
                     is SyncCardAction.Recovery -> stringResource(SyncPresentation.recoveryTitle(action.action))
                     SyncCardAction.OpenSyncSettings -> stringResource(R.string.sync_action_open_settings)
+                    SyncCardAction.TryAgain -> stringResource(R.string.sync_recovery_try_again)
                     null -> null
                 },
                 isActionRunning = actionRunning,

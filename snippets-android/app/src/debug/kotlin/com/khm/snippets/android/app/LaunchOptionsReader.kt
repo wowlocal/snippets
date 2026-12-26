@@ -16,6 +16,7 @@ object LaunchOptionsReader {
     const val EXTRA_RESET = "ui-testing-reset"
     const val EXTRA_AUTH = "ui-testing-auth"
     const val EXTRA_SECURE_CLIP_SECONDS = "ui-testing-secure-clip-seconds"
+    const val EXTRA_RECOVERY_CLIP_SECONDS = "ui-testing-recovery-clip-seconds"
 
     fun read(intent: Intent?): LaunchOptions {
         if (intent == null) return LaunchOptions.Default
@@ -29,6 +30,7 @@ object LaunchOptionsReader {
                 else -> null
             },
             secureClipSeconds = intent.getIntExtra(EXTRA_SECURE_CLIP_SECONDS, 0).takeIf { it > 0 },
+            recoveryClipSeconds = intent.getIntExtra(EXTRA_RECOVERY_CLIP_SECONDS, 0).takeIf { it > 0 },
         )
     }
 

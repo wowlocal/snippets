@@ -157,6 +157,7 @@ class ProcessTextViewModel(
             is InsertResult.NothingToInsert -> nothing(entry, result.name)
             InsertResult.Cancelled -> record(entry, DiagnosticDeliveryOutcome.CANCELLED)
             InsertResult.Missing -> missing(entry)
+            InsertResult.ClipboardUnreadable -> unreadable(entry)
             is InsertResult.Failed -> failed(entry, result.error)
         }
     }
@@ -171,6 +172,7 @@ class ProcessTextViewModel(
             is CopyResult.NothingToCopy -> nothing(entry, result.name)
             CopyResult.Cancelled -> record(entry, DiagnosticDeliveryOutcome.CANCELLED)
             CopyResult.Missing -> missing(entry)
+            CopyResult.ClipboardUnreadable -> unreadable(entry)
             is CopyResult.Failed -> failed(entry, result.error)
         }
     }
@@ -184,6 +186,11 @@ class ProcessTextViewModel(
     private fun missing(entry: LibraryEntry?) {
         record(entry, DiagnosticDeliveryOutcome.MISSING)
         showDialog(errorDialog(R.string.error_title_copy, uiText(R.string.error_snippet_missing)))
+    }
+
+    private fun unreadable(entry: LibraryEntry?) {
+        record(entry, DiagnosticDeliveryOutcome.FAILED)
+        showDialog(errorDialog(R.string.error_title_copy, uiText(R.string.error_clipboard_unreadable)))
     }
 
     private fun failed(entry: LibraryEntry?, error: VaultError) {

@@ -2,12 +2,14 @@ package com.khm.snippets.android.app
 
 import android.content.Intent
 import android.os.StrictMode
-import com.khm.snippets.android.platform.sync.GitServices
 import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
+import com.khm.snippets.android.platform.security.KeystoreSshSigner
+import com.khm.snippets.android.platform.sync.GitServices
+import com.khm.snippets.android.testing.MemorySecretStore
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
-import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * What differs between build types. Debug builds log what blocks the main thread or leaks, and
@@ -40,17 +42,19 @@ object BuildVariant {
                 scripted.answer = options.authAnswer
             }
             if (options.secureClipSeconds != null) clipboard.secureClipLifetimeMillis = options.secureClipSeconds * MILLIS_PER_SECOND
+            if (options.recoveryClipSeconds != null) clipboard.secretClipLifetimeMillis = options.recoveryClipSeconds * MILLIS_PER_SECOND
             if (options.reset) appScope.launch { settings.resetHints() }
         }
     }
 
-    /** The real library in an empty folder that the next launch empties again, with a key that dies with the process. */
+    /** The real library in an empty folder that the next launch empties again. The vault key, Git keys and tokens die with the process. */
     private fun throwawayContainer(application: SnippetsApplication): AppContainer {
         val container = AppContainer(application) { services ->
             val root = File(services.context.cacheDir, "UiTesting/${System.nanoTime()}")
+            val secrets = MemorySecretStore()
             // Also the one launch that may use a Git server on the development machine.
-            val git = GitServices(services.secrets, File(root, "Git"), File(root, "GitScratch"), allowsLoopback = true)
-            CoreBackends(services, root = File(root, "Library"), vaultKeys = InMemoryVaultKeyStore(), git = git)
+            val git = GitServices(secrets, File(root, "Git"), File(root, "GitScratch"), allowsLoopback = true, signer = KeystoreSshSigner(TEST_SSH_KEY))
+            CoreBackends(services, root = File(root, "Library"), vaultKeys = InMemoryVaultKeyStore(), git = git, secrets = lazyOf(secrets))
         }
         container.authenticator.scripted = FakeDeviceAuthenticator()
         container.appScope.launch(container.dispatchers.io) {
@@ -61,5 +65,7 @@ object BuildVariant {
         return container
     }
 
+    /** Not the key of this device, which an earlier use of the app may have put on a server. */
+    private const val TEST_SSH_KEY = "snippets.ui-testing.ssh"
     private const val MILLIS_PER_SECOND = 1_000L
 }

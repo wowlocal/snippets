@@ -45,6 +45,9 @@ class ClipboardService(
     private val platform: PlatformInfo = PlatformInfo(),
     @Volatile var secureClipLifetimeMillis: Long = CountdownUi.SECURE_CLIP_LIFETIME_MILLIS,
 ) {
+    /** For recovery material in place of the lifetime of each: only a UI test sets it. */
+    @Volatile var secretClipLifetimeMillis: Long? = null
+
     private val countdownState = MutableStateFlow<CountdownUi?>(null)
 
     /** The clip this service has to clear, whichever kind it is. The next copy takes its place, timer and alarm included. */
@@ -81,7 +84,7 @@ class ClipboardService(
 
     /** Recovery material: sensitive clip, cleared after [lifetimeMillis], no countdown row. */
     fun copySecret(text: String, lifetimeMillis: Long) {
-        own(text, lifetimeMillis)
+        own(text, secretClipLifetimeMillis ?: lifetimeMillis)
     }
 
     /** `Clear Now` on the countdown row. */

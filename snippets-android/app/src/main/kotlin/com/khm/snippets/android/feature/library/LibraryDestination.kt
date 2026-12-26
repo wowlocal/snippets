@@ -11,10 +11,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
@@ -30,6 +30,7 @@ import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.feature.shared.CollectEffects
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.requestFocusIfAttached
+import com.khm.snippets.android.feature.shared.requestFocusOnceAttached
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
@@ -39,7 +40,6 @@ import com.khm.snippets.android.ui.components.SnackbarKind
 import com.khm.snippets.android.ui.components.rememberAnnouncer
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.model.SnippetRowAction
-import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -61,7 +61,11 @@ fun LibraryDestination(
     val selectedId = if (isTwoPane) navigator.selectedSnippetId else null
     val searchFocus = remember { FocusRequester() }
     val firstRowFocus = remember { FocusRequester() }
+    val returnFocus = remember { FocusRequester() }
     var focusedRowId by remember { mutableStateOf<String?>(null) }
+    // Unlike [focusedRowId] not the last one while the focus is on something else in the list.
+    var rowWithFocus by remember { mutableStateOf<String?>(null) }
+    var lastRowId by remember { mutableStateOf<String?>(null) }
     val snackbars = LocalAppSnackbars.current
     val haptics = rememberSnippetsHaptics()
     val announcer = rememberAnnouncer()
@@ -74,6 +78,7 @@ fun LibraryDestination(
 
     LaunchedEffect(selectedId) { viewModel.onSelectionChanged(selectedId) }
 
+    var initialFocusDecided by rememberSaveable { mutableStateOf(false) }
     CollectEffects(viewModel.effects) { effect ->
         when (effect) {
             is LibraryEffect.OpenEditor -> navigator.openEditor(effect.id, effect.focusBody)
@@ -89,9 +94,8 @@ fun LibraryDestination(
             LibraryEffect.OpenSecuritySettings -> context.openSecuritySettings()
             LibraryEffect.ShowKeyboardShortcuts -> activity?.requestShowKeyboardShortcuts()
             LibraryEffect.FocusSearch -> {
-                // The field may still be entering with the screen.
-                awaitFrame()
-                searchFocus.requestFocusIfAttached()
+                initialFocusDecided = true
+                searchFocus.requestFocusOnceAttached()
                 keyboard?.show()
             }
             LibraryEffect.ScrollToTop -> listState.scrollToItem(0)
@@ -124,15 +128,14 @@ fun LibraryDestination(
     // A hardware-keyboard launch starts with focus on the first row (§8). Decided once, when
     // the first rows appear: switching input mode later must never move focus.
     val inputModeManager = LocalInputModeManager.current
-    var initialFocusDecided by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (initialFocusDecided) return@LaunchedEffect
-        snapshotFlow { viewModel.uiState.value.content }.first { it !is LibraryContent.Loading }
+        viewModel.uiState.first { it.content !is LibraryContent.Loading }
+        // Whoever came for the search has the focus there already.
+        if (initialFocusDecided) return@LaunchedEffect
         initialFocusDecided = true
         if (inputModeManager.inputMode == InputMode.Keyboard && viewModel.uiState.value.content == LibraryContent.Rows) {
-            // The list needs a few frames to lay out its first row.
-            var attempts = 0
-            do awaitFrame() while (!firstRowFocus.requestFocusIfAttached() && ++attempts < FIRST_ROW_FRAMES)
+            firstRowFocus.requestFocusOnceAttached()
         }
     }
 
@@ -148,8 +151,21 @@ fun LibraryDestination(
                     AppShortcut.NewSnippet -> viewModel.onNewSnippet()
                     AppShortcut.NewFromClipboard -> viewModel.onNewFromClipboard()
                     AppShortcut.EditSnippet -> if (!isTwoPane) focusedRowId?.let { navigator.openEditor(it) }
-                    AppShortcut.DeleteSnippet -> (selectedId ?: focusedRowId)?.let { viewModel.onRowAction(it, SnippetRowAction.Delete) }
-                    AppShortcut.ReturnToList -> firstRowFocus.requestFocusIfAttached()
+                    // Only a row that has the focus, as on iOS: not from a switch of the editor.
+                    AppShortcut.DeleteSnippet -> rowWithFocus?.let { viewModel.onRowAction(it, SnippetRowAction.Delete) }
+                    AppShortcut.ReturnToList -> {
+                        val listing = viewModel.uiState.value
+                        val index = listOfNotNull(navigator.selectedSnippetId, lastRowId).firstNotNullOfOrNull(listing::listIndexOf)
+                        if (index == null) {
+                            listState.scrollToItem(0)
+                            firstRowFocus.requestFocusOnceAttached()
+                        } else {
+                            if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                                listState.scrollToItem(index)
+                            }
+                            returnFocus.requestFocusOnceAttached()
+                        }
+                    }
                     AppShortcut.Import -> viewModel.onImport()
                     AppShortcut.Export -> viewModel.onExport()
                     AppShortcut.Undo -> snackbars.undoIfShowing()
@@ -174,12 +190,16 @@ fun LibraryDestination(
         onRowFocused = { id ->
             val movedBetweenRows = focusedRowId != null
             focusedRowId = id
+            rowWithFocus = id
+            if (id != null) lastRowId = id
             // Two panes: the selection follows focus moving from row to row (§8, ↓ / ↑). Focus
             // arriving in the list from elsewhere (first focus, a resized window) keeps it.
             if (isTwoPane && movedBetweenRows && id != null && id != navigator.selectedSnippetId) navigator.openEditor(id)
         },
+        returnRow = selectedId?.takeIf { state.listIndexOf(it) != null } ?: lastRowId,
+        returnFocus = returnFocus,
+        onRowLeft = { id -> if (rowWithFocus == id) rowWithFocus = null },
     )
 }
 
 private const val RESULTS_ANNOUNCEMENT_DELAY_MILLIS = 1_000L
-private const val FIRST_ROW_FRAMES = 30

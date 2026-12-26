@@ -1,5 +1,6 @@
 package com.khm.snippets.android.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
@@ -113,7 +114,11 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
             entry<SettingsSyncICloudRoute>(metadata = Panes.detail()) { ICloudDestination(container, navigator, layout, back) }
             settingsPane<SettingsSyncCloudRoute>(back, layout, nested = true)
             // A dialog of its own over whatever screen opened it.
-            entry<SyncReviewRoute>(metadata = OverlaySceneStrategy.overlay()) { SyncReviewDestination(container, onClose = { navigator.close(it) }) }
+            entry<SyncReviewRoute>(metadata = OverlaySceneStrategy.overlay()) {
+                // NavDisplay goes back from the scene below the overlay, which in two panes would leave Settings too.
+                BackHandler { navigator.close(SyncReviewRoute) }
+                SyncReviewDestination(container, onClose = { navigator.close(it) })
+            }
         },
     )
 }

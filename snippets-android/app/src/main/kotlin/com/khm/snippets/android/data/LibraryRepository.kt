@@ -44,8 +44,13 @@ interface LibraryRepository {
     /**
      * Applies [edit] to an ordinary entry or to the metadata of a secure one. A no-op edit
      * succeeds without touching `updatedAt`. Duplicate keywords are allowed: the editor warns.
+     *
+     * @param base The ordinary entry as it was when the user began to type, for an edit that waited
+     *   on screen while sync could change the library. The edit wins, and no body is lost: one that
+     *   came meanwhile is kept as a conflict copy, an entry deleted elsewhere comes back, and text
+     *   for an entry that was made secure elsewhere is kept as a conflict copy.
      */
-    suspend fun update(id: UUID, edit: SnippetEdit): Outcome<Unit, LibraryError>
+    suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet? = null): Outcome<Unit, LibraryError>
 
     /** Waits until every accepted change is written. Call on blur, on leaving a screen, on stop. */
     suspend fun flush(): Outcome<Unit, LibraryError>

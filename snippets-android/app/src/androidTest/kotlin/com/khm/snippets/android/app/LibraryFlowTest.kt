@@ -37,6 +37,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.test.performScrollToIndex
+import com.khm.snippets.android.data.NewSnippet
 
 /** The library on a phone: states, search, filters, copy, swipes, menus, delete, shortcuts. */
 @RunWith(AndroidJUnit4::class)
@@ -258,6 +260,18 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun newFromClipboardOpensWhatWasCopied() {
+        app.start()
+        app.row(Demo.MEETING_ROOM).performClick()
+        rule.waitUntil(3_000) { app.clipboardText() == "https://meet.example.com/design-review" }
+        rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
+        rule.onNodeWithTag(TestTags.menuItem("new-from-clipboard")).performClick()
+        app.waitFor(EditorTags.BODY)
+        rule.onNodeWithTag(EditorTags.BODY).assertTextEquals("https://meet.example.com/design-review")
+        assertEquals(10, snapshot.entries.size)
+    }
+
+    @Test
     fun pullToRefreshWithoutSyncAsksToSetUp() {
         app.start()
         rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeDown(startY = top + 10f, endY = bottom) }
@@ -298,5 +312,55 @@ class LibraryFlowTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         app.waitForCount("5 of 9 snippets")
         rule.onNodeWithText("Search snippets", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun pinnedMatchesHaveTheirHeader() {
+        app.start()
+        app.waitFor(PINNED_HEADER)
+        val pinned = snapshot.entries.filter { it.snippet.isPinned }.map { it.snippet.name }
+        assertTrue(pinned.isNotEmpty())
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).performTextInput("Quick reply")
+        app.waitForCount("1 of 9 snippets")
+        app.waitUntilGone(PINNED_HEADER)
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_CLEAR).performClick()
+        app.waitForCount("9 snippets")
+        rule.onNodeWithTag(LibraryTags.LIST).performScrollToIndex(0)
+        app.waitFor(PINNED_HEADER)
+    }
+
+    @Test
+    fun theFilterSheetNarrowsItsTags() {
+        app.start()
+        // The search is there for more than twelve tags.
+        kotlinx.coroutines.runBlocking { app.container.library.create(NewSnippet(name = "Many tags", tags = (1..12).map { "topic $it" })) }
+        app.waitFor(TestTags.LIBRARY_FILTER)
+        rule.onNodeWithTag(TestTags.LIBRARY_FILTER).performClick()
+        app.waitFor(TestTags.TAGS_SEARCH)
+        rule.onNodeWithTag(TestTags.TAGS_SEARCH).performTextInput("TRAV")
+        app.waitUntilGone(TestTags.tagsRow("work"))
+        rule.onNodeWithTag(TestTags.tagsRow("travel")).assertIsDisplayed()
+    }
+
+    @Test
+    fun theTabletMenuDisablesSecuresAndCopiesTheLink() {
+        app.size = AppHarness.TABLET
+        app.start()
+        app.clearClipboard()
+        fun choose(item: String) {
+            app.row(Demo.QUICK_REPLY).performTouchInput { longClick() }
+            rule.onNodeWithTag(TestTags.menuItem(item)).performClick()
+        }
+        val id = DemoLibrary.id(Demo.QUICK_REPLY)
+        choose("copy-link")
+        rule.waitUntil(3_000) { app.clipboardText()?.startsWith("snippets://") == true }
+        choose("enabled")
+        rule.waitUntil(3_000) { !snapshot.entry(id)!!.snippet.isEnabled }
+        choose("secure")
+        rule.waitUntil(3_000) { snapshot.entry(id)!!.isSecure }
+    }
+
+    private companion object {
+        const val PINNED_HEADER = "library.header.pinned"
     }
 }

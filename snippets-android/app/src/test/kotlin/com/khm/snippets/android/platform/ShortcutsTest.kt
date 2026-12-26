@@ -2,7 +2,9 @@ package com.khm.snippets.android.platform
 
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShortcutsTest {
@@ -17,6 +19,18 @@ class ShortcutsTest {
         assertEquals(AppShortcut.DeleteSnippet, appShortcutFor(KeyEvent.KEYCODE_DEL, ctrl = true, shift = false))
         assertEquals(AppShortcut.Undo, appShortcutFor(KeyEvent.KEYCODE_Z, ctrl = true, shift = false))
         assertEquals(AppShortcut.Settings, appShortcutFor(KeyEvent.KEYCODE_COMMA, ctrl = true, shift = false))
+    }
+
+    /** Esc that nobody handles must reach the system: it becomes Back there. */
+    @Test
+    fun theAppIsAskedBeforeTheScreensAndNobodyMeansUnhandled() {
+        val router = ShortcutRouter()
+        assertFalse(router.dispatch(AppShortcut.NewSnippet))
+        val handle = router.handleGlobally { it == AppShortcut.NewSnippet }
+        assertTrue(router.dispatch(AppShortcut.NewSnippet))
+        assertFalse(router.dispatch(AppShortcut.ReturnToList))
+        handle.close()
+        assertFalse(router.dispatch(AppShortcut.NewSnippet))
     }
 
     @Test
