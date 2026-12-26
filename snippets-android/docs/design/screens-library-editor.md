@@ -104,7 +104,7 @@ The FAB is hidden while the IME is visible, while the library shows the first-ru
 
 | Action | Ordinary entry | Secure entry |
 |---|---|---|
-| Copy | Resolve placeholders (`{clipboard}` is read at this moment), write the clip, row `Copied` state, haptic `Confirm`. Resolved text empty: snackbar `“%s” has no content to copy.`, haptic `Reject`, nothing written | `BiometricPrompt` every time (`screens-secure.md` §2). On success: placeholders resolved, clip written with the sensitive flag, row `Copied` state, countdown row, haptic `Confirm`. Cancel: silent. Body empty: same snackbar |
+| Copy | Resolve placeholders (`{clipboard}` is read at this moment; after a system prompt the app waits up to 3 s for the window focus, without which Android answers no read, and then says so instead of inserting nothing: `Couldn’t Copy Snippet`), write the clip, row `Copied` state, haptic `Confirm`. Resolved text empty: snackbar `“%s” has no content to copy.`, haptic `Reject`, nothing written | `BiometricPrompt` every time (`screens-secure.md` §2). On success: placeholders resolved, clip written with the sensitive flag, row `Copied` state, countdown row, haptic `Confirm`. Cancel: silent. Body empty: same snackbar |
 | Edit | Open `editor/{id}` | Same; the body opens locked |
 | Pin / Unpin | Toggle; the row animates to its place; haptic `ToggleOn` / `ToggleOff` | Same (no authentication) |
 | Duplicate | Name gets the suffix ` Copy` (a blank name stays blank); keyword, content, tags and pin are copied; the copy is created disabled when the source was enabled and has a keyword; it is inserted directly after the source and opens in the editor | Not offered |

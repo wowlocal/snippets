@@ -34,10 +34,13 @@ sealed interface CopyResult {
 
     /** The entry no longer exists. */
     data object Missing : CopyResult
+
+    /** `{clipboard}` could not be filled: Android did not let the app read. Nothing was written. */
+    data object ClipboardUnreadable : CopyResult
     data class Failed(val error: VaultError) : CopyResult
 }
 
-/** How taking the text of an entry for another app ended (screens-system.md §1.3). */
+/** How taking the text of an entry for another app ended (screens-system.md §1.3), also for `Share Text`. */
 sealed interface InsertResult {
     /** @param text The resolved text. For a secure entry it must reach nothing but the caller's result. */
     class Text(val text: String, val wasSecure: Boolean) : InsertResult {
@@ -49,6 +52,9 @@ sealed interface InsertResult {
     /** The authentication prompt was dismissed: silent. */
     data object Cancelled : InsertResult
     data object Missing : InsertResult
+
+    /** `{clipboard}` could not be filled: Android did not let the app read. */
+    data object ClipboardUnreadable : InsertResult
     data class Failed(val error: VaultError) : InsertResult
 }
 
@@ -70,6 +76,9 @@ sealed interface ConversionResult {
  * The entry actions the library and the editor share: copy, delete with undo, share link and the
  * secure conversion. Application-scoped, so an undo still works after the screen that offered
  * it has gone.
+ *
+ * @param awaitWindowFocus Waits, for a limited time, until Android lets the app read the clipboard;
+ *   false when that did not happen. Right after a system prompt the focus is not back yet.
  */
 class SnippetOperations(
     private val library: LibraryRepository,
@@ -79,6 +88,7 @@ class SnippetOperations(
     private val recoveryKeys: RecoveryKeyPresenter,
     private val appScope: CoroutineScope,
     private val diagnostics: Diagnostics = Diagnostics.None,
+    private val awaitWindowFocus: suspend () -> Boolean = { true },
 ) {
     private val locallyRemoved = ArrayDeque<UUID>()
 
@@ -95,7 +105,7 @@ class SnippetOperations(
             is CopyResult.NothingToCopy -> DiagnosticDeliveryOutcome.EMPTY
             CopyResult.Cancelled -> DiagnosticDeliveryOutcome.CANCELLED
             CopyResult.Missing -> DiagnosticDeliveryOutcome.MISSING
-            is CopyResult.Failed -> DiagnosticDeliveryOutcome.FAILED
+            CopyResult.ClipboardUnreadable, is CopyResult.Failed -> DiagnosticDeliveryOutcome.FAILED
         }
         val kind = if (entry?.isSecure == true) DiagnosticSnippetKind.SECURE else DiagnosticSnippetKind.ORDINARY
         diagnostics.record(DiagnosticEvent.SnippetCopy(outcome, kind, entry?.takeIf { it.isSecure }?.let { DiagnosticKeyword(it.keyword) }))
@@ -106,18 +116,24 @@ class SnippetOperations(
         val id = entry.id
         val name = entry.displayName
         if (!entry.isSecure) {
-            val text = resolved(entry.snippet.content)
+            val text = resolved(entry.snippet.content) ?: return CopyResult.ClipboardUnreadable
             if (text.isEmpty()) return CopyResult.NothingToCopy(name)
             clipboard.copyOrdinary(text)
             return CopyResult.Copied(name, wasSecure = false)
         }
         val result = vault.withBodyOnce(id, BodyPurpose.Copy) { body ->
             val text = resolved(body)
-            if (text.isNotEmpty()) clipboard.copySecure(name, text)
-            text.isNotEmpty()
+            when {
+                text == null -> CopyResult.ClipboardUnreadable
+                text.isEmpty() -> CopyResult.NothingToCopy(name)
+                else -> {
+                    clipboard.copySecure(name, text)
+                    CopyResult.Copied(name, wasSecure = true)
+                }
+            }
         }
         return when (result) {
-            is VaultResult.Success -> if (result.value) CopyResult.Copied(name, wasSecure = true) else CopyResult.NothingToCopy(name)
+            is VaultResult.Success -> result.value
             VaultResult.Cancelled -> CopyResult.Cancelled
             is VaultResult.Failure -> if (result.error == VaultError.SnippetMissing) CopyResult.Missing else CopyResult.Failed(result.error)
         }
@@ -133,26 +149,28 @@ class SnippetOperations(
      */
     suspend fun textToInsert(id: UUID, onSecureText: () -> Unit): InsertResult {
         val entry = library.snapshot.value.entry(id) ?: return InsertResult.Missing
-        if (!entry.isSecure) {
-            val text = resolved(entry.snippet.content)
-            return if (text.isEmpty()) InsertResult.NothingToInsert(entry.displayName) else InsertResult.Text(text, wasSecure = false)
-        }
+        if (!entry.isSecure) return asInsertion(entry, resolved(entry.snippet.content))
         val result = vault.withBodyOnce(id, BodyPurpose.Insert) { body ->
             onSecureText()
             resolved(body)
         }
         return when (result) {
-            is VaultResult.Success ->
-                if (result.value.isEmpty()) InsertResult.NothingToInsert(entry.displayName) else InsertResult.Text(result.value, wasSecure = true)
+            is VaultResult.Success -> asInsertion(entry, result.value)
             VaultResult.Cancelled -> InsertResult.Cancelled
             is VaultResult.Failure -> if (result.error == VaultError.SnippetMissing) InsertResult.Missing else InsertResult.Failed(result.error)
         }
     }
 
-    /** The resolved text of an ordinary entry for `Share Text`; null when the entry is gone. */
-    fun resolvedText(id: UUID): String? {
-        val entry = library.snapshot.value.entry(id)?.takeIf { !it.isSecure } ?: return null
-        return resolved(entry.snippet.content)
+    /** The text of an ordinary entry for `Share Text`. A secure one counts as missing: it is never shared. */
+    suspend fun textToShare(id: UUID): InsertResult {
+        val entry = library.snapshot.value.entry(id)?.takeIf { !it.isSecure } ?: return InsertResult.Missing
+        return asInsertion(entry, resolved(entry.snippet.content))
+    }
+
+    private fun asInsertion(entry: LibraryEntry, text: String?): InsertResult = when {
+        text == null -> InsertResult.ClipboardUnreadable
+        text.isEmpty() -> InsertResult.NothingToInsert(entry.displayName)
+        else -> InsertResult.Text(text, wasSecure = entry.isSecure)
     }
 
     /** Puts the `snippets://share` link of an ordinary entry on the clipboard. */
@@ -214,9 +232,17 @@ class SnippetOperations(
     /** Secure to ordinary, after the user confirmed `Make This Snippet Ordinary?`. */
     suspend fun makeOrdinary(id: UUID): ConversionResult = vault.makeOrdinary(id).toConversion()
 
-    private fun resolved(template: String): String {
-        val clipboardText = if (resolver.usesClipboard(template)) clipboard.readText() else null
-        return resolver.resolve(template, clipboardText)
+    /**
+     * The text to hand over, or null when it needs the clipboard and Android did not answer. An
+     * empty clipboard gives an empty value, as on iOS, but an unanswered read looks the same: it
+     * counts as empty only when a window of the app has the focus.
+     */
+    private suspend fun resolved(template: String): String? {
+        if (!resolver.usesClipboard(template)) return resolver.resolve(template, null)
+        clipboard.readText()?.let { return resolver.resolve(template, it) }
+        val isAnswer = awaitWindowFocus()
+        val text = clipboard.readText()
+        return if (text == null && !isAnswer) null else resolver.resolve(template, text)
     }
 
     private fun markRemovedLocally(id: UUID) = synchronized(locallyRemoved) {

@@ -28,11 +28,13 @@ class SnippetOperationsTest {
 
     private class Harness(val fakes: FakeBackends, val operations: SnippetOperations, val service: ClipboardService)
 
+    private var focus: suspend () -> Boolean = { true }
+
     private fun TestScope.harness(): Harness {
         val clock = testScheduler.monotonicClock()
         val fakes = FakeBackends(backgroundScope, clock)
         val service = ClipboardService(clipboard, clock, backgroundScope, RecordingScheduler(), PlatformInfo(35))
-        val operations = SnippetOperations(fakes.library, fakes.vault, resolver(), service, RecoveryKeyPresenter(), backgroundScope)
+        val operations = SnippetOperations(fakes.library, fakes.vault, resolver(), service, RecoveryKeyPresenter(), backgroundScope, awaitWindowFocus = { focus() })
         fakes.seed(
             listOf(
                 seed(snippet(1, name = "Plain", content = "Hello {date:yyyy}")),
@@ -60,6 +62,37 @@ class SnippetOperationsTest {
         h.operations.copy(id(2))
         assertEquals("Pasted: earlier", clipboard.text)
         assertEquals(1, clipboard.reads)
+    }
+
+    /** The clipboard as Android shows it to an app without the focus: empty. */
+    @Test
+    fun theClipboardIsReadAgainOnceTheWindowHasTheFocus() = runTest {
+        val h = harness()
+        focus = { clipboard.text = "value"; true }
+        assertEquals("s3cret value", (h.operations.textToInsert(id(4)) { } as InsertResult.Text).text)
+        clipboard.text = null
+        assertEquals(CopyResult.Copied("Token", wasSecure = true), h.operations.copy(id(4)))
+        assertEquals("s3cret value", clipboard.text)
+    }
+
+    @Test
+    fun anUnreadableClipboardIsNeverAnEmptyValue() = runTest {
+        val h = harness()
+        focus = { false }
+        for (entry in listOf(id(2), id(4))) {
+            assertEquals(CopyResult.ClipboardUnreadable, h.operations.copy(entry))
+            assertEquals(InsertResult.ClipboardUnreadable, h.operations.textToInsert(entry) { })
+        }
+        assertEquals(InsertResult.ClipboardUnreadable, h.operations.textToShare(id(2)))
+        assertEquals(null, clipboard.text)
+        assertEquals("without the placeholder it is not needed", CopyResult.Copied("Plain", wasSecure = false), h.operations.copy(id(1)))
+    }
+
+    /** As on iOS: the user has nothing on the clipboard, and the app knows it. */
+    @Test
+    fun anEmptyClipboardIsAnEmptyValue() = runTest {
+        val h = harness()
+        assertEquals("s3cret ", (h.operations.textToInsert(id(4)) { } as InsertResult.Text).text)
     }
 
     @Test
@@ -102,8 +135,8 @@ class SnippetOperationsTest {
     @Test
     fun shareLinkAndResolvedText() = runTest {
         val h = harness()
-        assertEquals("Hello 2026", h.operations.resolvedText(id(1)))
-        assertEquals(null, h.operations.resolvedText(id(4)))
+        assertEquals("Hello 2026", (h.operations.textToShare(id(1)) as InsertResult.Text).text)
+        assertEquals(InsertResult.Missing, h.operations.textToShare(id(4)))
         h.operations.copyShareLink(id(1))
         assertTrue(clipboard.text!!.startsWith("snippets://share?data="))
     }

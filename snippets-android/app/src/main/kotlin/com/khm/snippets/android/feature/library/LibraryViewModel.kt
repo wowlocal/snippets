@@ -235,6 +235,7 @@ class LibraryViewModel(
                 }
                 CopyResult.Cancelled -> Unit
                 CopyResult.Missing -> showDialog(errorDialog(R.string.error_title_copy, uiText(R.string.error_snippet_missing)))
+                CopyResult.ClipboardUnreadable -> showDialog(errorDialog(R.string.error_title_copy, uiText(R.string.error_clipboard_unreadable)))
                 is CopyResult.Failed -> showVaultFailure(R.string.error_title_copy, result.error)
             }
         }

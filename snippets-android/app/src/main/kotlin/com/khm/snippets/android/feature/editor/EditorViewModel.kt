@@ -42,6 +42,7 @@ import com.khm.snippets.android.feature.shared.ConversionResult
 import com.khm.snippets.android.feature.shared.CopyResult
 import com.khm.snippets.android.feature.shared.EffectChannel
 import com.khm.snippets.android.feature.shared.Feedback
+import com.khm.snippets.android.feature.shared.InsertResult
 import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.SnippetOperations
@@ -690,6 +691,7 @@ class EditorViewModel(
                 }
                 CopyResult.Cancelled -> Unit
                 CopyResult.Missing -> showDialog(errorDialog(R.string.error_title_copy, uiText(R.string.error_snippet_missing)))
+                CopyResult.ClipboardUnreadable -> showDialog(errorDialog(R.string.error_title_copy, uiText(R.string.error_clipboard_unreadable)))
                 is CopyResult.Failed -> showVaultFailure(R.string.error_title_copy, result.error)
             }
         }
@@ -698,11 +700,12 @@ class EditorViewModel(
     override fun onShareText() {
         viewModelScope.launch {
             commit()
-            val text = operations.resolvedText(id) ?: return@launch
-            if (text.isEmpty()) {
-                snackbar(uiText(R.string.snackbar_nothing_to_copy, displayName()))
-            } else {
-                effectChannel.send(EditorEffect.Share(text, displayName()))
+            when (val result = operations.textToShare(id)) {
+                is InsertResult.Text -> effectChannel.send(EditorEffect.Share(result.text, displayName()))
+                is InsertResult.NothingToInsert -> snackbar(uiText(R.string.snackbar_nothing_to_copy, result.name))
+                InsertResult.ClipboardUnreadable ->
+                    showDialog(errorDialog(R.string.error_title_share, uiText(R.string.error_clipboard_unreadable)))
+                InsertResult.Cancelled, InsertResult.Missing, is InsertResult.Failed -> Unit
             }
         }
     }
