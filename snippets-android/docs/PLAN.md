@@ -59,10 +59,10 @@ Orchestrator's running plan. Updated as waves finish.
 | `sync.engine` | done; compared with the real Swift engine; review findings fixed and verified |
 | `git` (SSH connector, setup) | done, with screens; HTTPS and SSH setup tested on the emulator against local servers |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | done and wired to the app; two installations sync through a local Git server on the emulator; the wiring and its follow-ups are reviewed and fixed. Open: a deleted snippet that comes back in very rare histories |
+| `sync.app` (bridge, coordinator, provider selection) | done and wired to the app; two installations sync through a local Git server on the emulator; the wiring and its follow-ups are reviewed and fixed. Open: a deleted snippet that comes back in very rare histories, and Start Empty during an unfinished conflict, which can delete text that was never sent; both are being fixed |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; syncs. The parity audit is closed; typing that meets a remote change is merged and reviewed, with two rare faults after a failed vault write still being fixed. Not tried: a real phone, a hosted Git service, real iCloud, Android versions other than API 35 |
+| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; syncs. The parity audit is closed; typing that meets a remote change is merged and reviewed, and text that a failed save left behind is kept and offered again (`design/screens-secure.md` §3.2 lists every place that holds it). Tested on API 28, 31, 35 and 36, on 28, 31 and 36 with an earlier version; one test there timed out once on API 36, cause unknown. Not tried: a real phone, a hosted Git service, real iCloud, HTTPS sync in the minified build, API 29, 30 and 32-34 |
 
 ## To tell the user at the end
 
@@ -120,6 +120,10 @@ Orchestrator's running plan. Updated as waves finish.
   `SyncEngine.sync()` ends `.idle(lastSync: now())` without looking at `retryableRejections`. When a large
   upload is cut off, Git reports the records it did not send as `.rateLimited`, so the round looks finished.
   Nothing is lost; the rest goes out in a later round.
+- **Start Empty can delete unsent text** (reproduced in Kotlin; Swift has the same shape, read, not run): while a
+  conflict is unfinished, its unsent copy and a later unsent edit are deleted here and on the backend.
+- A deleted snippet can come back when the app ends between applying a fetched version and confirming it (reproduced
+  in Kotlin; Swift read, not run). No text is lost.
 - **Snippets Cloud is not ready to turn on** (off in the Apple apps; found by reading, the first also by running
   that part): `PendingRecovery` is saved without its nil fields, but reading it back requires all five keys and
   then deletes the record, so an interrupted first setup can lose a new library's only key.
