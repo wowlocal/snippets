@@ -55,14 +55,15 @@ internal fun JournalDraft.noteChangedArrivals(
     fun isIn(library: Map<UUID, SyncEnvelope>, arrival: SyncEnvelope) = library[arrival.id]?.let { samePayload(arrival, it) } == true
     for ((id, arrival) in arrivals) {
         if (isIn(current, arrival) || !isIn(lastSeen, arrival)) continue
-        val seen = Seen(arrival, confirmed.envelope(id)?.let(::hashOrNull))
+        val known = confirmed.envelope(id)
+        val seen = Seen(arrival, known?.let { hashOrNull(it) ?: continue })
         put(
             id,
             entries[id]?.let { it.with(desired = arrival, generation = nextGeneration(it.generation), seen = seen) }
                 ?: Entry(arrival, offered = null, generation = 1, seen = seen),
         )
         arrivals = arrivals - id
-        reconcileRecord(id, current[id], confirmed.envelope(id), deviceId, now, isUserInitiatedDeletion = false)
+        reconcileRecord(id, current[id], known, deviceId, now, isUserInitiatedDeletion = false)
     }
 }
 

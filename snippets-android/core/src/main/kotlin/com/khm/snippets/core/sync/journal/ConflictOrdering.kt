@@ -178,7 +178,9 @@ private fun refreshed(
         for (occupant in arrayOf(current[stored.copyId], confirmed.envelope(stored.copyId))) {
             if (occupant != null && !occupant.deleted && !hasProvenance(occupant, sourceId, stored)) malformed()
         }
-        if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) requirement = requirement.with(hasReachedLibrary = true)
+        if (!stored.hasReachedLibrary && current[stored.copyId]?.deleted == false) {
+            requirement = requirement.with(hasReachedLibrary = true, isMissingFromRecovery = false)
+        }
 
         // The exact frozen copy in the durable base is the preservation itself. This also
         // heals a crash between the base and the journal.
@@ -283,7 +285,7 @@ internal fun JournalDraft.noteCopiesInLibrary(ids: Set<UUID>) {
     for (id in ids) {
         val owner = ownerOf(id) ?: continue
         val requirement = requirement(owner)
-        if (!requirement.hasReachedLibrary) put(owner, requirement.with(hasReachedLibrary = true))
+        if (!requirement.hasReachedLibrary && !requirement.isMissingFromRecovery) put(owner, requirement.with(hasReachedLibrary = true))
     }
 }
 
@@ -445,7 +447,7 @@ internal fun SyncJournal.owedCopies(
             val snapshot = requirement.snapshot
             val installed = installedHashes[requirement.copyId]
             requirement.carrierValue != null && snapshot != null && !requirement.isAccepted &&
-                (installed == null || hashOrNull(snapshot) != installed) &&
+                (installed == null || requirement.isMissingFromRecovery || hashOrNull(snapshot) != installed) &&
                 entry(requirement.copyId)?.desired?.deleted != true &&
                 isPrimaryAbsent(requirement.copyId)
         }
@@ -471,7 +473,7 @@ internal fun JournalDraft.tombstoneDeletedCopies(
         for (requirement in dependency.requirements.values) {
             val snapshot = requirement.snapshot ?: continue
             val installed = installedHashes[requirement.copyId] ?: continue
-            if (requirement.isAccepted || snapshot.envelopeHash() != installed) continue
+            if (requirement.isAccepted || requirement.isMissingFromRecovery || snapshot.envelopeHash() != installed) continue
 
             val occupant = current[requirement.copyId]
             if (occupant != null && !occupant.deleted) {

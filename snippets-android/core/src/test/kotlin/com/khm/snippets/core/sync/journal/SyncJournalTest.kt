@@ -265,6 +265,34 @@ class SyncJournalTest {
         assertEquals(arriving, unseen, "it never got to the library")
     }
 
+    /** Both empty the base, and with it the proof that the user had "two" in front of them. */
+    @Test
+    fun aSeenVersionStaysTheAncestorWhenTheBaseIsEmptied() {
+        val one = envelope(id(1), 100, "one")
+        val two = envelope(id(1), 200, "two", device = DEVICE_B)
+        val mine = envelope(id(1), 300, "mine")
+        val noted = SyncJournal.EMPTY.expectingArrivals(listOf(two))
+            .notingChangedArrivals(libraryOf(mine), libraryOf(two), baseOf(one), device, time(20.0))
+        val reset = noted.prepareForSchedulerReset(libraryOf(mine), baseOf(one), device, time(30.0), isRemoteCurrent = true)
+        val staged = noted.stageConfirmedForTransportRekey(baseOf(one))
+        for ((label, journal) in listOf("scheduler reset" to reset, "transport rekey" to staged)) {
+            assertEquals(two, journal.entry(id(1))!!.preReviewMergeAncestor, label)
+            assertEquals(two, journal.mergeAncestor(two, SyncBase.EMPTY), label)
+        }
+    }
+
+    /** With an empty base, "nothing was confirmed" would match, and the older copy would count as a change to "two". */
+    @Test
+    fun aRecoveredLibraryKnowsNothingOfWhatWasSeen() {
+        val two = envelope(id(1), 200, "two", device = DEVICE_B)
+        val older = envelope(id(1), 100, "older")
+        val noted = SyncJournal.EMPTY.expectingArrivals(listOf(two))
+            .notingChangedArrivals(libraryOf(envelope(id(1), 300, "mine")), libraryOf(two), SyncBase.EMPTY, device, time(20.0))
+        assertEquals(two, noted.mergeAncestor(two, SyncBase.EMPTY))
+        val recovered = noted.prepareForNonDestructiveLibraryRecovery(libraryOf(older), SyncBase.EMPTY, device, time(30.0))
+        assertNull(recovered.mergeAncestor(two, SyncBase.EMPTY))
+    }
+
     @Test
     fun aDeletionThatWasTakenBackIsTheAncestorOfWhatNobodyHereHasSeen() {
         val known = envelope(id(1), 100, "confirmed")

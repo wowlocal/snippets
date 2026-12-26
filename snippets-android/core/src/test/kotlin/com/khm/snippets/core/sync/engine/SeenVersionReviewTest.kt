@@ -100,7 +100,6 @@ class SeenVersionReviewTest {
     }
 
     /** The deletion is written down, and then the user repairs a checkpoint that has nothing to do with it. */
-    @Ignore("the review of an absent record takes the confirmed version and not the seen one; the snippet comes back")
     @Test fun theDeletionOfASeenVersionSurvivesARepair() = engineTest {
         val backend = InMemoryTransport()
         val device = fileDevice(a, backend, TestVault.SHARED)
@@ -169,7 +168,6 @@ class SeenVersionReviewTest {
      * The copy of the library is older than the version of the other device, and no change to it. The
      * journal knows that the user has seen that version, and that says nothing about the copy.
      */
-    @Ignore("the review of a recovered library takes the seen version for the ancestor of an older copy; the text of the other device is lost")
     @Test fun anOlderCopyOfTheLibraryDoesNotBeatWhatHadArrived() = everythingKeepsTheirs { it }
 
     @Test fun startingEmptyDeletesNothing() = everythingKeepsTheirs { emptyList() }
@@ -423,7 +421,7 @@ class SeenVersionReviewTest {
     /** Whatever this version cannot read stops sync, and stays as it is, also after Check Again. */
     @Test fun aJournalOfALaterVersionStaysOnDisk() = engineTest {
         val changes = listOf(
-            Regex("\"schemaVersion\"\\s*:\\s*5") to "\"schemaVersion\": 6",
+            Regex("\"schemaVersion\"\\s*:\\s*6") to "\"schemaVersion\": 7",
             Regex("\"generation\"") to "\"later\": 1, \"generation\"",
         )
         for ((key, value) in changes) {

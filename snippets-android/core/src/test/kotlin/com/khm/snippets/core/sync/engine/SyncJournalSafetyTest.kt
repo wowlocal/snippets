@@ -101,7 +101,7 @@ class SyncJournalSafetyTest {
     }
 
     @Test fun resumeCannotBypassOrOverwriteFutureJournal() = engineTest {
-        val future = "{\"schemaVersion\":6,\"entries\":{\"future\":true}}".toByteArray()
+        val future = "{\"schemaVersion\":7,\"entries\":{\"future\":true}}".toByteArray()
         val h = launch(journal = future)
         val engine = h.device.engine()
         assertHalted(engine.state.value, HaltReason.SCHEMA_TOO_NEW, SyncHaltCode.JOURNAL_SCHEMA_UNSUPPORTED)

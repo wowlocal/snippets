@@ -58,7 +58,10 @@ class SyncJournalCodecTest {
             .acknowledge(listOf(plain.copy.id), confirmed).markOffered(listOf(plain.source), confirmed)
         val withCarrier = SyncJournal.EMPTY.stageConflictDependency(secure.source).recordConflictCopyEvidence(listOf(sealed))
             .markOffered(listOf(sealed), confirmed)
-        SyncJournal(mapOf(id(1) to entry, id(2) to absent), settled.conflictDependencies + withCarrier.conflictDependencies, "a".repeat(64))
+        val missing = withCarrier.conflictDependencies.mapValues { (_, edge) ->
+            edge.with(requirements = edge.requirements.mapValues { it.value.with(isMissingFromRecovery = true) })
+        }
+        SyncJournal(mapOf(id(1) to entry, id(2) to absent), settled.conflictDependencies + missing, "a".repeat(64))
             .expectingArrivals(listOf(plainEnvelope(id(3), 100, DEVICE_B, "just fetched")))
     }
 
@@ -84,6 +87,22 @@ class SyncJournalCodecTest {
             SyncJournalCodec.decode(utf8("{\"schemaVersion\":5,\"entries\":{},\"conflictDependencies\":{}}")),
         )
         assertTrue(decoded.entry(id(2))!!.reviewedLocalSnapshotKnown && !decoded.entry(id(2))!!.reviewedLocalExistence)
+    }
+
+    /** `schema-5.json` was written by the last build before schema 6: the journal of this test, as far as that build knew it. */
+    @Test
+    fun aJournalOfSchemaFiveOpensUnchangedAndIsWrittenAsSix() {
+        val stored = javaClass.getResourceAsStream("/fixtures/journal/schema-5.json")!!.use { it.readBytes() }
+        val number = Regex("\"schemaVersion\"( ?): 5")
+        val text = String(stored)
+        val decoded = assertIs<SyncJournalCodec.ReadResult.Decoded>(SyncJournalCodec.read(stored)).journal
+        assertEquals(full.entries.keys, decoded.entries.keys)
+        assertEquals(full.conflictDependencies.keys, decoded.conflictDependencies.keys)
+        assertTrue(decoded.entries.values.all { it.seen == null })
+        assertTrue(decoded.conflictDependencies.values.none { edge -> edge.requirements.values.any { it.isMissingFromRecovery } })
+        assertTrue(text.lines().count { it.startsWith("  \"") && number.containsMatchIn(it) } == 1)
+        val rewritten = text.lines().joinToString("\n") { if (it.startsWith("  \"")) it.replace(number, "\"schemaVersion\"$1: 6") else it }
+        assertEquals(rewritten, String(SyncJournalCodec.encode(decoded)))
     }
 
     @Test
@@ -138,7 +157,7 @@ class SyncJournalCodecTest {
     /** `futureJournalWithDependencyGraphIsNotDecodedOrRewritten`; older schemas too: this app never wrote one. */
     @Test
     fun anyOtherSchemaIsUnsupportedAndNeverEmpty() {
-        for (schema in listOf(0L, 1, 2, 3, 4, 6, 99)) {
+        for (schema in listOf(0L, 1, 2, 3, 4, 7, 99)) {
             val result = SyncJournalCodec.read(utf8("{\"schemaVersion\":$schema,\"entries\":{\"future\":true}}"))
             assertEquals(SyncJournalCodec.ReadResult.Unsupported(schema), result)
             assertFailsWith<StrictDecodeFailure> { SyncJournalCodec.decode(utf8("{\"schemaVersion\":$schema,\"entries\":{},\"conflictDependencies\":{}}")) }
@@ -151,6 +170,7 @@ class SyncJournalCodecTest {
         val optional = setOf(
             "offered", "recordVersion", "reviewedLocalAncestor", "preReviewMergeAncestor", "preReviewOffer",
             "sourceOffered", "acceptedRecordVersion", "reviewedRecoveryFingerprint", "arrivals", "seen", "confirmedHash",
+            "missingFromRecovery",
         )
         var checked = 0
         for (path in objectPaths(document)) {
@@ -232,6 +252,8 @@ class SyncJournalCodecTest {
         refuses("a source offer of another record", ordinary.take(2) + "sourceOffered") { it["envelope"] = stored(secure.release) }
         refuses("no requirement", source) { it["requirements"] = JsonValue.Object(emptyMap()) }
         refuses("another copy id", carrying) { it["copyID"] = JsonValue.of(id(8).toString()) }
+        refuses("a copy that is missing and was there", carrying) { it["reachedLibrary"] = JsonValue.of(true) }
+        refuses("a copy that is not missing", carrying) { it["missingFromRecovery"] = JsonValue.of(false) }
         refuses("an uppercase copy id", carrying) { it["copyID"] = JsonValue.of(sealed.id.toString().uppercase()) }
         refuses("another fingerprint", carrying) { it["fingerprint"] = JsonValue.of("c".repeat(64)) }
         refuses("another carrier key", carrying) {

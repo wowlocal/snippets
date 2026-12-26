@@ -162,7 +162,7 @@ class SyncJournal private constructor(
          * one, as every device has its own.
          */
         internal fun knownVersion(confirmed: SyncEnvelope?): SyncEnvelope? =
-            seen?.takeIf { it.confirmedHash == confirmed?.let(::hashOrNull) }?.version ?: confirmed
+            seen?.takeIf { it.isAbove(confirmed) }?.version ?: confirmed
 
         internal fun with(
             desired: SyncEnvelope = this.desired,
@@ -207,6 +207,10 @@ class SyncJournal private constructor(
      * while the base still had what [confirmedHash] is the envelope hash of (`null`: nothing).
      */
     class Seen(val version: SyncEnvelope, val confirmedHash: String?) {
+        /** Whether the base still has what it had then. Nothing is only equal to nothing, not to what has no hash. */
+        internal fun isAbove(confirmed: SyncEnvelope?): Boolean =
+            if (confirmed == null) confirmedHash == null else confirmedHash != null && confirmedHash == hashOrNull(confirmed)
+
         override fun equals(other: Any?): Boolean =
             this === other || other is Seen && confirmedHash == other.confirmedHash && equalEnvelopes(version, other.version)
 
@@ -248,6 +252,12 @@ class SyncJournal private constructor(
          * there is a round that died before it applied the merge, not a deletion.
          */
         val hasReachedLibrary: Boolean = false,
+        /**
+         * Whether the copy was not in a library file that took the place of a lost one, and has
+         * not been in the library since. Then neither the sidecar nor an install receipt, which
+         * both remember it from the lost file, proves that the user deleted it. Not in Swift.
+         */
+        val isMissingFromRecovery: Boolean = false,
     ) {
         init {
             require(snapshot != null || carrierValue != null) { "a requirement holds its losing body or the carrier of it" }
@@ -274,15 +284,18 @@ class SyncJournal private constructor(
             offered: Offered? = this.offered,
             acceptedRecordVersion: SyncRecordVersion? = this.acceptedRecordVersion,
             hasReachedLibrary: Boolean = this.hasReachedLibrary,
-        ): ConflictRequirement =
-            ConflictRequirement(copyId, fingerprint, carrierValue, snapshot, offered, acceptedRecordVersion, hasReachedLibrary)
+            isMissingFromRecovery: Boolean = this.isMissingFromRecovery,
+        ): ConflictRequirement = ConflictRequirement(
+            copyId, fingerprint, carrierValue, snapshot, offered, acceptedRecordVersion, hasReachedLibrary, isMissingFromRecovery,
+        )
 
         override fun equals(other: Any?): Boolean =
             this === other || (
                 other is ConflictRequirement && copyId == other.copyId && fingerprint == other.fingerprint &&
                     SwiftSemantics.optionalValuesEqual(carrierValue, other.carrierValue) &&
                     equalEnvelopes(snapshot, other.snapshot) && offered == other.offered &&
-                    acceptedRecordVersion == other.acceptedRecordVersion && hasReachedLibrary == other.hasReachedLibrary
+                    acceptedRecordVersion == other.acceptedRecordVersion && hasReachedLibrary == other.hasReachedLibrary &&
+                    isMissingFromRecovery == other.isMissingFromRecovery
                 )
 
         override fun hashCode(): Int = copyId.hashCode()
@@ -957,11 +970,15 @@ class SyncJournal private constructor(
     companion object {
 
         /**
-         * Swift's schema 5. Its history, each step a fence an older build must stop at:
-         * 2 the dependency graph, 3 acceptance receipts, 4 reviewed existence, 5 the
-         * reviewed state apart from the older ancestor.
+         * Its history, each step a fence an older build must stop at: 2 the dependency graph,
+         * 3 acceptance receipts, 4 reviewed existence, 5 the reviewed state apart from the
+         * older ancestor. That is where Swift is. 6 is this app's: [Entry.seen] and
+         * [ConflictRequirement.isMissingFromRecovery].
          */
-        const val CURRENT_SCHEMA_VERSION: Long = 5
+        const val CURRENT_SCHEMA_VERSION: Long = 6
+
+        /** The oldest one that is read. It says nothing that a later one says differently. */
+        const val OLDEST_SCHEMA_VERSION: Long = 5
 
         val EMPTY: SyncJournal = SyncJournal(emptyMap(), emptyMap(), null, emptyMap())
 

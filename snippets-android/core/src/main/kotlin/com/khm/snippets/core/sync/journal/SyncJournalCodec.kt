@@ -28,7 +28,7 @@ import java.util.UUID
  *
  * | object | key | |
  * |---|---|---|
- * | top | `schemaVersion` | always [SyncJournal.CURRENT_SCHEMA_VERSION] (5) |
+ * | top | `schemaVersion` | written: [SyncJournal.CURRENT_SCHEMA_VERSION] (6); read: 5 as well |
  * | | `entries` | lowercase record id → *entry* |
  * | | `conflictDependencies` | lowercase source id → *dependency* |
  * | | `reviewedRecoveryFingerprint` | optional, 64 lowercase hex digits |
@@ -51,15 +51,16 @@ import java.util.UUID
  * | | `offered` | optional *offer* of exactly `snapshot` |
  * | | `acceptedRecordVersion` | optional *version*; only with `snapshot` |
  * | | `reachedLibrary` | bool |
+ * | | `missingFromRecovery` | optional, only ever `true` |
  *
  * ## Compared with Swift
  *
  * Swift's key names and nesting are kept, without `modifiedAt` and with `preReviewOffer`,
- * `seen` and `reachedLibrary`. The file is this app's
- * own: only schema 5 is read or written, and every other version is
- * [ReadResult.Unsupported] (never empty, never migrated). Stricter than Swift only
- * towards things this app never writes: an explicit `null` is refused everywhere, and
- * base64 must be the canonical padded spelling.
+ * `seen`, `reachedLibrary` and `missingFromRecovery`. The file is this app's own. Schema 5 is
+ * the same without `seen` and `missingFromRecovery`; it is read, and becomes 6 with the next
+ * change. Every other version is [ReadResult.Unsupported] (never empty, never migrated).
+ * Stricter than Swift only towards things this app never writes: an explicit `null` is
+ * refused everywhere, and base64 must be the canonical padded spelling.
  *
  * The encoder refuses a journal the decoder would refuse. An unreadable journal stops
  * sync until the user repairs it, so it is better not written at all. Output is
@@ -133,6 +134,7 @@ object SyncJournalCodec {
     private const val SNAPSHOT = "snapshot"
     private const val ACCEPTED_VERSION = "acceptedRecordVersion"
     private const val REACHED_LIBRARY = "reachedLibrary"
+    private const val MISSING_FROM_RECOVERY = "missingFromRecovery"
 
     /** The closed key set of the top-level object. */
     val KEYS: Set<String> = setOf(SCHEMA_VERSION, ENTRIES, CONFLICT_DEPENDENCIES, REVIEW_FINGERPRINT, ARRIVALS)
@@ -145,7 +147,8 @@ object SyncJournalCodec {
     private val OFFER_KEYS = setOf(ENVELOPE, GENERATION, RECORD_VERSION)
     private val DEPENDENCY_KEYS = setOf(SOURCE_SNAPSHOT, REQUIREMENTS, SOURCE_OFFERED)
     private val REQUIREMENT_KEYS =
-        setOf(COPY_ID, FINGERPRINT, CARRIER_KEY, CARRIER_VALUE, SNAPSHOT, OFFERED, ACCEPTED_VERSION, REACHED_LIBRARY)
+        setOf(COPY_ID, FINGERPRINT, CARRIER_KEY, CARRIER_VALUE, SNAPSHOT, OFFERED, ACCEPTED_VERSION, REACHED_LIBRARY, MISSING_FROM_RECOVERY)
+    private val READABLE_SCHEMAS = SyncJournal.OLDEST_SCHEMA_VERSION..SyncJournal.CURRENT_SCHEMA_VERSION
 
     // The rules both directions check
 
@@ -203,7 +206,8 @@ object SyncJournalCodec {
                         ConflictCopies.matchesConflictCopyProvenance(snapshot, source.id, requirement.fingerprint)
                     )
                 ) &&
-            (offered == null || (offered.generation > 0 && sameVersion(snapshot, offered.envelope)))
+            (offered == null || (offered.generation > 0 && sameVersion(snapshot, offered.envelope))) &&
+            !(requirement.isMissingFromRecovery && requirement.hasReachedLibrary)
     }
 
     private fun isLowercaseSha256(value: String): Boolean =
@@ -279,6 +283,7 @@ object SyncJournalCodec {
         requirement.offered?.let { members[OFFERED] = offerValue(it, envelopes) }
         requirement.acceptedRecordVersion?.let { members[ACCEPTED_VERSION] = versionValue(it) }
         members[REACHED_LIBRARY] = JsonValue.of(requirement.hasReachedLibrary)
+        if (requirement.isMissingFromRecovery) members[MISSING_FROM_RECOVERY] = JsonValue.of(true)
         return JsonValue.Object(members)
     }
 
@@ -334,7 +339,7 @@ object SyncJournalCodec {
      */
     fun read(data: ByteArray): ReadResult {
         val version = SchemaVersionProbe.probe(data)
-        if (version != null && version != SyncJournal.CURRENT_SCHEMA_VERSION) return ReadResult.Unsupported(version)
+        if (version != null && version !in READABLE_SCHEMAS) return ReadResult.Unsupported(version)
         return try {
             ReadResult.Decoded(decode(data))
         } catch (failure: StrictDecodeFailure) {
@@ -343,13 +348,13 @@ object SyncJournalCodec {
     }
 
     /**
-     * A document of the current schema, or the reason it is not one. One bad entry fails
+     * A document of a readable schema, or the reason it is not one. One bad entry fails
      * the whole file: a journal without it would forget intent as if it had been settled.
      */
     @Throws(StrictDecodeFailure::class)
     fun decode(data: ByteArray): SyncJournal {
         val root = StrictObject(StrictObject.parseDocument(data), "", KEYS)
-        if (root.long(SCHEMA_VERSION) != SyncJournal.CURRENT_SCHEMA_VERSION) invalid(SCHEMA_VERSION)
+        if (root.long(SCHEMA_VERSION) !in READABLE_SCHEMAS) invalid(SCHEMA_VERSION)
         val fingerprint = root.optionalString(REVIEW_FINGERPRINT)
         if (fingerprint != null && !isLowercaseSha256(fingerprint)) invalid(REVIEW_FINGERPRINT)
 
@@ -424,7 +429,11 @@ object SyncJournalCodec {
         val accepted = stored.optional(ACCEPTED_VERSION)?.let { version(it, stored.pathOf(ACCEPTED_VERSION)) }
         if ((carrierKey == null) != (carrierValue == null)) inconsistent(stored.pathOf(CARRIER_KEY))
         if (snapshot == null && (carrierValue == null || offered != null || accepted != null)) inconsistent(stored.pathOf(SNAPSHOT))
-        val requirement = ConflictRequirement(copyId, fingerprint, carrierValue, snapshot, offered, accepted, stored.bool(REACHED_LIBRARY))
+        val isMissing = stored.optional(MISSING_FROM_RECOVERY)?.let { stored.bool(MISSING_FROM_RECOVERY) }
+        if (isMissing == false) invalid(stored.pathOf(MISSING_FROM_RECOVERY))
+        val requirement = ConflictRequirement(
+            copyId, fingerprint, carrierValue, snapshot, offered, accepted, stored.bool(REACHED_LIBRARY), isMissing == true,
+        )
         if (carrierKey != null && carrierKey != requirement.carrierKey) inconsistent(stored.pathOf(CARRIER_KEY))
         return requirement
     }

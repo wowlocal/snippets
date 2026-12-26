@@ -49,9 +49,9 @@ class SyncJournalFileTest {
         assertSame(SyncJournalLoad.Missing, file.load())
         assertFalse(file.exists())
 
-        val future = "{\"schemaVersion\":6,\"entries\":{\"future\":true}}"
+        val future = "{\"schemaVersion\":7,\"entries\":{\"future\":true}}"
         Files.write(file.file.toPath(), utf8(future))
-        assertEquals(SyncJournalLoad.Unsupported(6), file.load())
+        assertEquals(SyncJournalLoad.Unsupported(7), file.load())
         assertTrue((file.load() as SyncJournalLoad.Unsupported).isNewer)
         assertEquals(future, String(Files.readAllBytes(file.file.toPath())), "left exactly as it is")
 
