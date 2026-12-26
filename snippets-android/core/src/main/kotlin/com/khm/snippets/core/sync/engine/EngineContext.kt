@@ -83,7 +83,7 @@ internal class EngineContext(
 
     /** The conflict graph brought up to date with [reading]. Every reading goes through here before anything is concluded from it. */
     fun SyncJournal.graphReconciledWith(reading: SyncLibrarySnapshot, acceptedSources: Set<UUID> = emptySet()): SyncJournal =
-        releasingUnsealableVersions(reading.envelopes, reading.vaultKeyId)
+        releasingUnsealableVersions(reading.vaultKeyId)
             .notingCopiesInLibrary(reading.departedConflictCopyIds)
             .reconcileDependencies(reading.envelopes, base, acceptedSources, library.supportsSecureConflictMaterialization)
 

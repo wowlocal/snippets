@@ -424,6 +424,96 @@ abstract class HeldRecordHistories internal constructor(private val makeDevice: 
     }
 
     /**
+     * Another device moved the snippet into its vault, and this one has none. So the snippet
+     * stays as it is here, and each edit that loses gets a copy. The first copy has an edge
+     * that waits for the snippet. A second one has to join it: otherwise nothing remembers that
+     * the user deleted that copy, and the same conflict makes it again in the next round.
+     */
+    @Test fun aSecondCopyOfASourceThatCannotBeFiledStaysDeleted() = engineTest {
+        val world = World(this, vaultOfB = TestVault.SHARED)
+        val device = world.deviceA
+        val engine = device.engine()
+        val engineB = world.deviceB.engine(followUpRounds = 2)
+        device.library.add(id, "first", name = "Name")
+        assertIdle(engine.settled())
+        assertIdle(engineB.settled())
+        world.later()
+        device.library.edit(id, body = "of A")
+        world.later()
+        world.deviceB.library.promote(id)
+        assertIdle(engineB.settled())
+        assertIs<SyncEngineState.WaitingForVault>(engine.settled())
+        assertEquals(listOf("of A", "of A"), device.library.bodies().values.toList())
+
+        val earlier = device.library.liveIds
+        world.later()
+        device.library.edit(id, body = "of A again")
+        world.later()
+        world.deviceB.library.edit(id, body = "of B")
+        assertIdle(engineB.settled())
+        assertIs<SyncEngineState.WaitingForVault>(engine.sync(bypassingBackoff = true))
+        val copyId = (device.library.liveIds - earlier).single()
+        assertEquals("of A again", device.library.body(copyId))
+        device.library.delete(copyId)
+        engine.noteUserDeletions(setOf(copyId))
+        repeat(2) {
+            assertIs<SyncEngineState.WaitingForVault>(engine.settled())
+            assertIdle(engineB.settled())
+            assertEquals(earlier, device.library.liveIds, "the deleted copy is back")
+        }
+
+        // The deletion goes out after the snippet, which can be filed once it left the vault.
+        world.later()
+        world.deviceB.library.demote(id)
+        repeat(3) {
+            assertIdle(engineB.settled())
+            assertIdle(engine.settled())
+        }
+        for (each in listOf(device, world.deviceB)) {
+            assertEquals(earlier, each.library.liveIds)
+            assertTrue(each.journal.isEmpty)
+        }
+        assertTrue(world.held().getValue(copyId).deleted)
+    }
+
+    /**
+     * A demotion met an edit here, and the plain copy of it is still owed when a third device's
+     * secure edit of the same snippet arrives. The new conflict is a sealed one and knows
+     * nothing of the plain copy. A Swift device stops here for good.
+     */
+    @Test fun anOwedPlainCopyDoesNotStopANewSealedConflict() = engineTest {
+        val world = World(this, vaultOfA = TestVault.SHARED, vaultOfB = TestVault.SHARED)
+        val device = world.deviceA
+        val engine = device.engine()
+        val engineB = world.deviceB.engine(followUpRounds = 2)
+        device.library.add(id, "one", name = "Name", secure = true)
+        assertIdle(engine.settled())
+        assertIdle(engineB.settled())
+        world.later()
+        world.deviceB.library.demote(id)
+        assertIdle(engineB.settled())
+        world.later()
+        device.library.edit(id, body = "edit made here")
+        assertIdle(engine.sync(bypassingBackoff = true))
+        val copy = device.library.snapshot(device.journal.projectionKnowledge(device.base)).envelopes.values.single { it.id != id }
+        assertFalse(copy.secure)
+        assertNotNull(device.journal.dependency(id), "the copy is still owed")
+
+        world.later()
+        world.backend.memory.seed(listOf(seal(copy)))
+        world.deviceB.library.promote(id)
+        world.deviceB.library.edit(id, body = "edit of another device")
+        assertIdle(engineB.settled())
+        assertIdle(engine.sync(bypassingBackoff = true))
+        assertIdle(engine.settled())
+        assertIdle(engineB.settled())
+        for (each in listOf(device, world.deviceB)) {
+            assertEquals(setOf("one", "edit made here", "edit of another device"), each.library.liveIds.map { each.library.body(it) }.toSet())
+            assertTrue(each.journal.isEmpty)
+        }
+    }
+
+    /**
      * The source is in the vault of another device, and the copy in the one here. Until the
      * source comes back, every round brings the first version of the copy again.
      */
