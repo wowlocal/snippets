@@ -160,8 +160,12 @@ Orchestrator's running plan. Updated as waves finish.
 - `GitSyncTransportDataPlaneTest.aBatchOfLargeRecordsIsSplitByItsSize` failed once on Mojo and never
   since (50 runs under load, three more full suites). It needs 200 to 300 MB, and the test JVM had 512 MB:
   it has 1 GB now, and a failure prints its exception.
-- Engine: `journal.json` has an optional key `arrivals`; a build from before it stops at the file as
-  unreadable. No released build is affected.
+- Engine: `journal.json` is at schema 6 (Swift: 5) for the optional keys `seen` and `missingFromRecovery`.
+  Schema 5 is read as well; an older build stops at 6 as too new. `arrivals` came without a number of its
+  own, and a build from before it calls the file unreadable. No released build is affected.
+- Engine: putting back an older library replaces an unsent text of the same record, which is then only in
+  the damaged file that is kept (Swift too). A deletion is undone when the process died before a version
+  merged with a change made here was recorded (`theDeletionOfAMergedVersionStays`). Nothing is lost then.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
   The engine stops at that, so every real transport has to mark each page.
 - Tests with a wall-clock limit fail when the Mac is overloaded (three did at load 167 and passed on
