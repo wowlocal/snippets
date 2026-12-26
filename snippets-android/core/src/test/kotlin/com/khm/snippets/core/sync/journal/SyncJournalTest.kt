@@ -256,8 +256,24 @@ class SyncJournalTest {
 
         val restored = deleted.reconciled(libraryOf(known), confirmed)
         assertEquals(tombstone, restored.mergeAncestor(remote, confirmed))
-        assertEquals(tombstone, restored.reject(listOf(id(1))).mergeAncestor(remote, confirmed, offeredThisRound = tombstone))
+        assertEquals(known, restored.reject(listOf(id(1))).mergeAncestor(remote, confirmed), "it is settled")
         assertEquals(known, restored.mergeAncestor(known, confirmed), "the deletion never arrived")
+    }
+
+    @Test
+    fun anUnansweredOfferIsTheAncestorOfABodyItWouldReplace() {
+        val known = envelope(id(1), 100, "confirmed")
+        val confirmed = baseOf(known)
+        val offer = envelope(id(1), 200, "offered")
+        val remote = envelope(id(1), 300, "someone else's", device = DEVICE_B)
+        val journal = SyncJournal.EMPTY.reconciled(libraryOf(offer), confirmed).offered(confirmed)
+        fun ancestor(local: SyncEnvelope) = journal.mergeAncestor(remote, confirmed, local = local)
+        assertEquals(known, ancestor(offer), "it may not have arrived: then the offer is the edit")
+        assertEquals(offer, ancestor(known), "it may have arrived: then the body here is the edit")
+        assertEquals(offer, ancestor(envelope(id(1), 250, "confirmed", name = "renamed")), "the name does not matter")
+        assertEquals(known, ancestor(envelope(id(1), 250, "another")), "a third body is an edit of either")
+        val since = baseOf(known).recordingConfirmed(known, version("a later generation"))
+        assertEquals(known, journal.mergeAncestor(remote, since, local = known), "an offer for an earlier generation cannot arrive")
     }
 
     // What is being applied

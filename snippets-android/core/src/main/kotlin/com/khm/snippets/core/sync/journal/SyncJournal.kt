@@ -3,6 +3,7 @@ package com.khm.snippets.core.sync.journal
 import com.khm.snippets.core.canonical.CanonicalJson
 import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.EnvelopeMerge
 import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.merge.SwiftSemantics
 import com.khm.snippets.core.sync.base.SyncBase
@@ -400,15 +401,23 @@ class SyncJournal private constructor(
      * with a body the backend never had, and the user then renamed the snippet, the merge
      * found the body unchanged here and took the older one of the backend.
      *
-     * A deletion that was offered and then undone may have arrived all the same, and what is
-     * fetched may have been written after it by someone who never saw the restored text.
-     * Then the offered deletion is the ancestor and the text is kept as a conflict copy.
-     * Swift takes the confirmed value, finds the restored one unchanged, and replaces it.
+     * An offer without an answer may have arrived, and what is fetched may have been written
+     * on top of it by someone who never saw what it replaced. If this device has that body
+     * again, or still, then the offer is the ancestor, and the body is kept in a conflict. It
+     * is so after a deletion that was taken back, and for a conflict copy the user has edited:
+     * its first version is sent once more, over the edit, and then the edit again. Swift takes
+     * the confirmed value, finds the body here unchanged, and replaces it.
      *
+     * @param local what this device has under the id.
      * @param offeredThisRound what this round submitted under the id, in case the journal
      *   has already settled it.
      */
-    fun mergeAncestor(remote: SyncEnvelope, confirmed: SyncBase, offeredThisRound: SyncEnvelope? = null): SyncEnvelope? {
+    fun mergeAncestor(
+        remote: SyncEnvelope,
+        confirmed: SyncBase,
+        offeredThisRound: SyncEnvelope? = null,
+        local: SyncEnvelope? = entry(remote.id)?.desired,
+    ): SyncEnvelope? {
         val entry = entry(remote.id)
         val offered = entry?.offered?.envelope ?: offeredThisRound
         if (sameVersion(offered, remote)) return offered
@@ -418,9 +427,21 @@ class SyncJournal private constructor(
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
             known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
         }
-        val isTakenBack = offered != null && offered.deleted && entry != null && !entry.desired.deleted
-        return if (isTakenBack && !sameVersion(remote, known)) offered else known
+        if (known == null || local == null || local.deleted || sameVersion(remote, known)) return known
+        return unansweredOffers(remote.id, confirmed.recordVersion(remote.id)).firstOrNull { offer ->
+            !EnvelopeMerge.haveSameBody(local, offer) && (offer.deleted || EnvelopeMerge.haveSameBody(local, known))
+        } ?: known
     }
+
+    /**
+     * What may have replaced the generation [version] of a record without this device knowing.
+     * An offer made for an earlier one cannot have: the backend would have refused it.
+     */
+    private fun unansweredOffers(id: UUID, version: SyncRecordVersion?): List<SyncEnvelope> = listOfNotNull(
+        entries[id]?.offered,
+        copyOwners[id]?.let { conflictDependencies.getValue(it.sourceId).requirements.getValue(it.fingerprint).offered },
+        conflictDependencies[id]?.sourceOffered,
+    ).filter { it.recordVersion == version }.map { it.envelope }
 
     // Ordinary intent
 

@@ -167,6 +167,34 @@ class SyncRegressionTest {
         assertEquals(expected, bodies(deviceB.library.envelopes.values))
     }
 
+    /** The same with an edit instead of the deletion: it arrives without A knowing, B goes on from it, and A's user undoes it. */
+    @Test fun aTextRestoredOverAnEditThatMayHaveArrivedIsKept() = engineTest {
+        val backend = InMemoryTransport()
+        val transport = HookedTransport(backend)
+        val deviceA = valueDevice(a, transport)
+        val deviceB = valueDevice(b, backend)
+        val first = version(a, 100, "first")
+        deviceA.library.put(first)
+        deviceA.engine().sync()
+        deviceA.library.put(version(a, 200, "second"))
+        transport.loseNextReply()
+        assertFailsWith<ProcessDeath> { deviceA.engine().sync() }
+        deviceB.engine().sync()
+        assertEquals(listOf("second"), bodies(deviceB.library.envelopes.values), "B never saw the first text")
+        deviceB.library.put(version(b, 300, "third"))
+        deviceB.engine().sync()
+
+        deviceA.library.put(first)
+        repeat(3) {
+            assertIdle(deviceA.relaunched().sync())
+            assertIdle(deviceB.engine().sync())
+        }
+        val expected = listOf("first", "third")
+        assertEquals(expected, bodies(backend.held().values))
+        assertEquals(expected, bodies(deviceA.library.envelopes.values))
+        assertEquals(expected, bodies(deviceB.library.envelopes.values))
+    }
+
     /** Also found by the simulation: the clock of the device that edited is behind. */
     @Test fun takingOverAnEditIsNotAnEdit() = engineTest {
         val backend = InMemoryTransport()

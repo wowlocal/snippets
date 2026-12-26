@@ -27,6 +27,12 @@ import java.util.UUID
  * failed so that this is not known, that is still the right answer, because the engine
  * treats both like a process that died there.
  *
+ * The projection sidecar is a file of its own. Write it **after** the library, in the same
+ * call, from what was applied (`ProjectionSidecar.afterApplying`), and in [snapshot] whenever
+ * the projection changed it. Never before: it would describe records that are not there. The
+ * process may die between the two writes; the engine then finds the missing half in the
+ * journal ([SyncJournal.arrivals]) and in [SyncLibrarySnapshot.departedConflictCopyIds].
+ *
  * What an apply writes is not a local change: it must not reach the coordinator as one, or
  * every round would start the next.
  *

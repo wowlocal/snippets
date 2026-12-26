@@ -266,6 +266,12 @@ object EnvelopeMerge {
         return base.envelopeHash() != envelope.envelopeHash()
     }
 
+    /** Whether both are live and the merge takes their bodies for the same. */
+    internal fun haveSameBody(first: SyncEnvelope, second: SyncEnvelope): Boolean {
+        val firstKey = contentKey(first, first.fields ?: return false)
+        return FoundationText.canonicalEquals(firstKey, contentKey(second, second.fields ?: return false))
+    }
+
     private fun contentKey(envelope: SyncEnvelope, fields: SyncEnvelope.Fields): String {
         if (envelope.secure) {
             val keyedHash = SwiftSemantics.get(envelope.x, VAULT_CONTENT_HASH)?.textOrNull

@@ -64,7 +64,7 @@ internal class RemoteMerge private constructor(
                 // elsewhere, not a rival of it.
                 val here = local[remote.id]
                 val ancestor = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
-                    ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id]) ?: pristineCopies[remote.id]
+                    ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id], here) ?: pristineCopies[remote.id]
                 ancestor?.let { ancestors[remote.id] = it }
                 val outcome = graph(SyncHaltCode.CONFLICT_MALFORMED) {
                     if (isUntouched(here, ancestor, remote) || sameExceptSeal(here, remote)) {
