@@ -186,11 +186,14 @@ private fun refreshed(
         // somebody published that one before, and what came after was done by someone who saw
         // it. Swift sends the frozen version once more, over the later one, and then the later
         // one again. Others take the first of the two for an edit, and two devices that do this
-        // to each other lose the later body. Over a deletion the frozen version still goes out:
-        // the user may have taken that back.
+        // to each other lose the later body. The same goes for a deletion, unless the copy is in
+        // this library: then the user has taken it back, and the frozen version still goes out.
         val known = confirmed.envelope(requirement.copyId)
         if (!requirement.isAccepted && requirement.snapshot != null && known != null &&
-            (sameVersion(requirement.snapshot, known) || !known.deleted && requirement.offered == null)
+            (
+                sameVersion(requirement.snapshot, known) ||
+                    requirement.offered == null && (!known.deleted || current[requirement.copyId]?.deleted != false)
+                )
         ) {
             confirmed.recordVersion(requirement.copyId)?.let {
                 requirement = requirement.with(offered = null, acceptedRecordVersion = it)

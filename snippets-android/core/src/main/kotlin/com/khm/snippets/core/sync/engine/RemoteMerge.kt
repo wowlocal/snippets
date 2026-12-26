@@ -144,11 +144,12 @@ internal class RemoteMerge private constructor(
          * Swift merges here too, and the merge takes the later `updatedAt` of the two. After an
          * edit on a device whose clock is behind, that is the older version's, so the result is
          * a version nobody made. It is sent as this device's change, and wins over a deletion
-         * the user makes meanwhile. A version that lost a member of `x` is still merged: an
+         * the user makes meanwhile. The clocks do not matter: the backend took the version in
+         * exchange for the one that is here, so it came later. A version that lost a member of `x` is still merged: an
          * older build may not have known it.
          */
         private fun isUntouched(here: SyncEnvelope?, ancestor: SyncEnvelope?, remote: SyncEnvelope): Boolean {
-            if (here == null || here.deleted || remote.deleted || remote.hlc <= here.hlc || !sameVersion(here, ancestor)) return false
+            if (here == null || here.deleted || remote.deleted || !sameVersion(here, ancestor)) return false
             return here.x.keys.all { it in remote.x || (!remote.secure && it in VAULT_MEMBERS) }
         }
 
