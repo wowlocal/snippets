@@ -605,7 +605,7 @@ class GitSyncSetup(
      * this device was syncing, so the replacement must be confirmed before merging into it.
      */
     suspend fun replacesActiveLibrary(form: GitSetupForm, datasetId: UUID?): Boolean {
-        if (!coordination.isGitActive) return false
+        if (!coordination.isGitSelected) return false
         val active = saving { connection.coordinates() } ?: return false
         val location = location(form) ?: return false
         return active.repository.sameEndpoint(location) && active.branch == form.branch.trimFoundationWhitespace() &&
@@ -1102,7 +1102,7 @@ class GitSyncSetup(
      * same branch; null when nothing active is being replaced.
      */
     private suspend fun replacedLibrary(remote: GitRemote, datasetId: UUID): GitLibraryKeyScope? {
-        if (!coordination.isGitActive) return null
+        if (!coordination.isGitSelected) return null
         val active = saving { connection.coordinates() } ?: return null
         val isReplaced = active.repository.sameEndpoint(remote.location) && active.branch == remote.branch && active.datasetId != datasetId
         return active.keyScope.takeIf { isReplaced }

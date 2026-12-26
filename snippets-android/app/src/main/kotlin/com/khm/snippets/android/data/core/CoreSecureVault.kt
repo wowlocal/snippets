@@ -364,7 +364,7 @@ class CoreSecureVault(
         if (policy.syncIsEnabled) return VaultResult.Failure(VaultError.SyncIsOn)
         lock(VaultLockCause.Manual)
         return operation { secureStore ->
-            move(secureStore) { secureStore.forgetEverything(syncIsQuiescent = true) }.also { lastLock = null }
+            move(secureStore) { secureStore.forgetEverything() }.also { lastLock = null }
         }
     }
 

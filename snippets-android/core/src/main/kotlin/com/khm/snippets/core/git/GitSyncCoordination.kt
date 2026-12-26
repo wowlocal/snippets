@@ -25,10 +25,18 @@ class GitSyncBusyException : Exception("sync is busy with another change")
  */
 interface GitSyncCoordination {
     /**
-     * Git is the selected provider: its saved coordinates are the ones sync uses, so they may
-     * change only with sync stopped, and only to the same repository and branch.
+     * Git is what sync runs with, or has not finished with yet: its saved coordinates are the
+     * ones in use, so they may change only with sync stopped, and only to the same repository
+     * and branch.
      */
     val isGitActive: Boolean
+
+    /**
+     * Git is the selected provider, whether or not sync is on. The library it is connected to is
+     * the one this device's secure snippets belong to, so a library that has replaced it there is
+     * followed and not taken for a foreign one.
+     */
+    val isGitSelected: Boolean
 
     /** A provider switch (to or from anything) was started and has not finished, perhaps in an earlier launch. */
     val hasUnfinishedProviderSwitch: Boolean

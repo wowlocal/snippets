@@ -93,7 +93,8 @@ class LibraryQuarantine(
     }
 
     /**
-     * Applies the rule to the library file.
+     * Applies the rule to the library file, also to one that is missing although the device has
+     * synced its snippets ([SyncHistory]).
      *
      * @param deviceId the device id the app uses, for a `state.json` that has to be created.
      * @param now seconds since 2001; the halt's time (floored to whole seconds, as Swift
@@ -140,7 +141,7 @@ class LibraryQuarantine(
 
         val halt = Halt(
             reason = HaltReason.LOCAL_LIBRARY_QUARANTINED,
-            detail = HaltDetail.of(DETAIL_CODE),
+            detail = HaltDetail.of(if (read is FileRead.Missing) MISSING_CODE else DETAIL_CODE),
             at = Math.floor(now),
             recoveryContext = RecoveryContext.LocalLibraryQuarantine,
         )
@@ -197,6 +198,9 @@ class LibraryQuarantine(
 
         /** The [HaltDetail.code] of the halt this rule writes. */
         const val DETAIL_CODE: String = "primary_library_preserved"
+
+        /** The same for a library that is not there although it was. There is nothing to preserve. */
+        const val MISSING_CODE: String = "primary_library_missing"
 
         /** The name prefix of a moved-aside unreadable library, beside `snippets.json`. */
         const val CORRUPT_PREFIX: String = "snippets.json.corrupt-"

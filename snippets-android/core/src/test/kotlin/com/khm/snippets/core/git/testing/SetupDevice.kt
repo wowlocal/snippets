@@ -196,6 +196,13 @@ internal class MiniSync(private val device: SetupDevice, private val ssh: GitSsh
     private val round = Mutex()
 
     @Volatile override var isGitActive = false
+        set(value) {
+            field = value
+            if (value) isGitSelected = true
+        }
+
+    /** Stays when sync is switched off. */
+    @Volatile override var isGitSelected = false
     @Volatile override var hasUnfinishedProviderSwitch = false
 
     /** The location an unfinished switch pins, when it pins one. */

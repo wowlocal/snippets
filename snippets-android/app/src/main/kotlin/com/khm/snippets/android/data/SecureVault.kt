@@ -89,6 +89,9 @@ sealed interface VaultError {
     /** Removing the vault is refused while sync is on. */
     data object SyncIsOn : VaultError
 
+    /** Sync is off, but its last round has not ended yet. */
+    data object SyncIsFinishing : VaultError
+
     /** The change could not be written to storage. Nothing was changed. */
     data object WriteFailed : VaultError
     data object Unknown : VaultError

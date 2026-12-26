@@ -287,7 +287,7 @@ class StoreLibraryBridgeTest {
             files.write(SyncJournal.EMPTY)
         }
         policy.syncIsEnabled = false
-        vault.forgetEverything(syncIsQuiescent = true)
+        vault.forgetEverything()
         assertNull(vault.document)
         for (files in providers) assertTrue(b !in files.base.load().loadedBase!!.envelopes, files.provider.identifier)
         assertEquals(setOf(a), snapshot().envelopes.keys, "neither a record nor a tombstone")

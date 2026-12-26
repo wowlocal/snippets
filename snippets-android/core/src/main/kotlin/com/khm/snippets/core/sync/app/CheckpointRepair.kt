@@ -31,6 +31,7 @@ internal class CheckpointRepair(
     private val storage: StorageLocations,
     private val provider: ProtocolLocations,
     private val library: StoreLibraryBridge,
+    private val fences: RecoveryFences,
     private val deviceId: String,
     private val io: DurableFileIo = DurableFileIo.Default,
     private val background: CoroutineDispatcher = Dispatchers.IO,
@@ -45,9 +46,11 @@ internal class CheckpointRepair(
     suspend fun run() {
         val files = ProviderFiles(storage, provider, io)
         val prior = withContext(background) { prior(files) }
-        val current = library.project(prior.base?.envelopes ?: emptyMap(), inReview = false).envelopes
+        // The library was restored since: what it lacks is not proof of a deletion.
+        val isRestored = fences.isOwedTo(provider)
+        val current = library.project(prior.base?.envelopes?.takeUnless { isRestored } ?: emptyMap(), inReview = false).envelopes
         val (base, journal) = withContext(background) {
-            val base = SyncBase.repairingCheckpoint(prior.base, current, UUID.randomUUID())
+            val base = SyncBase.repairingCheckpoint(prior.base, current, UUID.randomUUID(), provesDeletions = !isRestored)
             base to try {
                 prior.journal.reconcileAfterReviewedLocalSnapshot(current, base, deviceId, now())
             } catch (failure: MergeFailure) {
@@ -63,6 +66,7 @@ internal class CheckpointRepair(
                 files.write(base)
                 files.write(journal)
             }
+            if (isRestored) fences.forgive(provider)
             library.retainConflictPrerequisiteInstallReceipts(journal.activeConflictPrerequisiteCopyIds)
         }
     }

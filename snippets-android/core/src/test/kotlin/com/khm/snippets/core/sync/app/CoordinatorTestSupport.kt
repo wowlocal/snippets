@@ -196,6 +196,8 @@ internal class Phone(
     val now: () -> Double,
     private val testVault: TestVault? = null,
     private val timing: com.khm.snippets.core.store.StoreTiming = StoreFixture.PATIENT,
+    /** Where files and projections are worked on. Another one than [dispatcher] makes them overlap with the user. */
+    private val rest: CoroutineDispatcher = dispatcher,
     backends: (TestConnections) -> List<SyncBackend>,
 ) {
     // The folders are real, since the providers are found by looking for theirs. The files are not.
@@ -204,45 +206,48 @@ internal class Phone(
     val disk = TestDisk()
     val connections = TestConnections()
     val backends = backends(connections)
-    private val keys = InMemoryVaultKeyStore()
+    val vaultKeys = InMemoryVaultKeyStore()
 
     init {
         storage.createAllDirectories()
         disk.put(storage.syncStateFile, SyncStateCodec.encode(SyncState.fresh(name)))
         if (testVault != null) {
             disk.put(storage.vaultFile, VaultFile.encode(testVault.document()))
-            keys.store(testVault.libraryKey, testVault.kid)
+            vaultKeys.store(testVault.libraryKey, testVault.kid)
         }
     }
 
     inner class App {
+        val storage get() = this@Phone.storage
+        val disk get() = this@Phone.disk
+        val backends get() = this@Phone.backends
         val scope = CoroutineScope(
             parent.coroutineContext + dispatcher + SupervisorJob() +
                 CoroutineExceptionHandler { _, failure -> if (failure !is ProcessDeath) throw failure },
         )
-        val session = VaultSession(keys, FakeAuthenticator(), FakeClock(), keyStoreContext = EmptyCoroutineContext)
+        val session = VaultSession(vaultKeys, FakeAuthenticator(), FakeClock(), keyStoreContext = EmptyCoroutineContext)
         val selection = SelectionStore(storage, disk)
         val metadata = ProjectionMetadata(storage, disk)
         val ledger = DeletionLedger()
         val changes = StoreChangeListener(ledger)
         val recorded = ArrayList<DiagnosticEvent>()
         val vault = SecureSnippetStore(
-            session, keys, storage, name, selection.policy,
+            session, vaultKeys, storage, name, selection.policy,
             SyncBookkeeping(storage, metadata, { name }, disk) { selection.activeLocations }, disk, disk, now,
         )
-        val store = LibraryStore(storage, scope, dispatcher, disk, timing, now) { ((now() - START) * 1_000).toLong() }
+        val store = LibraryStore(storage, scope, rest, disk, timing, now) { ((now() - START) * 1_000).toLong() }
         val sync = SyncCoordinator(
             store, vault, session, storage, selection, metadata, ledger, changes, backends, scope,
-            SyncEngineDispatchers(dispatcher, dispatcher), disk, disk, now, lockTimeoutMillis = 20, diagnostics = recorded::add,
+            SyncEngineDispatchers(dispatcher, rest), disk, disk, now, lockTimeoutMillis = 20, diagnostics = recorded::add,
         )
         val state: SyncRunState get() = sync.status.value.state
         val engineState: SyncEngineState? get() = (state as? SyncRunState.Engine)?.state
 
-        suspend fun open(starts: Boolean = true) {
+        suspend fun open(starts: Boolean = true, unlocks: Boolean = true) {
             vault.clock = HlcGenerator(name) { AppleTime.hlcMillis(now()) }
             store.syncDelegate = changes
             store.load { VaultRows(vault) }
-            if (testVault != null) unlock()
+            if (testVault != null && unlocks) unlock()
             if (starts) sync.start()
         }
 
@@ -270,6 +275,16 @@ internal class Phone(
         /** Leaves the text where typing leaves it: in memory, to be saved some time later. */
         suspend fun type(id: UUID, body: String) = store.update(id, SnippetChanges(content = body)).value()
 
+        /** In or out of the vault, both files in one step. */
+        suspend fun move(id: UUID, isSecure: Boolean) = store.changeOnDisk(ChangeOrigin.LOCAL) {
+            if (isSecure) vault.promote(id, notifyChange = false) else vault.demote(id, notifyChange = false)
+        }.value()
+
+        /** Every text by its record, with whether it is in the vault. */
+        val texts: Map<UUID, Pair<String, Boolean>>
+            get() = store.state.value.ordinary.associate { it.id to (it.content to false) } +
+                vault.document?.records.orEmpty().associate { it.id to (testVault!!.reveal(it) to true) }
+
         /** [bodies] of a vault that setup made. Reading one locks the vault, so it is opened again if it was open. */
         suspend fun texts(): Set<String> {
             val wasUnlocked = session.isUnlocked
@@ -289,11 +304,11 @@ internal class Phone(
     private var running: App? = null
     val app: App get() = running!!
 
-    suspend fun launch(starts: Boolean = true): App {
+    suspend fun launch(starts: Boolean = true, unlocks: Boolean = true): App {
         kill()
         return App().also {
             running = it
-            it.open(starts)
+            it.open(starts, unlocks)
         }
     }
 

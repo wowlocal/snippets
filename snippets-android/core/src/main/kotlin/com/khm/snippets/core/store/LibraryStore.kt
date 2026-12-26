@@ -9,6 +9,7 @@ import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.library.LibraryWriter
+import com.khm.snippets.core.library.SyncHistory
 import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
@@ -210,11 +211,20 @@ class LibraryStore(
     // Swift reads the file with the import parser, which also takes a Raycast export for the
     // library. Every later write reads it with the codec and refuses it, so such a library
     // could never be saved. Here the codec decides, and such a file is quarantined.
+    //
+    // Swift also starts with an empty library when the file is gone, and sync then sends a few
+    // missing records as deletions. Here a file that sync knows to have held snippets is
+    // quarantined like a damaged one. Without such history this is a new install.
     private fun read(rows: SecureRows?) {
         val quarantine = LibraryQuarantine(locations, io)
         var quarantined = quarantine.isQuarantined()
         val found = try {
-            primary.read().also(primary::remember).snippets
+            val file = primary.read().also(primary::remember)
+            if (!file.fileExisted && !quarantined && SyncHistory(locations, io).namesOrdinarySnippets()) {
+                quarantine.quarantineUnreadable(timing.lockTimeoutMillis, deviceId, now())
+                quarantined = true // Whatever could be written down: the next launch finds the same.
+            }
+            file.snippets
         } catch (_: LibraryWriter.Failure.Unreadable) {
             when (val outcome = quarantine.quarantineUnreadable(timing.lockTimeoutMillis, deviceId, now())) {
                 is LibraryQuarantine.Outcome.Repaired -> {
