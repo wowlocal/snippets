@@ -192,10 +192,11 @@ class SyncEngine private constructor(
     private suspend fun hasPendingChanges(): Boolean = context.compute { context.journal.pending(context.base).isNotEmpty() }
 
     /**
-     * Whether the journal holds something the backend has not accepted. What the user did after
-     * the last reading of the library is not in it yet. Waits for a running round.
+     * Whether the journal holds something the backend has not accepted, also what cannot be sent
+     * yet: the winner of a conflict waits until the copy of the other version has arrived. What
+     * the user did after the last reading of the library is not in it. Waits for a running round.
      */
-    suspend fun hasUnsentChanges(): Boolean = withContext(dispatchers.confined) { turn.withLock { hasPendingChanges() } }
+    suspend fun hasUnsentChanges(): Boolean = withContext(dispatchers.confined) { turn.withLock { !context.journal.isEmpty } }
 
     private operator fun SyncRoundReport.plus(round: RoundOutcome) = SyncRoundReport(
         rounds = rounds + 1,

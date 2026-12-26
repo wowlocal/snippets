@@ -34,8 +34,8 @@ internal class SyncHistory(private val locations: StorageLocations, private val 
 
     /** `null` stands for a folder that cannot be listed. */
     private fun providers(): List<ProtocolLocations?> {
-        if (!io.exists(locations.syncProvidersFolder)) return emptyList()
-        val names = locations.syncProvidersFolder.list() ?: return listOf(null)
+        val folder = locations.syncProvidersFolder
+        val names = folder.list() ?: return if (folder.exists()) listOf(null) else emptyList()
         return names.mapNotNull(locations::protocolLocations)
     }
 

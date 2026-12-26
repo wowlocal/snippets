@@ -534,7 +534,11 @@ class SyncCoordinator(
         // The one that runs may have read the library before the last change. And a round may end in
         // sync with something left for the next: the losing side of a conflict is sent first.
         current.finishRunning()
-        if (current.hasWaitingChange || current.engine.hasUnsentChanges()) current.request().await()
+        if (current.hasWaitingChange) current.request().await()
+        for (attempt in 1 until SETTLING_ROUNDS) {
+            if (current.engine.state.value !is SyncEngineState.Idle || !current.engine.hasUnsentChanges()) break
+            current.request().await()
+        }
         when (current.engine.state.value) {
             // It may have failed before it read the library, so the journal says nothing.
             is SyncEngineState.Offline, is SyncEngineState.Syncing, is SyncEngineState.Disabled -> false
@@ -768,10 +772,14 @@ class SyncCoordinator(
 
     override suspend fun syncNow(): GitSyncRoundResult = withContext(dispatchers.confined) {
         val current = session ?: return@withContext GitSyncRoundResult.NOT_SYNCED
-        val end = current.request(bypassesBackoff = true).await()
-        val isSynced = resultOf(end) == SyncActionResult.Done && end.report.quarantined == 0 && end.report.deferred == 0 &&
-            !current.engine.hasUnsentChanges()
-        if (isSynced) GitSyncRoundResult.SYNCED else GitSyncRoundResult.NOT_SYNCED
+        // A conflict takes more than one: its copy, then the winner, then the proof that both are there.
+        repeat(SETTLING_ROUNDS) {
+            val end = current.request(bypassesBackoff = true).await()
+            val isSynced = resultOf(end) == SyncActionResult.Done && end.report.quarantined == 0 && end.report.deferred == 0
+            if (!isSynced) return@withContext GitSyncRoundResult.NOT_SYNCED
+            if (!current.engine.hasUnsentChanges()) return@withContext GitSyncRoundResult.SYNCED
+        }
+        GitSyncRoundResult.NOT_SYNCED
     }
 
     override suspend fun <T> withSyncStopped(block: suspend () -> T): T = withLifecycle(onBusy = { throw GitSyncBusyException() }) {
@@ -794,6 +802,9 @@ class SyncCoordinator(
         const val KEY_FINGERPRINT_FILE = "key-fingerprint"
 
         const val START_RETRY_MILLIS = 60_000L
+
+        /** How many rounds may follow each other until everything of this device is sent. */
+        const val SETTLING_ROUNDS = 3
 
         /** A round that does not answer its cancellation for this long is in a call that cannot be interrupted. */
         const val STOP_LIMIT_MILLIS = 15_000L

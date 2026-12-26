@@ -1,13 +1,16 @@
 package com.khm.snippets.core.sync.app
 
 import com.khm.snippets.core.codec.SnippetLibraryCodec
+import com.khm.snippets.core.git.GitSyncRoundResult
 import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
+import com.khm.snippets.core.projection.LibraryProjection
 import com.khm.snippets.core.projection.SecureConflict
 import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.state.SyncStateCodec
+import com.khm.snippets.core.store.LibraryPhase
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.engine.ProcessDeath
 import com.khm.snippets.core.sync.engine.RemoteBatch
@@ -15,13 +18,16 @@ import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.sync.transport.SyncRoundPacing
 import com.khm.snippets.core.vault.SecureSnippetStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.Test
+import java.io.IOException
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -131,10 +137,14 @@ class CoordinatorGuardTest {
     @Test fun aReadingAlwaysExplainsWhatIsMissing() {
         val seen = HashSet<Boolean>()
         for (steps in 0..40) for (isDeletedFirst in listOf(true, false)) phoneTest {
+            // Another one than the store's, or going there would leave no gap for the user.
+            val elsewhere = object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) = dispatcher.dispatch(context, block)
+            }
             val app = git(Cloud()).launch()
             val kept = app.add("kept")
             val id = app.add("deleted")
-            val bridge = StoreLibraryBridge(app.store, app.vault, app.storage, app.metadata, app.ledger, app.disk, app.disk, dispatcher)
+            val bridge = StoreLibraryBridge(app.store, app.vault, app.storage, app.metadata, app.ledger, app.disk, app.disk, elsewhere)
             suspend fun late(action: suspend () -> Unit) {
                 repeat(steps) { yield() }
                 action()
@@ -337,5 +347,163 @@ class CoordinatorGuardTest {
         settle()
         assertEquals(SyncRecoveryAction.USE_CURRENT_ACCOUNT, next.sync.status.value.recoveryAction, "${next.state}")
         assertNull(next.selection.current.switchedOffBy)
+    }
+
+    /** A write may fail and be on disk all the same. When it cannot be taken back, it counts: the next launch reads it. */
+    @Test fun aSwitchThatCannotBeTakenBackIsMade() = phoneTest {
+        val phone = git(Cloud())
+        val app = phone.launchSynced()
+        app.sync.setEnabled(false)
+        var writes = 0
+        phone.disk.failing = { it == "write:selection.json" && ++writes > 1 }
+        phone.disk.afterStep = { if (it == "write:selection.json") throw IOException("the directory was not forced") }
+        assertEquals(SyncActionResult.Done, app.sync.setEnabled(true))
+        phone.disk.failing = { false }
+        phone.disk.afterStep = {}
+        settle()
+        assertEquals(2, writes)
+        assertTrue(app.selection.current.isEnabled)
+        app.assertSynced()
+        assertEquals(app.selection.current, SelectionStore(phone.storage, phone.disk).current)
+    }
+
+    // The marks of the user's deletions
+
+    /** A mark that stayed would vouch for a deletion of the same snippet that nobody asked for. */
+    @Test fun aDeletionThatIsInTheJournalIsNoLongerPending() = phoneTest {
+        val cloud = Cloud()
+        val app = git(cloud).launchSynced()
+        val id = app.add("one")
+        app.synced()
+        app.delete(id)
+        assertEquals(setOf(id), app.ledger.pending)
+        app.synced()
+        assertEquals(emptySet(), app.ledger.pending)
+        assertEquals(emptySet(), cloud.live().keys)
+    }
+
+    // Leaving the app
+
+    /** Nothing waits, and the round that runs brings something: the system may not end the app yet. */
+    @Test fun leavingTheAppWaitsForARoundThatOnlyFetches() = phoneTest {
+        val phone = git(Cloud())
+        val app = phone.launchSynced()
+        val gate = CompletableDeferred<Unit>()
+        phone.git.beforeCall = { if (it == "fetch") gate.await() }
+        app.scope.launch { app.sync.syncByHand() }
+        settle()
+        val left = app.scope.async { app.sync.pushWaitingChange() }
+        settle()
+        assertFalse(left.isCompleted)
+        gate.complete(Unit)
+        assertTrue(left.await())
+    }
+
+    /** The losing side of a conflict is sent first, and the winner only by the round after that. */
+    @Test fun leavingTheAppSendsWhatARoundLeftForTheNext() = sendsTheRest { assertTrue(it.sync.pushWaitingChange()) }
+
+    /** Setup replaces the keys of a library only when this says that nothing of this device is missing in it. */
+    @Test fun setupIsNotToldThatEverythingIsSentTooEarly() =
+        sendsTheRest { assertEquals(GitSyncRoundResult.SYNCED, it.sync.syncNow()) }
+
+    private fun sendsTheRest(finish: suspend (Phone.App) -> Unit) = phoneTest {
+        val clouds = listOf(Cloud(1), Cloud(2))
+        fun phoneOf(name: String) = phone(name, TestVault.SHARED) {
+            listOf(TestBackend(SyncProviderId.GIT, clouds[0], it), TestBackend(SyncProviderId.ICLOUD, clouds[1], it))
+        }
+        val phone = phoneOf("bbbbbbb2")
+        val app = phone.launchSynced()
+        val id = app.add("before", isSecure = true)
+        app.synced()
+        val away = phoneOf("aaaaaaa1").launchSynced()
+        app.edit(id, "after")
+        away.sync.switchTo(SyncProviderId.ICLOUD)
+        app.sync.switchTo(SyncProviderId.ICLOUD)
+        val sealed = { TestVault.SHARED.reveal(LibraryProjection.vaultRecord(clouds[1].live().getValue(id))!!) }
+        assertEquals("before", sealed(), "the control: there is something left")
+        finish(app)
+        assertEquals("after", sealed())
+        assertTrue(phone.isJournalEmpty)
+    }
+
+    // A restored library and the providers that could not hear of it
+
+    /**
+     * The files of a provider cannot be read while the library is restored from an older copy, and
+     * can be again later, as after an update of the app. They still say that "two" was here.
+     */
+    @Test fun aProviderThatCanBeReadAgainTakesTheRestoredLibraryForNoDeletion() = phoneTest {
+        val cloud = Cloud()
+        val phone = git(cloud)
+        val app = phone.launchSynced()
+        app.add("one")
+        app.add("two")
+        app.synced()
+        app.sync.setEnabled(false)
+        val base = phone.provider.baseFile
+        val readable = phone.disk.bytes(base)!!
+        phone.kill()
+        phone.disk.put(base, """{"schemaVersion":99}""".toByteArray())
+        val restored = phone.restoreOnly("one")
+        phone.disk.put(base, readable)
+        restored.sync.setEnabled(true)
+        settle()
+        restored.synced()
+        assertEquals(setOf("one", "two"), cloud.bodies())
+        assertEquals(setOf("one", "two"), restored.bodies)
+    }
+
+    /** Once the repair is done, what the user deletes is deleted again, also when the app starts in between. */
+    @Test fun aRepairedProviderBelievesTheNextDeletion() = phoneTest {
+        val cloud = Cloud()
+        val phone = git(cloud)
+        val app = phone.launchSynced()
+        app.add("one")
+        app.add("two")
+        app.synced()
+        app.sync.setEnabled(false)
+        phone.kill()
+        phone.disk.put(phone.provider.journalFile, "damaged".toByteArray())
+        val restored = phone.restoreOnly("one")
+        restored.sync.setEnabled(true)
+        settle()
+        assertEquals(SyncActionResult.Done, restored.sync.performRecovery(SyncRecoveryAction.REPAIR_CHECKPOINT), "${restored.state}")
+        assertEquals(setOf("one", "two"), restored.bodies)
+        restored.sync.setEnabled(false)
+        restored.delete(restored.store.state.value.ordinary.single { it.content == "two" }.id)
+        val next = phone.launch()
+        next.sync.setEnabled(true)
+        settle()
+        next.synced()
+        assertEquals(setOf("one"), cloud.bodies())
+        assertEquals(setOf("one"), next.bodies)
+    }
+
+    private val Phone.provider get() = storage.protocolLocations(git.key!!)!!
+
+    /** The library is damaged, and the user accepts a copy that holds [body] alone. */
+    private suspend fun Phone.restoreOnly(body: String): Phone.App {
+        val complete = SnippetLibraryCodec.decode(disk.bytes(storage.snippetsFile)!!)
+        disk.put(storage.snippetsFile, "damaged".toByteArray())
+        val next = launch()
+        disk.put(storage.snippetsFile, SnippetLibraryCodec.encode(complete.filter { it.content == body }))
+        assertEquals(SyncActionResult.Done, next.sync.performRecovery(SyncRecoveryAction.CHECK_AGAIN), "${next.state}")
+        return next
+    }
+
+    // A library file that is missing
+
+    /** Either file proves that there were snippets. */
+    @Test fun anySyncFileRemembersThatThereWasALibrary() = phoneTest {
+        val phone = git(Cloud())
+        val app = phone.launchSynced()
+        app.add("one")
+        app.synced()
+        phone.kill()
+        phone.disk.remove(phone.storage.snippetsFile)
+        phone.disk.remove(phone.storage.syncLibraryMetadataFile)
+        val next = phone.launch()
+        settle()
+        assertEquals(LibraryPhase.QUARANTINED, next.store.state.value.phase)
     }
 }

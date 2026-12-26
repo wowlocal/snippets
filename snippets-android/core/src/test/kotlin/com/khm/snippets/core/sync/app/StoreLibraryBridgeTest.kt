@@ -253,6 +253,12 @@ class StoreLibraryBridgeTest {
         )
     }
 
+    /** The sidecar has never seen a secret, so only the vault that is still in memory tells. */
+    @Test fun aVaultFileThatVanishedBeforeItsFirstRoundStopsItToo() = device(a to "here") {
+        assertTrue(locations.vaultFile.delete())
+        assertEquals(Problem.VAULT_MISSING, assertFailsWith<LibrarySyncFailure> { snapshot() }.problem)
+    }
+
     @Test fun filesOfALaterBuildAreLeftAlone() = device(a to "here") {
         snapshot()
         val later = """{"schemaVersion":99}""".toByteArray()
