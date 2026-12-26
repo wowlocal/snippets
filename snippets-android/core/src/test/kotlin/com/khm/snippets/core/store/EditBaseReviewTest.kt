@@ -7,6 +7,7 @@ import com.khm.snippets.core.merge.MergeRandom
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.vault.Components
+import com.khm.snippets.core.vault.RealVault
 import com.khm.snippets.core.vault.SecureSnippetStore
 import com.khm.snippets.core.vault.VaultRecord
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -231,5 +233,60 @@ class EditBaseReviewTest {
         c.session.unlock(c.reveal).fill(0)
         c.store.setContent("typed", id, base)
         assertTrue(c.store.document!!.records.any { runCatching { c.store.content(it.id) }.getOrNull() == "typed" })
+    }
+
+    // The same version again, and what others have to hear
+
+    @Test fun theSameVersionIsKeptOnce() = storeTest("copy-once", StoreFixture.PATIENT) { f ->
+        f.seed(plain(1))
+        val store = f.opened()
+        val base = store.ordinary.first()
+        repeat(2) { round ->
+            store.applyRemote(f) { all -> all.map { if (it.id == base.id) base.copy(content = "theirs", updatedAt = 900_000_000.0) else it } }
+            store.update(base.id, SnippetChanges(content = "typed $round"), base).value()
+            assertEquals(listOf("typed $round", "theirs"), store.ordinary.map { it.content })
+        }
+    }
+
+    @Test fun theSameSecureVersionIsKeptOnce() = vaultTest("secure-copy-once") { c ->
+        val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), emptyList(), true, false)
+        val base = SecureSnippetStore.BodyBase(c.store.record(id)!!.contentHash, c.store.record(id)!!.shell)
+        repeat(2) { round ->
+            c.store.setContent("theirs", id)
+            c.store.setContent("typed $round", id, base)
+            assertEquals(listOf("typed $round", "theirs"), c.store.document!!.records.map { c.store.content(it.id) })
+        }
+    }
+
+    @Test fun undoTakesTheCopyBesideASecuredSnippetAway() = appTest("undo-secured") { app ->
+        val (id, base) = app.secured("seen")
+        app.store.update(id, SnippetChanges(content = "typed"), base).value()
+        assertEquals("typed", app.store.ordinary.single().content)
+        assertTrue(app.store.undo().value())
+        assertTrue(app.store.ordinary.isEmpty())
+        assertEquals("seen", app.c.store.content(id))
+        assertEquals(false, app.store.undo().value() && app.store.ordinary.any { it.id == id }, "never the secured one in the clear")
+    }
+
+    @Test fun aBodyThatComesBackIsAnnounced() = vaultTest("back-announced") { c ->
+        val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), emptyList(), true, false)
+        val base = SecureSnippetStore.BodyBase(c.store.record(id)!!.contentHash, c.store.record(id)!!.shell)
+        c.store.delete(id)
+        val told = c.store.revision.value
+        c.store.setContent("typed", id, base)
+        assertTrue(c.store.revision.value > told)
+        assertEquals(listOf(id), c.store.secureShellsForDisplay().map { it.id })
+    }
+
+    /** As `aBodySealedForOneVaultNeverLandsInAVaultThatReplacedIt`, for typing with a base. */
+    @Test fun typingSealedForOneVaultNeverLandsInAnother() = vaultTest("base-replaced") { c ->
+        val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), emptyList(), true, false)
+        val base = SecureSnippetStore.BodyBase(c.store.record(id)!!.contentHash, c.store.record(id)!!.shell)
+        // The body is the one that was seen, so nothing but the vault itself says no.
+        val rival = RealVault("k-rival-vault", id to "seen")
+        c.scratch.vaultFile().write(rival.document.copy(records = rival.document.records.map { it.copy(contentHash = base.contentHash) }))
+        val before = c.vaultText()
+        assertFailsWith<SecureSnippetStore.Failure.SetupChanged> { c.store.setContent("typed", id, base) }
+        assertEquals(before, c.vaultText())
     }
 }

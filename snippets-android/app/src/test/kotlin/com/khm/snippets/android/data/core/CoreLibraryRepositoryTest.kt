@@ -163,4 +163,17 @@ class CoreLibraryRepositoryTest {
         val conflicts = h.library.importSnippets(listOf(snippet(1, name = "A"), snippet(1, name = "B"))).errorOrNull()
         assertEquals(LibraryError.ImportConflicts(listOf(com.khm.snippets.android.data.ImportConflict.DuplicateId("A", "B"))), conflicts)
     }
+
+    /** What the user typed over reaches the store: without it the typing would go over the newer body. */
+    @Test
+    fun anEditOverAnOlderVersionKeepsTheNewerBody() = realLibraryTest { h ->
+        val id = h.library.create(NewSnippet(name = "Mail", content = "seen")).value()
+        val base = h.library.snapshot.value.entry(id)!!.snippet
+        h.library.update(id, SnippetEdit(content = "from the Mac")).value()
+        h.library.update(id, SnippetEdit(content = "typed"), base).value()
+        assertEquals("typed", h.library.snapshot.value.entry(id)!!.snippet.content)
+        assertEquals(setOf("typed", "from the Mac"), h.library.snapshot.value.entries.map { it.snippet.content }.toSet())
+        h.library.update(id, SnippetEdit(content = "over it")).value()
+        assertEquals(2, h.library.snapshot.value.entries.size)
+    }
 }

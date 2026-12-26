@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.khm.snippets.android.data.LibraryRepository
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.fake.FakeBackends
@@ -27,15 +28,22 @@ import kotlinx.coroutines.test.runCurrent
  * An open editor over the fake library and vault.
  *
  * @param vaultOf What the editor uses for the vault, for a test that puts something before it.
+ * @param libraryOf The same for the library.
  */
-class EditorHarness(val scope: TestScope, sdk: Int = 35, vaultOf: (SecureVault) -> SecureVault = { it }) {
+class EditorHarness(
+    val scope: TestScope,
+    sdk: Int = 35,
+    vaultOf: (SecureVault) -> SecureVault = { it },
+    libraryOf: (LibraryRepository) -> LibraryRepository = { it },
+) {
     val clock = scope.testScheduler.monotonicClock()
     val fakes = FakeBackends(scope.backgroundScope, clock)
     val vault = vaultOf(fakes.vault)
+    private val library = libraryOf(fakes.library)
     val clipboard = FakeClipboard()
     val service = ClipboardService(clipboard, clock, scope.backgroundScope, RecordingScheduler(), PlatformInfo(sdk))
     val presenter = RecoveryKeyPresenter()
-    val operations = SnippetOperations(fakes.library, vault, resolver(), service, presenter, scope.backgroundScope)
+    val operations = SnippetOperations(library, vault, resolver(), service, presenter, scope.backgroundScope)
     val capture = MutableStateFlow(CaptureRisk.None)
     val store = ViewModelStore()
     val effects = mutableListOf<EditorEffect>()
@@ -45,7 +53,7 @@ class EditorHarness(val scope: TestScope, sdk: Int = 35, vaultOf: (SecureVault) 
             initializer {
                 EditorViewModel(
                     id = id,
-                    library = fakes.library,
+                    library = library,
                     vault = vault,
                     resolver = resolver(),
                     advisor = CoreKeywordAdvisor(),
