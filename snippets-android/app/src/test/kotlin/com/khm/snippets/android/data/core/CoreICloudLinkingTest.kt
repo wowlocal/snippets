@@ -35,6 +35,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -207,4 +208,60 @@ class CoreICloudLinkingTest {
         assertEquals("k-apple", library.secure.document!!.kid)
         assertEquals(1, library.secure.count)
     }
+
+    // region Defects found in review. Each case fails until its defect is fixed.
+
+    /** The record goes first, and only a linked device is offered Unlink: what stays then stays for good. */
+    @Test
+    @Ignore("Review: an unlink that fails or dies half way leaves the library key and the Apple sign-in with no way to remove them")
+    fun anInterruptedUnlinkCanBeFinished() = runBlocking {
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        secrets.isAvailable = false
+        assertTrue(linking.unlink() is Outcome.Failure)
+        secrets.isAvailable = true
+
+        val next = linking()
+        next.refresh()
+        assertTrue("${next.state.value} with ${secrets.names}", next.state.value is ICloudState.Linked || secrets.names.isEmpty())
+    }
+
+    /** For example because the screen lock was removed, or the secure snippets were removed from this device. */
+    @Test
+    @Ignore("Review: 'Secure snippets are ready on this device' is what was true when it was linked, not now")
+    fun aLostVaultKeyIsNotReportedAsReady() = runBlocking {
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = true), linking.state.value)
+        library.keys.delete("k-apple")
+        linking.refresh()
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = false), linking.state.value)
+    }
+
+    @Test
+    @Ignore("Review: with a damaged link.json every sign-in ends in 'Couldn't Save the Keys' and Unlink is not offered")
+    fun aDamagedRecordIsNotADeadEnd() = runBlocking {
+        File(library.root, "ICloud").mkdirs()
+        File(library.root, "ICloud/link.json").writeText("{")
+        linking.refresh()
+        assertEquals(ICloudState.NotLinked(isSignedIn = false), linking.state.value)
+        assertTrue(signIn() is Outcome.Success)
+    }
+
+    @Test
+    @Ignore("Review: a cancelled prompt says 'Nothing on this device was changed', but the library key is stored already")
+    fun aCancelledMoveLeavesNoKeyBehind() = runBlocking {
+        val pending = library.vault.prepareVaultSetup()
+        library.vault.commitVaultSetup((pending as com.khm.snippets.android.data.VaultResult.Success).value!!)
+        library.vault.session.unlock(com.khm.snippets.core.vault.VaultAuthenticationReason.MakeSecure).fill(0)
+        library.secure.addSecure("Token", "token", "body".toByteArray(), emptyList(), true, false)
+        library.vault.session.lock()
+        signIn()
+        val code = leaveLink()
+        library.owner.answer = com.khm.snippets.android.platform.AuthResult.Cancelled
+        assertTrue(link(code, moves = true) is Outcome.Failure)
+        assertEquals(SecretRead.Absent, secrets.read(linking.keyName))
+    }
+
+    // endregion
 }
