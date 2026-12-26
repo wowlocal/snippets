@@ -13,7 +13,7 @@ import kotlin.math.truncate
  * | Case | The engine, for a record in a `submit` result |
  * |---|---|
  * | [Conflict] | keeps the offer; merges [Conflict.remote] ahead of the fetch feed, or with `null` holds the cursor until a fetch delivers that id |
- * | [RateLimited] | keeps the offer; the round still succeeds |
+ * | [RateLimited] | keeps the offer and what was accepted beside it; the round ends in back-off for the longest [RateLimited.retryAfter] (in Swift it ends as synced) |
  * | [AuthenticationRequired] | persists the accepted prefix, then stops and asks the user |
  * | [Permanent] | never retries the record; the round ends needing attention |
  *
