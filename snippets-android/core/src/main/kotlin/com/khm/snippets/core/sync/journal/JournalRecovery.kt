@@ -189,9 +189,9 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
     }
 }
 
-/** The fetched version that is in the library as [local], when the base had no time to record it. */
+/** [local], when it is a fetched version that the base had no time to record. */
 private fun arrived(arrivals: Map<UUID, SyncEnvelope>, local: SyncEnvelope?): SyncEnvelope? =
-    local?.let { arrivals[it.id] }?.takeIf { samePayload(it, local) }
+    local?.takeIf { value -> arrivals[value.id]?.let { samePayload(it, value) } == true }
 
 internal fun JournalDraft.markReviewed(envelopes: Collection<SyncEnvelope>, replacing: Boolean) {
     for (envelope in envelopes) {

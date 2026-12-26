@@ -421,8 +421,9 @@ class SyncJournal private constructor(
         val entry = entry(remote.id)
         val offered = entry?.offered?.envelope ?: offeredThisRound
         if (sameVersion(offered, remote)) return offered
-        // Its clock may have been raised since, above a deletion this device had before.
-        arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return it }
+        // Nobody has touched it, whatever its clock says now: that was raised above a deletion
+        // this device had before, or made anew because the process died before the sidecar.
+        arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
         var known = confirmed.envelope(remote.id)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
@@ -519,13 +520,14 @@ class SyncJournal private constructor(
     fun reject(ids: Collection<UUID>): SyncJournal = change { rejectOffers(ids) }
 
     /**
-     * Records the fetched versions a merge is about to write to the library unchanged, in
-     * place of the [arrivals] of an earlier round. Durable before the library is touched.
+     * Records the fetched versions a merge is about to write to the library unchanged.
+     * Durable before the library is touched. The [arrivals] of an earlier round stay until the
+     * base has them: a locked vault can keep a record out of the round that would record it.
      */
     fun expectingArrivals(envelopes: Collection<SyncEnvelope>): SyncJournal = change { expectArrivals(envelopes) }
 
-    /** The base has recorded what arrived. */
-    fun settlingArrivals(): SyncJournal = change { expectArrivals(emptyList()) }
+    /** The base has recorded [ids]. */
+    fun settlingArrivals(ids: Set<UUID> = arrivals.keys): SyncJournal = change { settleArrivals(ids) }
 
     // Conflict dependencies
 

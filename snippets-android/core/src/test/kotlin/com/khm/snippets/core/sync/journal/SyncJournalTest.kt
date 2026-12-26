@@ -292,11 +292,15 @@ class SyncJournalTest {
         assertEquals(new, journal.reconciled(libraryOf(new), confirmed).mergeAncestor(remote, confirmed), "applied, and untouched")
         val raised = journal.reconciled(libraryOf(new), baseOf(SyncEnvelope.tombstone(id(1), secure = false, hlc = Hlc.of(400, 0, device), origin = device)))
         assertTrue(raised.entry(id(1))!!.desired.hlc > Hlc.of(400, 0, device), "above a deletion that is confirmed")
-        assertEquals(new, raised.mergeAncestor(remote, confirmed), "and still untouched")
+        assertEquals(raised.entry(id(1))!!.desired, raised.mergeAncestor(remote, confirmed), "and still untouched")
         val edited = envelope(id(1), 250, "edited")
         assertEquals(old, journal.reconciled(libraryOf(edited), confirmed).mergeAncestor(remote, confirmed), "a real edit")
         assertEquals(old, journal.mergeAncestor(remote, confirmed), "not applied")
-        assertEquals(setOf(id(3)), journal.expectingArrivals(listOf(envelope(id(3), 100))).arrivals.keys, "one round at a time")
+        val both = journal.expectingArrivals(listOf(envelope(id(3), 100)))
+        assertEquals(setOf(id(1), id(3)), both.arrivals.keys, "the first is not recorded yet")
+        assertEquals(setOf(id(3)), both.settlingArrivals(setOf(id(1), id(2))).arrivals.keys)
+        val deleted = SyncEnvelope.tombstone(id(1), secure = false, hlc = Hlc.of(500, 0, DEVICE_B), origin = DEVICE_B)
+        assertEquals(setOf(id(3)), both.expectingArrivals(listOf(deleted)).arrivals.keys, "it is gone")
         assertTrue(journal.settlingArrivals().isEmpty)
 
         // The checkpoint is thrown away before it could record the arrival.

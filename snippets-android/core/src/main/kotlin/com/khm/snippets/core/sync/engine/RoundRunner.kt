@@ -541,7 +541,7 @@ internal class RoundRunner(
         // The library again: it may hold a merge and not what was fetched, and that difference
         // is the next change to send.
         context.reconcileJournal(
-            context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals() },
+            context.compute { context.journal.acknowledge(confirmedIds, context.base).reject(disproved).settlingArrivals(confirmedIds) },
         )
         round.settledOffers += disproved.size
 

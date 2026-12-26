@@ -316,8 +316,12 @@ internal fun JournalDraft.rejectOffers(ids: Collection<UUID>) {
 internal fun JournalDraft.expectArrivals(envelopes: Collection<SyncEnvelope>) {
     // A deletion leaves nothing behind that could be taken for an edit.
     val expected = envelopes.filter { !it.deleted }.associateBy { it.id }
-    if (expected.isEmpty() && arrivals.isEmpty()) return
-    arrivals = expected
+    val remaining = arrivals - envelopes.mapTo(HashSet()) { it.id }
+    if (expected.isNotEmpty() || remaining.size != arrivals.size) arrivals = remaining + expected
+}
+
+internal fun JournalDraft.settleArrivals(ids: Set<UUID>) {
+    if (arrivals.keys.any { it in ids }) arrivals = arrivals - ids
 }
 
 // Projection
