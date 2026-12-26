@@ -23,7 +23,6 @@ import com.khm.snippets.core.store.ChangeOrigin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
-import org.junit.Ignore
 import org.junit.Test
 import java.util.UUID
 
@@ -73,7 +72,6 @@ class OrdinaryCopyReviewTest {
     private fun RealLibrary.copies() = store.state.value.ordinary.map { it.content }
     private fun RealLibrary.copyId(): UUID = store.state.value.ordinary.first { it.content == "typed" }.id
 
-    @Ignore("Open: refused fields offer text again that was kept already")
     @Test
     fun aCopyTheUserDeletedDoesNotComeBackInTheClear() = refusedRenameTest { h, _, operations, offerAgain ->
         assertEquals(listOf("typed"), h.copies())
@@ -82,7 +80,6 @@ class OrdinaryCopyReviewTest {
         assertEquals(emptyList<String>(), h.copies())
     }
 
-    @Ignore("Open: refused fields offer text again that was kept already")
     @Test
     fun aCopyTheUserEditedIsNotFollowedByAnother() = refusedRenameTest { h, _, _, offerAgain ->
         h.library.update(h.copyId(), SnippetEdit(content = "edited")).value()
@@ -90,7 +87,6 @@ class OrdinaryCopyReviewTest {
         assertEquals(listOf("edited"), h.copies())
     }
 
-    @Ignore("Open: every new offer raises the notice again")
     @Test
     fun whatTheUserHasReadIsNotToldAgain() = refusedRenameTest { h, settings, _, offerAgain ->
         settings.removeEditorNotice(EditorNotice.KeptAsOrdinary(h.copyId()))

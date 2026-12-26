@@ -23,7 +23,7 @@ sealed interface EditorNotice {
     /** Text typed for a snippet that was made secure elsewhere is the ordinary snippet [copyId] now, readable by anybody. */
     data class KeptAsOrdinary(val copyId: UUID) : EditorNotice
 
-    /** Secure text could not be saved and was dropped from memory. */
+    /** Secure text could not be saved and was dropped from memory. Kept once, for however many snippets: see `EditorNotices`. */
     data object SecureEditDropped : EditorNotice
 }
 

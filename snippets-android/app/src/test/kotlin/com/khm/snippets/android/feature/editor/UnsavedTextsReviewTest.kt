@@ -18,7 +18,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import kotlin.random.Random
@@ -43,7 +42,6 @@ class UnsavedTextsReviewTest {
         UnsavedTexts::class.java.getDeclaredField("texts").apply { isAccessible = true }.get(unsavedTexts) as Map<*, *>
 
     /** The next editor is open when the text of the last one is saved at last. */
-    @Ignore("Open: the holder closes although the next editor is open")
     @Test
     fun theHolderStaysForTheEditorThatIsOpenWhenTheRestIsSaved() = runTest {
         val h = harness()
@@ -61,7 +59,6 @@ class UnsavedTextsReviewTest {
         assertEquals("leaving the app saves", "hello, typed here, and more", h.stored(id(1))?.content)
     }
 
-    @Ignore("Open: the holder closes although the next editor is open")
     @Test
     fun aLockStillSavesTheEditorThatIsOpenWhenTheRestIsSaved() = runTest {
         val h = harness()
@@ -125,7 +122,6 @@ class UnsavedTextsReviewTest {
     }
 
     /** What is saved needs no place in memory, least of all behind a lock. */
-    @Ignore("Open: a saved body stays in memory after the lock, and comes back as a copy")
     @Test
     fun aChangeOfTheStoredBodyAfterALockMakesNoCopyOfIt() = runTest {
         val h = harness()
@@ -147,7 +143,6 @@ class UnsavedTextsReviewTest {
     }
 
     /** The next editor goes on with the text while it is being written. */
-    @Ignore("Open: typing on during the write makes a second snippet")
     @Test
     fun goingOnWithTextThatIsBeingWrittenMakesNoCopyOfIt() = runTest {
         val h = harness()

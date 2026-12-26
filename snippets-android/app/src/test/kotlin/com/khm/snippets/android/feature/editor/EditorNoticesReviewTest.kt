@@ -17,7 +17,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 
@@ -37,7 +36,6 @@ class EditorNoticesReviewTest {
     }
 
     /** Two snippets lose a secure edit; the user has read about one of them in its editor. */
-    @Ignore("Open: the notice does not say which snippet, so reading one ends both")
     @Test
     fun aDroppedEditOfAnotherSnippetIsStillTold() {
         for (isOpenFirst in listOf(true, false)) runTest(main.dispatcher) {

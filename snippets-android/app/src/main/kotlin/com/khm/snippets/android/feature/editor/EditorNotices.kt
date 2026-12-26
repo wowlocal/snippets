@@ -21,56 +21,80 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
  * What the banners of an editor say, until somebody has had the time to read it: the editor may be
- * left before its last save or right after it, and so may the app. Kept in the settings until a snackbar has told it, also in a later
- * run. Main thread.
+ * left before its last save or right after it, and so may the app. Kept in the settings until a
+ * snackbar has told it, also in a later run. Main thread.
+ *
+ * The settings do not say which snippet a notice is about, and hold [EditorNotice.SecureEditDropped]
+ * once for all of them. During the run each snippet's counts for itself: one that was read leaves the
+ * others to be told, and only the last one takes it out of the settings.
  */
 class EditorNotices(private val settings: AppSettings, private val library: LibraryRepository, private val scope: CoroutineScope) {
-    /** Their editor is still open and shows them when the user comes back to it. */
-    private val held = MutableStateFlow(emptySet<EditorNotice>())
+    /**
+     * Raised in this run and not read yet.
+     *
+     * @param snippet the one it is about. Null for what an earlier run left in the settings.
+     * @param isHeld the snippet's editor is open and shows it when the user comes back to it.
+     */
+    private data class Raised(val notice: EditorNotice, val snippet: UUID?, val isHeld: Boolean)
 
-    /** Which snippet an ordinary copy was typed for. In memory only, for the next editor: see [adopt]. */
-    private val typedFor = HashMap<EditorNotice, UUID>()
+    private val raised = MutableStateFlow(emptyList<Raised>())
 
     /**
      * @param isHeld the editor will show it itself, unless it is left before that: see [release].
      * @param snippet the one it is about.
      */
     fun raise(notice: EditorNotice, isHeld: Boolean, snippet: UUID? = null) {
-        if (snippet != null && notice is EditorNotice.KeptAsOrdinary) typedFor[notice] = snippet
-        held.update { if (isHeld) it + notice else it - notice }
+        val isLeftOver = notice in settings.editorNotices.value && raised.value.none { it.notice == notice }
+        raised.update { all ->
+            all.filterNot { it.notice == notice && it.snippet == snippet } +
+                listOfNotNull(Raised(notice, null, isHeld = false).takeIf { isLeftOver && snippet != null }) +
+                Raised(notice, snippet, isHeld)
+        }
         scope.launch { settings.addEditorNotice(notice) }
     }
 
     /** What nobody has read yet about [snippet]. Its editor holds it and shows it from now on. */
-    fun adopt(snippet: UUID): List<EditorNotice> = typedFor.filterValues { it == snippet }.keys
-        .filter { it is EditorNotice.KeptAsOrdinary && library.snapshot.value.entry(it.copyId)?.isSecure == false }
-        .also { notices -> held.update { it + notices } }
+    fun adopt(snippet: UUID): List<EditorNotice> {
+        fun isAdopted(it: Raised) =
+            it.snippet == snippet && it.notice is EditorNotice.KeptAsOrdinary && library.snapshot.value.entry(it.notice.copyId)?.isSecure == false
+        return raised.updateAndGet { all -> all.map { if (isAdopted(it)) it.copy(isHeld = true) else it } }.filter(::isAdopted).map { it.notice }
+    }
 
-    fun release(notices: Collection<EditorNotice>) = held.update { it - notices.toSet() }
+    /** The editor of [snippet] has gone: what it had to say is told elsewhere. */
+    fun release(snippet: UUID) = raised.update { all -> all.map { if (it.snippet == snippet) it.copy(isHeld = false) else it } }
 
-    /** The user has read it, on the banner or the snackbar. */
-    fun seen(notice: EditorNotice): Job = scope.launch { forget(notice) }
+    /**
+     * The user has read it.
+     *
+     * @param snippet whose banner said it. Null for a snackbar, which tells one that no editor holds.
+     */
+    fun seen(notice: EditorNotice, snippet: UUID? = null): Job = scope.launch { forget(notice, snippet) }
 
     /** Released last: until it has been removed it must not look like one to tell. */
-    private suspend fun forget(notice: EditorNotice) {
-        typedFor -= notice
-        settings.removeEditorNotice(notice)
-        release(listOf(notice))
+    private suspend fun forget(notice: EditorNotice, snippet: UUID?) {
+        val same = raised.value.filter { it.notice == notice }
+        val read = if (snippet != null) same.firstOrNull { it.snippet == snippet } else same.firstOrNull { !it.isHeld } ?: same.firstOrNull()
+        if (same.all { it === read }) settings.removeEditorNotice(notice)
+        if (read != null) raised.update { it - read }
     }
 
     /** Waits for one to tell. A copy that has been deleted or made secure since needs no word any more. */
     suspend fun next(): EditorNotice {
         while (true) {
-            val (notice, snapshot) = combine(settings.editorNotices, held, library.snapshot) { notices, held, snapshot ->
-                notices.firstOrNull { it !in held && canBeJudged(it, snapshot) }?.let { it to snapshot }
+            val (notice, snapshot) = combine(settings.editorNotices, raised, library.snapshot) { notices, raised, snapshot ->
+                notices.firstOrNull { notice ->
+                    val same = raised.filter { it.notice == notice }
+                    (same.isEmpty() || same.any { !it.isHeld }) && canBeJudged(notice, snapshot)
+                }?.let { it to snapshot }
             }.filterNotNull().first()
             if (notice !is EditorNotice.KeptAsOrdinary || snapshot.entry(notice.copyId)?.isSecure == false) return notice
-            forget(notice)
+            forget(notice, null)
         }
     }
 
