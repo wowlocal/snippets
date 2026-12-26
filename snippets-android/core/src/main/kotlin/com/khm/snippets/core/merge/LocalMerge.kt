@@ -213,12 +213,17 @@ object LocalMerge {
 
     /**
      * [typed] as a copy beside the record [recordId], which has moved into the vault. Its id comes
-     * from the text alone, so text that is offered again is the same copy.
+     * from the text alone, so text that is offered again is the same copy: the first of
+     * [typedCopyIds] that is free or still has this text.
      */
-    fun typedCopy(recordId: UUID, typed: Snippet, now: Double): Snippet =
-        conflictCopy(recordId, typed.copy(updatedAt = now)).copy(id = typedCopyId(recordId, typed.content))
+    fun typedCopy(recordId: UUID, typed: Snippet, now: Double, id: UUID = typedCopyId(recordId, typed.content)): Snippet =
+        conflictCopy(recordId, typed.copy(updatedAt = now)).copy(id = id)
 
-    fun typedCopyId(recordId: UUID, content: String): UUID = DeterministicUuid.make(recordId, "typed|$content")
+    fun typedCopyId(recordId: UUID, content: String): UUID = typedCopyIds(recordId, content).first()
+
+    /** The ids for copies of [content], in order: the user may have edited the copy that has the first. */
+    fun typedCopyIds(recordId: UUID, content: String): Sequence<UUID> =
+        generateSequence(DeterministicUuid.make(recordId, "typed|$content")) { DeterministicUuid.make(it, "typed|$content") }
 
     /**
      * Which side outranks the other, computed the same way by both: the later

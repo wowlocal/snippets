@@ -83,6 +83,24 @@ class TypedCopyTest {
         assertEquals(listOf("seen"), c.bodies())
     }
 
+    /** The user moved the first copy into the other file: the next one must not have its id there as well. */
+    @Test fun aCopyThatWasConvertedSharesItsIdWithNoOther() = securedTest("typed-moved") { c, store, id, base ->
+        val changes = SnippetChanges(content = "typed")
+        store.update(id, changes, base) { _, _ -> false }.value()
+        val first = store.ordinary.single().id
+        store.changeOnDisk(ChangeOrigin.LOCAL) { c.store.promote(first, notifyChange = false) }.value()
+        store.update(id, changes, base) { _, _ -> false }.value()
+        assertEquals(listOf("typed"), store.ordinary.map { it.content })
+        assertTrue(store.ordinary.none { c.store.record(it.id) != null }, "one id in both files")
+
+        c.store.addTypedCopy(id, base.copy(content = "again"))
+        val second = c.store.document!!.records.last().id
+        store.changeOnDisk(ChangeOrigin.LOCAL) { c.store.demote(second, notifyChange = false) }.value()
+        c.store.addTypedCopy(id, base.copy(content = "again")) { copy -> store.ordinary.any { it.id == copy } }
+        assertEquals("again", c.store.content(c.store.document!!.records.last().id))
+        assertTrue(store.ordinary.none { c.store.record(it.id) != null }, "one id in both files")
+    }
+
     @Test fun tagsThatCameToASecuredSnippetStay() = securedTest("typed-tags") { c, store, id, base ->
         store.toggleTag(id, "mac").value()
         store.update(id, SnippetChanges(tags = listOf("here")), base, comesBack = false).value()

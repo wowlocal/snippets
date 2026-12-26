@@ -367,7 +367,7 @@ class LibraryStore(
                 if (!FoundationText.canonicalEquals(edit.content, seen.content)) {
                     var isSecured = false
                     vaultChange { isSecured = keepSecurely?.invoke(id, edit) == true }?.let { return@changeRow it }
-                    if (isSecured) vaultDidChange() else addCopy(LocalMerge.typedCopy(id, edit, now()))
+                    if (isSecured) vaultDidChange() else addTypedCopy(id, edit)
                 }
                 val tags = changes.tags?.let { FieldMerge.mergeTags(seen.tags, edit.tags, shell.tags, localWins = true) }
                 changeSecure(shell, changes.copy(content = null, tags = tags))
@@ -391,8 +391,14 @@ class LibraryStore(
         }
     }
 
-    private fun addCopy(copy: Snippet) {
-        if (snippets.any { it.id == copy.id }) return
+    /** Unless it is there already. A copy that was edited or made secure since is another snippet. */
+    private fun addTypedCopy(id: UUID, typed: Snippet) {
+        val copyId = LocalMerge.typedCopyIds(id, typed.content).first { candidate ->
+            val existing = snippets.firstOrNull { it.id == candidate }
+            if (existing != null) existing.content == typed.content else shells.none { it.id == candidate }
+        }
+        if (snippets.any { it.id == copyId }) return
+        val copy = LocalMerge.typedCopy(id, typed, now(), copyId)
         history.willEdit(snippets)
         commit(snippets + copy, restored = setOf(copy.id))
     }

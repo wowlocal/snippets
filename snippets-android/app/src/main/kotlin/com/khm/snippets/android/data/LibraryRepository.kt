@@ -50,7 +50,8 @@ interface LibraryRepository {
      *   on screen while sync could change the library. The edit wins, and no body is lost: one that
      *   came meanwhile is kept as a conflict copy, an entry deleted elsewhere comes back, and text
      *   for an entry that was made secure elsewhere is kept as a conflict copy: a secure one while
-     *   the vault is open, else an ordinary one with the id [LocalMerge.typedCopyId], as Swift keeps it.
+     *   the vault is open, else an ordinary one with one of the [LocalMerge.typedCopyIds], as Swift
+     *   keeps it. An open vault that cannot write refuses the edit with [LibraryError.VaultRefused].
      */
     suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet? = null): Outcome<Unit, LibraryError>
 

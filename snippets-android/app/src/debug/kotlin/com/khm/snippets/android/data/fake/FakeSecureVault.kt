@@ -31,6 +31,7 @@ import com.khm.snippets.android.data.BodyVersion
 import com.khm.snippets.android.data.BodyBase
 import com.khm.snippets.core.crypto.DeterministicUuid
 import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.SnippetTagging
 
 /**
@@ -147,6 +148,8 @@ class FakeSecureVault(
     override suspend fun updateBody(id: UUID, body: String, base: BodyBase?): VaultResult<BodyVersion> = mutex.withLock {
         controls.pause()
         if (!sessionIsOpen()) return VaultResult.Failure(VaultError.Locked)
+        // The real one takes the key before it writes, which is use of the session also when the write fails.
+        if (!lockInProgress) extendSession()
         controls.bodyError?.let { return VaultResult.Failure(it) }
         if (base != null && body == base.version.contentHash) return VaultResult.Success(BodyVersion(body))
         val updated = store.mutate {
@@ -168,18 +171,20 @@ class FakeSecureVault(
             true
         }
         if (!updated) return VaultResult.Failure(VaultError.SnippetMissing)
-        if (!lockInProgress) extendSession()
         VaultResult.Success(BodyVersion(body))
     }
 
     /** Text typed for [id], which is secure now, as `CoreSecureVault.keepIfOpen` keeps it. Null when the vault did not take it. */
     internal fun keepIfOpen(id: UUID, typed: Snippet): Boolean? {
         if (!sessionIsOpen()) return false
+        if (!lockInProgress) extendSession()
         if (controls.bodyError != null) return null
         store.mutate {
             if (secure[id]?.body == typed.content) return@mutate
-            val copy = secureCopy(typed, typed.content).copy(id = DeterministicUuid.make(id, "typed|${typed.content}"), content = "")
-            if (copy.id !in secure) secure[copy.id] = FakeSecureRecord(copy, typed.content)
+            val copyId = LocalMerge.typedCopyIds(id, typed.content).first { copy ->
+                secure[copy]?.let { it.body == typed.content } ?: (ordinaryIndex(copy) < 0)
+            }
+            if (copyId !in secure) secure[copyId] = FakeSecureRecord(secureCopy(typed, typed.content).copy(id = copyId, content = ""), typed.content)
         }
         return true
     }

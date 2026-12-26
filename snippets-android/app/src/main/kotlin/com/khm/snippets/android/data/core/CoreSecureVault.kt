@@ -276,7 +276,7 @@ class CoreSecureVault(
         val secureStore = secure ?: return false
         if (!session.isUnlocked || isOneUse) return false
         return try {
-            secureStore.addTypedCopy(id, typed)
+            secureStore.addTypedCopy(id, typed) { copy -> store.state.value.ordinary.any { it.id == copy } }
             true
         } catch (_: VaultSession.Failure) {
             false

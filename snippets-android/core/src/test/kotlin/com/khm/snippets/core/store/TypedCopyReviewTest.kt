@@ -12,7 +12,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Ignore
 import org.junit.Test
 
 /** What becomes of a typed copy the user has touched, when the same text comes again. */
@@ -53,7 +52,6 @@ class TypedCopyReviewTest {
     private suspend fun LibraryStore.type(id: UUID, base: Snippet, keep: (UUID, Snippet) -> Boolean = { _, _ -> false }) =
         update(id, SnippetChanges(content = "typed"), base, keepSecurely = keep).value()
 
-    @Ignore("Open: a typed copy is found by its id, whatever has become of its body since")
     @Test fun theSameTextAgainIsKeptAlthoughItsOrdinaryCopyWasEdited() = securedTest("again-ordinary") { c, store, id, base ->
         store.type(id, base)
         store.update(store.ordinary.single().id, SnippetChanges(content = "something else")).value()
@@ -64,7 +62,6 @@ class TypedCopyReviewTest {
         assertTrue(store.ordinary.any { it.content == "typed" }, "${store.ordinary.map { it.content }}")
     }
 
-    @Ignore("Open: a typed copy is found by its id, whatever has become of its body since")
     @Test fun theSameTextAgainIsKeptAlthoughItsSecureCopyWasEdited() = securedTest("again-secure") { c, store, id, base ->
         store.type(id, base, c.keep())
         c.store.setContent("something else", c.copyOf(id))
@@ -84,7 +81,6 @@ class TypedCopyReviewTest {
     }
 
     /** Made ordinary elsewhere, typed the same text again after its copy was edited: [SecureSnippetStore.setContent]. */
-    @Ignore("Open: a typed copy is found by its id, whatever has become of its body since")
     @Test fun typingForASnippetMadeOrdinaryIsKeptAlthoughItsCopyWasEdited() = securedTest("again-moved") { c, store, id, _ ->
         val seen = c.store.record(id)!!.let { SecureSnippetStore.BodyBase(it.contentHash, it.shell) }
         store.ordinaryElsewhere(c, id)
