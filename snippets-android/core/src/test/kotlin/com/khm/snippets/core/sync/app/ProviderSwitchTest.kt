@@ -126,6 +126,58 @@ class ProviderSwitchTest {
     }
 
     /** Every durable step, and every call of the backend, before and after it happened. */
+    /** The same with one write or one call that fails, and an app that goes on running. */
+    @Test fun anyStepOfItMayFail() {
+        var step = 0
+        var stops = 0
+        var isDone = false
+        while (!isDone) {
+            step += 1
+            switchTest { app ->
+                var steps = 0
+                var failed: String? = null
+                fun fails(name: String): Boolean {
+                    steps += 1
+                    if (steps == step) failed = name
+                    return steps == step
+                }
+                to.beforeCall = { if (fails(it)) unreachable() }
+                phone.disk.failing = ::fails
+                val result = app.sync.switchTo(SyncProviderId.GIT)
+                to.beforeCall = {}
+                phone.disk.failing = { false }
+                val point = "step $step $failed: $result"
+                assertTrue(app.bodies.containsAll(setOf("synced", "not sent yet")), point)
+                val selected = app.selection.current
+                assertTrue(selected.isEnabled, point)
+                when (result) {
+                    SyncActionResult.Done, SyncActionResult.NotSynced, SyncActionResult.NotRunning ->
+                        assertEquals(SyncProviderId.GIT, selected.provider, point)
+                    else -> {
+                        assertEquals(SyncProviderId.ICLOUD, selected.provider, point)
+                        assertFalse(app.sync.hasUnfinishedProviderSwitch, point)
+                    }
+                }
+                // Nothing fails any more, and nobody asks again.
+                test.wait(200.0)
+                if (app.engineState is SyncEngineState.Halted) {
+                    // The engine stops when it cannot save its own files. The user has the way out.
+                    stops += 1
+                    assertEquals(SyncActionResult.Done, app.sync.performRecovery(app.sync.status.value.recoveryAction!!), "$point ${app.state}")
+                }
+                app.assertSynced()
+                assertEquals(selected.provider, app.selection.current.provider, point)
+                assertEquals(SyncActionResult.Done, app.sync.switchTo(SyncProviderId.GIT), "$point ${app.state}")
+                assertFalse(app.sync.hasUnfinishedProviderSwitch, point)
+                assertEquals(everything, app.bodies, point)
+                assertEquals(everything, new.bodies(), point)
+                isDone = failed == null
+            }
+        }
+        assertTrue(step > 10, "only $step steps")
+        assertTrue(stops < step / 2, "$stops of $step steps stopped sync")
+    }
+
     @Test fun theProcessMayDieAnywhereInIt() {
         var step = 0
         var isDone = false
