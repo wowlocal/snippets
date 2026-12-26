@@ -18,7 +18,10 @@ class DurableMapFile(private val file: File) {
     private val lock = Any()
     private var known: Map<String, String>? = null
 
-    /** Empty when there is no file. A file that cannot be understood is an error, never "nothing saved". */
+    /** The file is there and means nothing. Reading it again will not help; [save] replaces it. */
+    class Damaged internal constructor(message: String) : IOException(message)
+
+    /** Empty when there is no file. A file that cannot be understood is [Damaged], never "nothing saved". */
     @Throws(IOException::class)
     fun load(): Map<String, String> = synchronized(lock) {
         known ?: read().also { known = it }
@@ -45,12 +48,12 @@ class DurableMapFile(private val file: File) {
             if (folder != null && folder.exists() && folder.list() == null) throw IOException("the folder cannot be read")
             return emptyMap()
         }
-        val text = Utf8.decodeStrict(file.readBytes()) ?: throw IOException("not a text")
+        val text = Utf8.decodeStrict(file.readBytes()) ?: throw Damaged("not a text")
         try {
             return (Json.parseToJsonElement(text) as JsonObject).mapValues { (it.value as JsonPrimitive).content }
         } catch (failure: RuntimeException) {
             // Neither the text nor the parser's message, which quotes it, goes any further.
-            throw IOException("not a map of texts: ${failure.javaClass.simpleName}")
+            throw Damaged("not a map of texts: ${failure.javaClass.simpleName}")
         }
     }
 }

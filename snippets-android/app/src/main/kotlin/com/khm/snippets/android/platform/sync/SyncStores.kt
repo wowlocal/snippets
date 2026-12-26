@@ -30,16 +30,51 @@ class AppGitSecretStore(private val secrets: SecretStore) : GitSecretStore {
     }
 }
 
+/**
+ * A [DurableMapFile] whose content the user can enter again. A damaged one is read as empty, so
+ * that this is possible, and [isLost] says so: nobody may take it for "never saved" in silence. The
+ * file stays as it is until something new is saved. One that cannot be read *now* is still an error.
+ */
+class ReplaceableMapFile(file: File) {
+    private val map = DurableMapFile(file)
+
+    /** What was saved is gone. Known after the first [load], and true until the process ends. */
+    @Volatile var isLost: Boolean = false
+        private set
+
+    @Throws(IOException::class)
+    fun load(): Map<String, String> = try {
+        map.load()
+    } catch (_: DurableMapFile.Damaged) {
+        isLost = true
+        emptyMap()
+    }
+
+    @Throws(IOException::class)
+    fun save(values: Map<String, String>) = map.save(values)
+}
+
 /** Which library this device is connected to. Not secret, but nobody's business: in no backup. */
 class FileGitSettingsStore(file: File) : GitSettingsStore {
-    private val map = DurableMapFile(file)
+    private val map = ReplaceableMapFile(file)
+
+    @Volatile private var isReplaced = false
+
+    /** Nothing is connected although something was, and nothing has been connected since. */
+    val isLost: Boolean get() = map.isLost && !isReplaced
     override fun load(): Map<String, String> = map.load()
-    override fun save(values: Map<String, String>) = map.save(values)
+    override fun save(values: Map<String, String>) {
+        map.save(values)
+        isReplaced = true
+    }
 }
 
 /** The SSH host keys the user confirmed. */
 class FileGitTrustedKeys(file: File) : GitSshTrustedKeys {
-    private val map = DurableMapFile(file)
+    private val map = ReplaceableMapFile(file)
+
+    /** Hosts the user had confirmed are unknown again, and a key that has changed since cannot be told. */
+    val isLost: Boolean get() = map.isLost
     override fun load(): Map<String, String> = map.load()
     override fun save(keys: Map<String, String>) = map.save(keys)
 }

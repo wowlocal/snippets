@@ -450,6 +450,21 @@ class GitFlowTest {
         assertEquals("SHA256:new", h.git.trustedFingerprint)
     }
 
+    /** A host that was confirmed before is new again, and nobody can tell whether its key has changed. */
+    @Test
+    fun aLostListOfHostsIsToldWithTheKey() = runTest {
+        val h = Harness(this)
+        h.git.hostKey = key
+        h.git.areHostKeysLost = true
+        val viewModel = h.viewModel()
+        viewModel.type("git@git.example.com:me/library.git", token = "")
+        viewModel.onConnect()
+        h.settle()
+        val decision = h.decision as GitDecision.HostKey
+        assertEquals(HostKeyKind.New, decision.kind)
+        assertTrue(decision.isListLost)
+    }
+
     @Test
     fun aChangedHostKeyShowsBothAndIsNeverTakenSilently() = runTest {
         val h = Harness(this)
@@ -611,6 +626,53 @@ class GitFlowTest {
         assertEquals("", viewModel.repository)
         assertEquals("Removed from this device.", h.outcome())
         assertNull(h.fakes.sync.status.value.provider)
+    }
+
+    /** The form that comes up then is for another library; an old draft in it would be a surprise. */
+    @Test
+    fun removingForgetsTheHalfFilledForm() = runTest {
+        val h = Harness(this)
+        val viewModel = h.connected()
+        h.fakes.sync.setEnabled(false)
+        viewModel.onToggleChange()
+        viewModel.onFieldChange(GitField.Repository, "https://example.com/other")
+        h.settle()
+        assertEquals("https://example.com/other", h.store.draft!!.repository)
+        viewModel.onRemove()
+        h.settle()
+        h.answer(GitAnswer.Confirm)
+        assertNull(h.store.draft)
+        assertEquals("", h.viewModel().repository)
+    }
+
+    @Test
+    fun removingSaysWhetherTheCodeWillBeNeeded() = runTest {
+        val h = Harness(this)
+        val viewModel = h.connected()
+        h.fakes.sync.setEnabled(false)
+        viewModel.onRemove()
+        h.settle()
+        assertEquals(GitDecision.Remove(hasLibraryKey = true), h.decision)
+        h.answer(GitAnswer.Dismiss)
+        h.git.hasKey = false
+        viewModel.onRemove()
+        h.settle()
+        assertEquals(GitDecision.Remove(hasLibraryKey = false), h.decision)
+    }
+
+    @Test
+    fun whatWasLostIsSaid() = runTest {
+        val h = Harness(this)
+        h.git.isConnectionLost = true
+        val viewModel = h.viewModel()
+        assertTrue(viewModel.uiState.value.showsForm)
+        assertEquals("connection_lost", viewModel.uiState.value.card?.code)
+        h.git.isConnectionLost = false
+        h.git.branches["main"] = Branch.Library(keyHere = true)
+        viewModel.type()
+        viewModel.onConnect()
+        h.settle()
+        assertNull(viewModel.uiState.value.card)
     }
 
     @Test

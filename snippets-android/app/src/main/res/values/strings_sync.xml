@@ -119,7 +119,7 @@
     <string name="sync_halt_reason_vault_unreadable">the secure vault could not be read</string>
     <string name="sync_halt_reason_integrity">the backend failed an integrity check</string>
     <string name="sync_halt_reason_schema_too_new">a newer version of Snippets wrote this library</string>
-    <string name="sync_halt_guidance_mass_deletion">Updated Snippets devices normally approve their own explicit delete actions at the source. This batch has no such proof, so review its count before applying it on this device.</string>
+    <string name="sync_halt_guidance_mass_deletion">When you delete snippets in an up-to-date Snippets app, that app confirms it. These deletions came without a confirmation. Check the number before you apply them on this device.</string>
     <string name="sync_halt_guidance_account_changed">If you intended to switch accounts, review the account change. Snippets can keep this device’s current library and merge it into the newly signed-in account from a fresh checkpoint.</string>
     <string name="sync_halt_guidance_checkpoint">Repair keeps this device’s current library, replaces only the unreadable local scheduler checkpoint, and performs a full merge.</string>
     <string name="sync_halt_guidance_remote_reset">No local data was deleted or re-uploaded. Choose Restore only on the device whose current library should repopulate the cloud.</string>
@@ -127,8 +127,8 @@
     <string name="sync_halt_guidance_quarantined">Restore a valid exported library or quarantined backup, reopen Snippets, then choose Check Again. Snippets will not treat the missing library as an empty one.</string>
     <string name="sync_halt_guidance_vault_unreadable">Restore or repair the secure vault, then choose Check Again.</string>
     <string name="sync_halt_guidance_schema_too_new">Update Snippets on this device.</string>
-    <string name="sync_halt_detail_deletion">cloud sync reported a batch deleting %1$d of %2$d snippets. Sync paused before completing this batch. Applied in full to the reviewed library state, it keeps at least %3$d snippets; up to %4$d deletions may be applied without confirmation</string>
-    <string name="sync_halt_detail_deletion_git">Git sync reported a batch deleting %1$d of %2$d snippets. Sync paused before completing this batch. Applied in full to the reviewed library state, it keeps at least %3$d snippets; up to %4$d deletions may be applied without confirmation</string>
+    <string name="sync_halt_detail_deletion">cloud sync wants to delete %1$d of %2$d snippets. Sync stopped before finishing. If you apply all of it, at least %3$d snippets stay. Up to %4$d deletions need no confirmation</string>
+    <string name="sync_halt_detail_deletion_git">Git sync wants to delete %1$d of %2$d snippets. Sync stopped before finishing. If you apply all of it, at least %3$d snippets stay. Up to %4$d deletions need no confirmation</string>
 
     <!-- Library row, short forms (screens-library-editor.md §2.6) -->
     <string name="sync_row_preparing_first">Preparing the first fetch…</string>
@@ -151,6 +151,7 @@
     <string name="sync_enabled_icloud">Encrypted before it is sent to iCloud.</string>
     <string name="sync_enabled_none">Sync is optional. Everything works on this device without an account.</string>
     <string name="sync_status_title">Status</string>
+    <string name="sync_turn_off_failed">Couldn’t turn sync off. Try again in a moment.</string>
     <string name="sync_background_title">Background Sync</string>
     <string name="sync_background_detail">Snippets syncs when you open it and after changes. Android may delay sync in the background to save battery.</string>
 
@@ -190,8 +191,8 @@
     <string name="review_confirm_account">Use This Account</string>
     <string name="review_confirm_restore">Restore from This Device</string>
     <string name="review_confirm_take_over">Take Over</string>
-    <string name="review_explain_deletions">These deletions did not include proof of an explicit delete action from an updated Snippets device. This authorizes the exact batch described above and lets sync finish it. If an earlier confirmed attempt was interrupted, some records may already have been applied. Continue only if the deletion was intentional.</string>
-    <string name="review_explain_refresh">Fetch this deletion batch again so Snippets can bind a later confirmation to the exact records. This check does not delete anything.</string>
+    <string name="review_explain_deletions">No up-to-date Snippets app has confirmed these deletions. Applying them deletes exactly the snippets counted above, and sync goes on. If you confirmed this before and it was interrupted, some of them may be gone already. Continue only if they were deleted on purpose.</string>
+    <string name="review_explain_refresh">Gets the list of deletions again, so that you confirm exactly what will be deleted. This check deletes nothing.</string>
     <string name="review_explain_account">This keeps the library on this device, replaces the old account checkpoint, and merges it into the cloud account signed in now. If you did not intend to switch accounts, cancel and sign back in to the previous account.</string>
     <string name="review_explain_repair">This keeps every local snippet, replaces only the unreadable sync scheduler checkpoint, and performs a full merge with the cloud library.</string>
     <string name="review_explain_restore">The remote library was reset. This makes the current library on this device the recovery source and uploads it through a fresh cloud checkpoint. Use the device with the most complete library.</string>

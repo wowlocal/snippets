@@ -39,7 +39,10 @@ enum class CodePurpose { Connect, Secure }
 /** What the user has to decide before an operation goes on (screens-git.md §4 to §8). */
 @Immutable
 sealed interface GitDecision {
-    /** @param previousFingerprint The key trusted so far; only for [HostKeyKind.Changed]. */
+    /**
+     * @param previousFingerprint The key trusted so far; only for [HostKeyKind.Changed].
+     * @param isListLost The list of trusted hosts was damaged: that this one is not on it says nothing.
+     */
     @Immutable
     data class HostKey(
         val kind: HostKeyKind,
@@ -48,6 +51,7 @@ sealed interface GitDecision {
         val fingerprint: String,
         val publisher: String? = null,
         val previousFingerprint: String? = null,
+        val isListLost: Boolean = false,
     ) : GitDecision
 
     data object ForeignBranch : GitDecision
@@ -65,7 +69,10 @@ sealed interface GitDecision {
     @Immutable
     data class NewCode(val isActive: Boolean) : GitDecision
     data object ReplaceKeys : GitDecision
-    data object Remove : GitDecision
+
+    /** @param hasLibraryKey Reconnecting later needs no recovery code. */
+    @Immutable
+    data class Remove(val hasLibraryKey: Boolean) : GitDecision
 }
 
 /** The answer to a [GitDecision]: the confirm, neutral or dismiss button, or a code. */

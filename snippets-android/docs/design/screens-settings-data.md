@@ -125,7 +125,7 @@ Tags: `settings.search`, `settings.search.clear`, `settings.search.header`, `set
 │   On. Last synced at 9:04 PM.                │
 │ Sync Now                                     │  settings.row.sync-now (action)  — or —
 │ [warning] Confirm Deletions                  │  settings.row.recovery (attention)
-│   These deletions did not include proof …    │
+│   No up-to-date Snippets app has confirm…    │
 │ Background Sync                              │  settings.row.background (static fact)
 │   Snippets syncs when you open it and after  │
 │   changes. Android may delay sync in the     │
@@ -270,7 +270,7 @@ Halts:
 
 | Halt code | Reason (in the sentence) | Guidance (in the sentence) | Action title | Review heading | Primary button |
 |---|---|---|---|---|---|
-| `mass_deletion` | `an unusually large deletion arrived` | `Updated Snippets devices normally approve their own explicit delete actions at the source. This batch has no such proof, so review its count before applying it on this device.` | `Confirm Deletions` | `Apply These Deletions?` | `Apply Deletions` (destructive) |
+| `mass_deletion` | `an unusually large deletion arrived` | `When you delete snippets in an up-to-date Snippets app, that app confirms it. These deletions came without a confirmation. Check the number before you apply them on this device.` *(Android)* | `Confirm Deletions` | `Apply These Deletions?` | `Apply Deletions` (destructive) |
 | `mass_deletion` without exact details | same | — | `Refresh Deletion Details` | `Refresh Deletion Details` | `Refresh Deletion Details` (runs without Review from cards and rows) |
 | `account_changed` | `the cloud account changed` | `If you intended to switch accounts, review the account change. Snippets can keep this device's current library and merge it into the newly signed-in account from a fresh checkpoint.` | `Review Account Change` | `Use the Current Cloud Account?` | `Use This Account` |
 | `checkpoint_unreadable` | `the local sync checkpoint could not be read` | `Repair keeps this device's current library, replaces only the unreadable local scheduler checkpoint, and performs a full merge.` | `Repair Sync` | `Repair Sync` | `Repair Sync` (no confirmation needed; runs directly from cards) |
@@ -286,8 +286,8 @@ Explanations (`What this does`):
 
 | Action | Text |
 |---|---|
-| `Confirm Deletions` | `These deletions did not include proof of an explicit delete action from an updated Snippets device. This authorizes the exact batch described above and lets sync finish it. If an earlier confirmed attempt was interrupted, some records may already have been applied. Continue only if the deletion was intentional.` |
-| `Refresh Deletion Details` | `Fetch this deletion batch again so Snippets can bind a later confirmation to the exact records. This check does not delete anything.` |
+| `Confirm Deletions` | `No up-to-date Snippets app has confirmed these deletions. Applying them deletes exactly the snippets counted above, and sync goes on. If you confirmed this before and it was interrupted, some of them may be gone already. Continue only if they were deleted on purpose.` *(Android)* |
+| `Refresh Deletion Details` | `Gets the list of deletions again, so that you confirm exactly what will be deleted. This check deletes nothing.` *(Android)* |
 | `Review Account Change` | `This keeps the library on this device, replaces the old account checkpoint, and merges it into the cloud account signed in now. If you did not intend to switch accounts, cancel and sign back in to the previous account.` |
 | `Repair Sync` | `This keeps every local snippet, replaces only the unreadable sync scheduler checkpoint, and performs a full merge with the cloud library.` |
 | `Restore Cloud Library` | `The remote library was reset. This makes the current library on this device the recovery source and uploads it through a fresh cloud checkpoint. Use the device with the most complete library.` |
@@ -295,7 +295,7 @@ Explanations (`What this does`):
 | `Try Again` | `Try syncing again after correcting the condition described above.` |
 | `Check Again` | `Check the local files again. Sync remains stopped if the condition is still present.` |
 
-Deletion guard: more than `max(5, 20 % of the library)` remote deletions without proof of an explicit delete stop sync. Detail sentence: `cloud sync reported a batch deleting %1$d of %2$d snippets. Sync paused before completing this batch. Applied in full to the reviewed library state, it keeps at least %3$d snippets; up to %4$d deletions may be applied without confirmation` (Git: starts with `Git sync reported…` *(Android)*).
+Deletion guard: more than `max(5, 20 % of the library)` remote deletions without proof of an explicit delete stop sync. Detail sentence: `cloud sync wants to delete %1$d of %2$d snippets. Sync stopped before finishing. If you apply all of it, at least %3$d snippets stay. Up to %4$d deletions need no confirmation` (Git: starts with `Git sync wants…`) *(Android: Apple’s sentence with the same four numbers, shorter)*.
 
 Conflict copies are not a review: sync creates an ordinary, disabled entry named `%1$s (conflict %2$s)` with the tag `conflict`; the user finds it through the tag (D33) and resolves it by hand. The secure-conflict wait is the "Waiting for vault" sentence in §4.
 
@@ -530,7 +530,8 @@ Tags: `about.icon`, `about.name`, `about.version`, rows as drawn, `notices.item.
 | `Switching to \(provider)…` with one static line | Step list when phases are reported | C§13: only real steps |
 | ALERT-RECOVERY-CONFIRM alert | `sync/review` screen | D23 |
 | `…on another process or Mac.` | `…on another process or device.` | Platform |
-| `the remote cloud library was reset`, `cloud sync reported a batch…` (when Git is the provider) | `the remote library was reset`, `Git sync reported a batch…` | Git is not a cloud |
+| `the remote cloud library was reset`, `cloud sync …` (when Git is the provider) | `the remote library was reset`, `Git sync …` | Git is not a cloud |
+| The deletion stop: its detail, guidance and two explanations (§6) | The same facts and all four numbers in short sentences, without `batch`, `proof` and `records` | A person has to decide on it |
 | Start-up problem `…or choose another provider.` | Standard builds: `…or turn off sync.` | Only one provider exists without the Cloud flag |
 | Backup rows close Settings first | Flows run in place | Android pickers return to the calling screen |
 | `Exporting \(count) ordinary snippet(s). Secure snippets are excluded.` | `Exported %d ordinary snippet(s). Secure snippets are excluded.` | The file is already written when the snackbar shows |

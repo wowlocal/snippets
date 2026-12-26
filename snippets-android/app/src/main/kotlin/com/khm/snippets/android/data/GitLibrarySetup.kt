@@ -13,6 +13,23 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
 /**
+ * Whether files of the Git setup turned out to be damaged. What they said is then read as "nothing
+ * saved", so that it can be entered again; the screens have to say that something was.
+ */
+interface GitRecords {
+    /** Which repository this device was connected to cannot be read any more. */
+    val isConnectionLost: Boolean
+
+    /** The SSH hosts the user had confirmed are unknown again. */
+    val areHostKeysLost: Boolean
+
+    object Intact : GitRecords {
+        override val isConnectionLost: Boolean get() = false
+        override val areHostKeysLost: Boolean get() = false
+    }
+}
+
+/**
  * Connecting this device to a Git library and looking after the library's keys: `GitSyncSetup`
  * of `:core` as the screens drive it. See there for what each function guarantees.
  *
@@ -23,7 +40,7 @@ import java.util.UUID
  * [GitSetupFailure.undeliveredRecoveryCode], hands over the only copy there is: call it from a
  * scope that outlives the screen, and show the code before suspending again.
  */
-interface GitLibrarySetup {
+interface GitLibrarySetup : GitRecords {
     /** What the running operation is doing; null when none runs. */
     val step: StateFlow<GitSetupStep?>
 

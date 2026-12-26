@@ -81,6 +81,8 @@ class GitViewModel(
     private data class Local(
         val isLoaded: Boolean = false,
         val connection: GitConnectionStatus? = null,
+        /** Nothing is connected because what was saved is damaged. */
+        val isConnectionLost: Boolean = false,
         val isEditing: Boolean = false,
         val showsTokenHelp: Boolean = true,
         val publicKey: PublicKeyUi = PublicKeyUi.Loading,
@@ -421,7 +423,11 @@ class GitViewModel(
         }
         local.update {
             // The missing token is what the form is for, so it is there without being asked for.
-            it.copy(connection = connection, isEditing = connection != null && (it.isEditing || connection.needsToken && !it.isLoaded))
+            it.copy(
+                connection = connection,
+                isConnectionLost = connection == null && setup.isConnectionLost,
+                isEditing = connection != null && (it.isEditing || connection.needsToken && !it.isLoaded),
+            )
         }
     }
 
@@ -442,7 +448,7 @@ class GitViewModel(
             showsTokenHelp = local.showsTokenHelp,
             publicKey = local.publicKey,
             flow = flow,
-            card = card(connection, flow, status),
+            card = card(local, flow, status),
         )
     }
 
@@ -487,12 +493,13 @@ class GitViewModel(
     )
 
     /** At most one card: what just failed, then a code that was lost, then what stopped sync. */
-    private fun card(connection: GitConnectionStatus?, flow: GitFlowState, status: SyncStatus): GitCardUi? {
+    private fun card(local: Local, flow: GitFlowState, status: SyncStatus): GitCardUi? {
+        val connection = local.connection
         if (flow.isRunning) return null
         flow.problem?.let { problem ->
             return (GitFailureText.place(problem, offer.hasChoice) as? GitFailurePlace.Card)?.card
         }
-        if (connection == null) return null
+        if (connection == null) return if (local.isConnectionLost) GitFailureText.connectionLost() else null
         if (flow.isCodeUnseen) return GitFailureText.codeNotShown()
         if (!connection.isActive) return null
         val code = when (val state = status.state) {

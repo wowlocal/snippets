@@ -86,7 +86,7 @@ fun ICloudDestination(container: AppContainer, navigator: AppNavigator, layout: 
     CollectEffects(viewModel.opens) { navigator.navigate(it) }
     BackHandler(enabled = state.flow.isBlocking) {}
     ICloudScreen(state, viewModel, layout, onBack)
-    ICloudDecisions(state.flow.decision, viewModel::readyCode, viewModel::onAnswer)
+    ICloudDecisions(state, viewModel::readyCode, viewModel::onAnswer)
 }
 
 @Composable
@@ -127,6 +127,18 @@ private fun ColumnScope.SetUp(state: ICloudUiState, actions: ICloudViewModel) {
             .testTag(ICloudTags.SIGN_IN),
         working = state.flow.isRunning,
     )
+    if (state.canChangeAccount) {
+        SnippetsButton(
+            label = stringResource(R.string.icloud_action_sign_in_other),
+            onClick = actions::onUseAnotherAccount,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = Spacing.xs)
+                .testTag(ICloudTags.OTHER_ACCOUNT),
+            level = ButtonLevel.Tertiary,
+            enabled = !state.flow.isRunning,
+        )
+    }
     SnippetsButton(
         label = stringResource(R.string.icloud_use_git),
         onClick = actions::onUseGit,
@@ -267,10 +279,10 @@ private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
 }
 
 @Composable
-private fun ICloudDecisions(decision: ICloudDecision?, readyCode: () -> String, onAnswer: (ICloudAnswer) -> Unit) {
-    when (decision) {
+private fun ICloudDecisions(state: ICloudUiState, readyCode: () -> String, onAnswer: (ICloudAnswer) -> Unit) {
+    when (val decision = state.flow.decision) {
         null -> Unit
-        is ICloudDecision.LinkCode -> LinkCodeDialog(decision, readyCode, onAnswer)
+        is ICloudDecision.LinkCode -> LinkCodeDialog(decision, state.canChangeAccount, state.flow.takesScannedCode, readyCode, onAnswer)
         is ICloudDecision.MoveVault -> ConfirmDialog(
             tag = ICloudTags.DIALOG_MOVE_VAULT,
             title = stringResource(R.string.icloud_move_title),
@@ -295,7 +307,13 @@ private fun ICloudDecisions(decision: ICloudDecision?, readyCode: () -> String, 
 
 /** ICLOUD-LINK-CODE (§5). What is typed lives in this composition and is never saved. */
 @Composable
-private fun LinkCodeDialog(decision: ICloudDecision.LinkCode, readyCode: () -> String, onAnswer: (ICloudAnswer) -> Unit) {
+private fun LinkCodeDialog(
+    decision: ICloudDecision.LinkCode,
+    canChangeAccount: Boolean,
+    takesScannedCode: Boolean,
+    readyCode: () -> String,
+    onAnswer: (ICloudAnswer) -> Unit,
+) {
     var symbols by remember { mutableStateOf(readyCode()) }
     var problem by remember(decision.problem) { mutableStateOf(decision.problem) }
     val haptics = rememberSnippetsHaptics()
@@ -338,18 +356,24 @@ private fun LinkCodeDialog(decision: ICloudDecision.LinkCode, readyCode: () -> S
                 enabled = !decision.isChecking,
                 keyboardActions = KeyboardActions(onDone = { submit() }),
             )
-            if (problem == ICloudError.CodeOtherAccount) {
+            if (canChangeAccount && (problem == ICloudError.CodeOtherAccount || problem == ICloudError.CodeMissing)) {
                 SnippetsButton(
-                    label = stringResource(R.string.icloud_code_sign_in_again),
+                    label = stringResource(R.string.icloud_action_sign_in_other),
                     onClick = { onAnswer(ICloudAnswer.SignInAgain) },
-                    modifier = Modifier.testTag(ICloudTags.CODE_SIGN_IN_AGAIN),
+                    modifier = Modifier.testTag(ICloudTags.CODE_OTHER_ACCOUNT),
                     level = ButtonLevel.Tertiary,
                 )
             }
             Spacer(Modifier.height(Spacing.m))
             Text(
-                stringResource(R.string.icloud_code_qr), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(if (takesScannedCode) R.string.icloud_code_qr else R.string.icloud_code_type_only),
+                modifier = Modifier.testTag(ICloudTags.CODE_HOW), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(Spacing.m))
+            Text(
+                stringResource(R.string.icloud_code_source), modifier = Modifier.testTag(ICloudTags.CODE_SOURCE),
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
