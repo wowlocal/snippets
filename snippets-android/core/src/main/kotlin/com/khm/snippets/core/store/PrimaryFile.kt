@@ -2,7 +2,6 @@ package com.khm.snippets.core.store
 
 import com.khm.snippets.core.library.LibraryWriter
 import com.khm.snippets.core.merge.LocalMerge
-import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.model.Snippet
 
 /**
@@ -93,7 +92,5 @@ internal class PrimaryFile(private val writer: LibraryWriter) {
                     }
             },
         )
-    } catch (_: MergeFailure) {
-        throw Refused(WriteFailure.Cause.NOT_REPRESENTABLE)
     }
 }

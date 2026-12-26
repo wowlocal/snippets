@@ -6,105 +6,112 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- The cut: dashes that run to the scissors. -->
-    <path
-        android:pathData="M29,61 C26.5,64.5 26.5,68 29,71 M32.5,73.7 L36.5,75.6 M40.5,77 L45,77.9 M49,78.4 L53.5,78.5"
-        android:strokeWidth="1.6"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round" />
     <group
         android:pivotX="54"
-        android:pivotY="72"
-        android:rotation="-11">
+        android:pivotY="54"
+        android:scaleX="0.94"
+        android:scaleY="0.94"
+        android:translateY="-0.5">
+        <!-- The cut: dashes that run to the scissors. -->
         <path
-            android:fillColor="#2DB87A"
-            android:pathData="M39,31 h24 a3,3 0 0 1 3,3 v36 a3,3 0 0 1 -3,3 h-24 a3,3 0 0 1 -3,-3 v-36 a3,3 0 0 1 3,-3 z" />
-    </group>
-    <group
-        android:pivotX="54"
-        android:pivotY="72"
-        android:rotation="11">
+            android:pathData="M29,61 C26.5,64.5 26.5,68 29,71 M32.5,73.7 L36.5,75.6 M40.5,77 L45,77.9 M49,78.4 L53.5,78.5"
+            android:strokeWidth="1.6"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+        <group
+            android:pivotX="54"
+            android:pivotY="72"
+            android:rotation="-11">
+            <path
+                android:fillColor="#2DB87A"
+                android:pathData="M39,31 h24 a3,3 0 0 1 3,3 v36 a3,3 0 0 1 -3,3 h-24 a3,3 0 0 1 -3,-3 v-36 a3,3 0 0 1 3,-3 z" />
+        </group>
+        <group
+            android:pivotX="54"
+            android:pivotY="72"
+            android:rotation="11">
+            <path
+                android:fillColor="#FF8A3D"
+                android:pathData="M45,31 h24 a3,3 0 0 1 3,3 v36 a3,3 0 0 1 -3,3 h-24 a3,3 0 0 1 -3,-3 v-36 a3,3 0 0 1 3,-3 z" />
+        </group>
         <path
-            android:fillColor="#FF8A3D"
-            android:pathData="M45,31 h24 a3,3 0 0 1 3,3 v36 a3,3 0 0 1 -3,3 h-24 a3,3 0 0 1 -3,-3 v-36 a3,3 0 0 1 3,-3 z" />
+            android:fillColor="#FFFFFF"
+            android:pathData="M40,27 h20.5 l9.5,9.5 v35 a3,3 0 0 1 -3,3 h-27 a3,3 0 0 1 -3,-3 v-41.5 a3,3 0 0 1 3,-3 z" />
+        <path
+            android:fillColor="#B9C4F2"
+            android:pathData="M60.5,27 l9.5,9.5 h-6.5 a3,3 0 0 1 -3,-3 z" />
+        <path
+            android:pathData="M42,32.5 h13"
+            android:strokeWidth="2.4"
+            android:strokeColor="#F7B500"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M42,37.5 h4"
+            android:strokeWidth="2.4"
+            android:strokeColor="#9DB3E8"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M50.5,37.5 h7"
+            android:strokeWidth="2.4"
+            android:strokeColor="#E8484F"
+            android:strokeLineCap="round" />
+        <path android:pathData="M37,42.5 h33 v21 h-33 z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="70"
+                    android:endY="63"
+                    android:startX="37"
+                    android:startY="43"
+                    android:type="linear">
+                    <item
+                        android:color="#6D5EF5"
+                        android:offset="0" />
+                    <item
+                        android:color="#2A56E8"
+                        android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M46.5,47.5 L40.8,53 L46.5,58.5 M60.5,47.5 L66.2,53 L60.5,58.5 M55.8,46.3 L51.2,59.7"
+            android:strokeWidth="3"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M42,68.5 h3.5"
+            android:strokeWidth="2.4"
+            android:strokeColor="#2DB87A"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M50,68.5 h7"
+            android:strokeWidth="2.4"
+            android:strokeColor="#9DB3E8"
+            android:strokeLineCap="round" />
+        <!-- Scissors, with a dark edge that lifts them off the page. -->
+        <path
+            android:pathData="M64.5,73.5 L79.5,60 M70.5,77 L75.5,57.5"
+            android:strokeWidth="6"
+            android:strokeColor="#080711"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M64.5,73.5 L79.5,60"
+            android:strokeWidth="3"
+            android:strokeColor="#F4F6FF"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M70.5,77 L75.5,57.5"
+            android:strokeWidth="3"
+            android:strokeColor="#CFD8F5"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#080711"
+            android:pathData="M61,71.5 a4.2,4.2 0 1 1 0,8.4 a4.2,4.2 0 1 1 0,-8.4 z M70.5,75 a4.2,4.2 0 1 1 0,8.4 a4.2,4.2 0 1 1 0,-8.4 z"
+            android:strokeWidth="5"
+            android:strokeColor="#080711" />
+        <path
+            android:pathData="M61,72 a3.7,3.7 0 1 1 0,7.4 a3.7,3.7 0 1 1 0,-7.4 z M70.5,75.5 a3.7,3.7 0 1 1 0,7.4 a3.7,3.7 0 1 1 0,-7.4 z"
+            android:strokeWidth="2.6"
+            android:strokeColor="#3D8BFF" />
     </group>
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M40,27 h20.5 l9.5,9.5 v35 a3,3 0 0 1 -3,3 h-27 a3,3 0 0 1 -3,-3 v-41.5 a3,3 0 0 1 3,-3 z" />
-    <path
-        android:fillColor="#B9C4F2"
-        android:pathData="M60.5,27 l9.5,9.5 h-6.5 a3,3 0 0 1 -3,-3 z" />
-    <path
-        android:pathData="M42,32.5 h13"
-        android:strokeWidth="2.4"
-        android:strokeColor="#F7B500"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M42,37.5 h4"
-        android:strokeWidth="2.4"
-        android:strokeColor="#9DB3E8"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M50.5,37.5 h7"
-        android:strokeWidth="2.4"
-        android:strokeColor="#E8484F"
-        android:strokeLineCap="round" />
-    <path android:pathData="M37,42.5 h33 v21 h-33 z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="70"
-                android:endY="63"
-                android:startX="37"
-                android:startY="43"
-                android:type="linear">
-                <item
-                    android:color="#6D5EF5"
-                    android:offset="0" />
-                <item
-                    android:color="#2A56E8"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M46.5,47.5 L40.8,53 L46.5,58.5 M60.5,47.5 L66.2,53 L60.5,58.5 M55.8,46.3 L51.2,59.7"
-        android:strokeWidth="3"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M42,68.5 h3.5"
-        android:strokeWidth="2.4"
-        android:strokeColor="#2DB87A"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M50,68.5 h7"
-        android:strokeWidth="2.4"
-        android:strokeColor="#9DB3E8"
-        android:strokeLineCap="round" />
-    <!-- Scissors, with a dark edge that lifts them off the page. -->
-    <path
-        android:pathData="M64.5,73.5 L79.5,60 M70.5,77 L75.5,57.5"
-        android:strokeWidth="6"
-        android:strokeColor="#080711"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M64.5,73.5 L79.5,60"
-        android:strokeWidth="3"
-        android:strokeColor="#F4F6FF"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M70.5,77 L75.5,57.5"
-        android:strokeWidth="3"
-        android:strokeColor="#CFD8F5"
-        android:strokeLineCap="round" />
-    <path
-        android:fillColor="#080711"
-        android:pathData="M61,71.5 a4.2,4.2 0 1 1 0,8.4 a4.2,4.2 0 1 1 0,-8.4 z M70.5,75 a4.2,4.2 0 1 1 0,8.4 a4.2,4.2 0 1 1 0,-8.4 z"
-        android:strokeWidth="5"
-        android:strokeColor="#080711" />
-    <path
-        android:pathData="M61,72 a3.7,3.7 0 1 1 0,7.4 a3.7,3.7 0 1 1 0,-7.4 z M70.5,75.5 a3.7,3.7 0 1 1 0,7.4 a3.7,3.7 0 1 1 0,-7.4 z"
-        android:strokeWidth="2.6"
-        android:strokeColor="#3D8BFF" />
 </vector>

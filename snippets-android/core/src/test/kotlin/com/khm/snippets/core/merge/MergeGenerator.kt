@@ -59,6 +59,11 @@ internal class MergeGenerator(seed: Long) {
             0.0, -0.0, 120.0, 59.9994, 59.9995, -60.0, 812_742_226.219845, 812_742_230.7082067, 807_004_800.0,
             1.5, 1e-300, 946_080_000.0, -0.0006,
         )
+        /** Years above 9999, before 1, at the ends of ICU's calendars, and beyond them. */
+        val EXTREME_TIMES = listOf(
+            -2e10, 3e11, 1.7e12, -7e10, -63_114_076_860.0, 252_423_993_600.0, -4e12, 183_881_190_614_400.0, -184_304_880_835_200.0,
+            1e15, -1e15, 1e300,
+        )
         val VAULT_HASHES = listOf("hash-a", "hash-b", "same-original-hash")
         val VAULT_KIDS = listOf("11111111-2222-4333-8444-555555555555", "vault-other")
         private const val KELVIN_VAULT_KID = "vaultKID"
@@ -74,7 +79,7 @@ internal class MergeGenerator(seed: Long) {
     fun hlc(): Hlc = Hlc.of(listOf(100L, 200L, 300L, 300L, 1_000L)[random.int(5)], if (random.oneIn(4)) 1 else 0, pick(DEVICES))
 
     fun time(): Double = when {
-        random.oneIn(40) -> pick(listOf(-2e10, 3e11))
+        random.oneIn(40) -> pick(EXTREME_TIMES)
         // `distantPast`, which a record without a readable date gets, and other Julian dates.
         random.oneIn(40) -> pick(listOf(-63_114_076_800.0, -13_197_600_000.001, -13_197_600_000.0)) + pick(listOf(0.0, 0.0, 86_399.9994))
         else -> pick(TIMES)
@@ -322,7 +327,7 @@ internal class MergeGenerator(seed: Long) {
 
     // Conflict-name stamps
 
-    fun stamp(): Double = when (random.int(8)) {
+    fun stamp(): Double = when (random.int(12)) {
         // Around a minute boundary, where the millisecond rounding decides.
         0, 1, 2 -> {
             val minute = (random.int(2_000_000) - 600_000) * 60.0 * (1 + random.int(97))
@@ -333,6 +338,13 @@ internal class MergeGenerator(seed: Long) {
         // Before the Gregorian calendar, from a little before the first year on.
         5 -> -63_114_076_800.0 + (random.next() ushr 11).toDouble() / (1L shl 53).toDouble() * 5e10
         6 -> pick(listOf(-63_114_076_800.0, -13_197_600_000.0)) + pick(listOf(-86_400.0, -60.0, -0.0006, -0.0005, -0.0004, 0.0, 59.9995, 86_400.0))
+        // Every order of magnitude ICU's calendars cover, and some beyond, near a minute's edge.
+        7, 8, 9 -> {
+            val magnitude = Math.pow(10.0, 10.0 + random.int(4_600) / 1000.0)
+            val minute = Math.floor(magnitude / 60.0) * 60.0 * (if (random.bool()) 1 else -1)
+            minute + pick(listOf(0.0, 0.0, -0.0004, -0.0005, -0.0006, 29.5, 59.9994, 59.9995, 59.9999))
+        }
+        10 -> pick(EXTREME_TIMES) + pick(listOf(0.0, 0.03125, -0.03125, 60.0, -60.0, 86_400.0, -86_400.0))
         else -> (random.int(1_000_000) - 500_000) * 86_400.0 + random.int(86_400_000) / 1000.0
     }
 }

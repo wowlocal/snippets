@@ -344,11 +344,7 @@ internal object InteropCases {
 
         private fun plainCopy(): SyncEnvelope? {
             val source = merge.live(id(20 + random.int(9)), secure = false).copy(x = emptyMap())
-            return try {
-                merge.buildEnvelope { ConflictCopies.makePlainContentConflictCopy(source) }
-            } catch (_: MergeFailure.UnrepresentableConflictDate) {
-                null
-            }
+            return merge.buildEnvelope { ConflictCopies.makePlainContentConflictCopy(source) }
         }
 
         fun vaultRecord(): JsonObject {
@@ -374,7 +370,7 @@ internal object InteropCases {
             1 -> -63_114_076_800.0 + random.int(1_000_000) * 40_000.0   // before the Gregorian calendar
             2 -> 812_578_800.0 + random.int(1_000_000) / 1e6
             else -> 812_578_800.0 + random.int(1_000_000)
-        }.let { if (it >= -63_114_076_800.0 && it <= 252_423_993_599.0) it else 0.0 }
+        }
 
         private fun secure(vault: TestVault, id: UUID, revision: Long, x: Map<String, JsonValue> = emptyMap()): SyncEnvelope {
             while (true) {

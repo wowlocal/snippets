@@ -49,6 +49,18 @@ class VaultTimestampTest {
     /** Foundation's Gregorian calendar is Julian before 1582-10-15, and prints a year before 1 as its year of era. */
     @Test fun theCalendarIsJulianBeforeTheGregorianCutover() {
         assertEquals("0001-01-01T00:00:00.000Z", VaultTimestamp.string(VaultTimestamp.DISTANT_PAST))
+        // Far beyond any real date, written and read by `ISO8601DateFormatter` on macOS 27.2.
+        for ((time, text, back) in listOf(
+            Triple(1.7e12, "55871-11-09T22:13:20.000Z", 1.7e12),
+            Triple(1e14, "3170874-11-07T09:46:40.000Z", 1e14),
+            Triple(-4e12, "124753-08-12T16:53:20.000Z", 3_873_698_268_800.0),
+            Triple(1e300, "5828963-12-20T00:00:00.000Z", 183_881_190_614_400.0),
+            Triple(-1e300, "5838270-09-20T00:00:00.000Z", 184_174_883_308_800.0),
+        )) {
+            assertEquals(text, VaultTimestamp.string(time))
+            assertEquals(back, VaultTimestamp.parse(text))
+        }
+        assertEquals(null, VaultTimestamp.parse("5838271-01-01T00:00:00Z"), "Foundation's arithmetic overflows from here on")
         assertEquals("1582-10-15T00:00:00.000Z", VaultTimestamp.string(-13197600000.0))
         assertEquals("1582-10-16T00:00:00.000Z", VaultTimestamp.string(-13197513600.0))
         assertEquals("1582-10-15T23:59:59.999Z", VaultTimestamp.string(-13197513600.001))

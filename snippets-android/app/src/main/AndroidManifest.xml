@@ -76,7 +76,7 @@
             android:name=".ProcessTextActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="@string/process_text_title"
+            android:label="@string/process_text_menu"
             android:taskAffinity=""
             android:theme="@style/Theme.Snippets.Translucent"
             android:windowSoftInputMode="adjustResize">

@@ -1,22 +1,27 @@
 package com.khm.snippets.android.feature.library
 
 import android.content.res.Configuration
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.khm.snippets.android.R
 import com.khm.snippets.android.feature.shared.SyncMenuAction
 import com.khm.snippets.android.feature.shared.SyncPresentation
+import com.khm.snippets.android.feature.shared.requestFocusIfAttached
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.ui.components.LibrarySearchBar
 import com.khm.snippets.android.ui.components.SnippetsMenuDivider
@@ -29,6 +34,11 @@ import com.khm.snippets.android.ui.theme.Dimens
  * The part above the list that never scrolls: the search bar with the More menu, and the tag
  * filter row (components.md §3.2, §4.1). [modifier] carries the scrolled-state background,
  * [contentModifier] the centred maximum width.
+ *
+ * With a hardware keyboard Android gives the first focus of a window to the first thing in it that
+ * takes one: at launch, and again after every system prompt. That would be the search field, with
+ * the on-screen keyboard. It goes to [firstRowFocus] instead (§8), while there are rows. The field
+ * is still one Shift+Tab, `Up` or Ctrl+F away.
  */
 @Composable
 internal fun LibraryTopArea(
@@ -36,12 +46,32 @@ internal fun LibraryTopArea(
     state: LibraryUiState,
     actions: LibraryActions,
     searchFocus: FocusRequester,
+    firstRowFocus: FocusRequester,
     topInset: Dp,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = modifier.padding(top = topInset)) {
+    val content by rememberUpdatedState(state.content)
+    Column(
+        modifier = modifier
+            .padding(top = topInset)
+            .focusProperties {
+                onEnter = {
+                    // `Down` is the window's own request, `Next` a Tab from nowhere. Nothing lies above this area.
+                    val isFromWindow = requestedFocusDirection == FocusDirection.Down || requestedFocusDirection == FocusDirection.Next
+                    if (isFromWindow) {
+                        when (content) {
+                            // The rows are not there yet; `LibraryDestination` gives the first one the focus.
+                            is LibraryContent.Loading -> cancelFocusChange()
+                            LibraryContent.Rows -> if (!firstRowFocus.requestFocusIfAttached()) cancelFocusChange()
+                            is LibraryContent.Empty -> Unit
+                        }
+                    }
+                }
+            }
+            .focusGroup(),
+    ) {
         Column(modifier = contentModifier) {
             LibrarySearchBar(
                 query = query,
@@ -51,7 +81,6 @@ internal fun LibraryTopArea(
                     .padding(horizontal = Dimens.marginCompact)
                     .padding(top = Dimens.searchBarTopGap, bottom = Dimens.searchBarBottomGap),
                 focusRequester = searchFocus,
-                canFocus = state.content !is LibraryContent.Loading,
                 moreMenu = {
                     LibraryMoreMenu(
                         expanded = menuOpen,

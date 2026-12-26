@@ -111,6 +111,7 @@ fun LibraryScreen(
                 state = state,
                 actions = actions,
                 searchFocus = searchFocus,
+                firstRowFocus = firstRowFocus,
                 topInset = padding.calculateTopPadding(),
                 modifier = Modifier
                     .fillMaxWidth()

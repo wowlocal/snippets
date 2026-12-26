@@ -4,7 +4,6 @@ import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.vault.VaultTimestamp
 import org.junit.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 /** The date in the name of a conflict copy, which is synced, so every device has to write the same one. */
 class ConflictStampTest {
@@ -16,15 +15,38 @@ class ConflictStampTest {
         -5e10 to "0416-07-24 07:06 UTC",
         -2e10 to "1367-03-16 12:26 UTC",
         252_423_993_599.9994 to "9999-12-31 23:59 UTC",
+        // Before year 1, after 9999, and the last instant ICU's calendars cover at either end.
+        -63_114_076_800.001 to "0001-12-31 23:59 UTC",
+        -1e11 to "1169-02-27 14:13 UTC",
+        -1e14 to "3166809-03-08 14:13 UTC",
+        -184_304_880_835_200.0 to "5838270-09-20 00:00 UTC",
+        252_423_993_599.9996 to "10000-01-01 00:00 UTC",
+        1.7e12 to "55871-11-09 22:13 UTC",
+        1e14 to "3170874-11-07 09:46 UTC",
+        183_881_190_614_400.0 to "5828963-12-20 00:00 UTC",
+        // Beyond them it returns the empty string.
+        -184_304_880_835_200.03 to "",
+        183_881_190_614_400.03 to "",
+        1e300 to "",
+        -1e300 to "",
+        Double.NaN to "",
+        Double.NEGATIVE_INFINITY to "",
     )
 
-    @Test fun everyFourDigitYearIsWrittenAsFoundationWritesIt() {
+    @Test fun everyDateIsWrittenAsFoundationWritesIt() {
         for ((updatedAt, stamp) in foundation) assertEquals(stamp, ConflictCopies.conflictStamp(updatedAt))
         // The day before the first Gregorian one is 4 October.
         assertEquals("1582-10-04 23:59 UTC", ConflictCopies.conflictStamp(-13_197_600_000.001))
         assertEquals("1582-10-15 00:00 UTC", ConflictCopies.conflictStamp(-13_197_600_000.0))
-        for (outside in listOf(-63_114_076_800.001, 252_423_993_599.9996, 1.7e12, 1e300, Double.NaN, Double.NEGATIVE_INFINITY)) {
-            assertFailsWith<MergeFailure.UnrepresentableConflictDate> { ConflictCopies.conflictStamp(outside) }
+    }
+
+    /** Two versions with a time in milliseconds, or one that no calendar holds, still merge. */
+    @Test fun aLosingVersionWithAnAbsurdDateIsPreserved() {
+        val id = MergeFixtures.id(1)
+        for ((updatedAt, stamp) in listOf(1.7e12 to "55871-11-09 22:13 UTC", 1e300 to "")) {
+            val losing = MergeFixtures.plainEnvelope(id, 100, "aaaaaaa1", "one", name = "Lost", updatedAt = updatedAt)
+            val winning = MergeFixtures.plainEnvelope(id, 200, "bbbbbbb2", "two", name = "Lost", updatedAt = updatedAt)
+            assertEquals("Lost (conflict $stamp)", EnvelopeMerge.merge(null, losing, winning).conflictCopies.single().fields?.name)
         }
     }
 

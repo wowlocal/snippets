@@ -152,8 +152,11 @@ class SecureConflictMaterializerTest {
         val conflict = SecureConflict(losingName = "", losingUpdatedAt = VaultTimestamp.DISTANT_PAST)
         val copy = materialize(conflict).evidenceRecords.single()
         assertEquals("Untitled (conflict 0001-01-01 00:00 UTC)", copy.name)
-        for (outside in listOf(-7e10, 3e11)) {
-            assertFailsWith<SecureConflictMaterializer.Failure.MalformedVariant> { materialize(SecureConflict(losingUpdatedAt = outside)) }
+        // Decision of 2026-12-26: a bad date never stops sync. These were refused before; now
+        // every date gets the name Foundation gives it, the empty stamp included.
+        val names = mapOf(-7e10 to "0219-10-19 19:33 UTC", 3e11 to "11507-08-17 05:20 UTC", 1e15 to "")
+        for ((updatedAt, stamp) in names) {
+            assertEquals("Lost (conflict $stamp)", materialize(SecureConflict(losingName = "Lost", losingUpdatedAt = updatedAt)).evidenceRecords.single().name)
         }
     }
 

@@ -10,7 +10,6 @@ import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.library.LibraryQuarantine
 import com.khm.snippets.core.library.LibraryWriter
 import com.khm.snippets.core.merge.LocalMerge
-import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.state.DurableFileIo
@@ -624,11 +623,7 @@ class LibraryStore(
             generation == requested -> merge.snippets
             // The user went on editing. What was written is now the other side of a merge
             // whose ancestor is what was asked for.
-            else -> try {
-                LocalMerge.mergeLocal(request, before, written.snippets).snippets
-            } catch (_: MergeFailure) {
-                before
-            }
+            else -> LocalMerge.mergeLocal(request, before, written.snippets).snippets
         }
         val changed = merged != before
         if (changed) adoptMerged(merged)
@@ -672,11 +667,7 @@ class LibraryStore(
         writes.withLock {
             unsaved.list().filter { copy ->
                 memory.withLock {
-                    val isNews = phase != LibraryPhase.READY || try {
-                        recovered(copy) != snippets
-                    } catch (_: MergeFailure) {
-                        true
-                    }
+                    val isNews = phase != LibraryPhase.READY || recovered(copy) != snippets
                     if (!isNews) unsaved.remove(copy.file)
                     isNews
                 }
@@ -693,11 +684,7 @@ class LibraryStore(
      */
     suspend fun restoreUnsaved(copy: UnsavedCopy): StoreResult<Unit> = withContext(dispatcher) {
         exclusively(inReview = false) {
-            val library = try {
-                recovered(copy)
-            } catch (_: MergeFailure) {
-                return@exclusively failure(StoreFailure.WriteFailed(WriteFailure(WriteFailure.Cause.NOT_REPRESENTABLE, 1)))
-            }
+            val library = recovered(copy)
             if (library != snippets) {
                 history.willAct(snippets)
                 commitReplacement(library)
@@ -907,11 +894,7 @@ class LibraryStore(
         val before = snippets
         val hadUnsaved = isUnsaved
         val merged = if (hadUnsaved) {
-            try {
-                LocalMerge.mergeLocal(primary.known.snippets, before, found.snippets).snippets
-            } catch (_: MergeFailure) {
-                return false
-            }
+            LocalMerge.mergeLocal(primary.known.snippets, before, found.snippets).snippets
         } else {
             // Nothing of our own to merge. Only the collision rule remains, and the file's
             // order stays, where Swift would write the library again to restore its own.

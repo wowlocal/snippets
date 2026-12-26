@@ -173,14 +173,10 @@ class PlaceholderResolver(private val dates: DateRenderer) {
          */
         val COMPLETION_TOKENS: List<String> = listOf("{clipboard}", "{date}", "{time}", "{datetime}", "{date:yyyy-MM-dd}")
 
-        /** The range ICU's calendars cover, in milliseconds since 1970. */
-        private const val MINIMUM_MILLIS = -184_303_902_528_000_000L
-        private const val MAXIMUM_MILLIS = 183_882_168_921_600_000L
-
         /** Seconds since 2001 as whole milliseconds since 1970, rounded down as ICU does; `null` outside ICU's range. */
         internal fun epochMillis(appleSeconds: Double): Long? {
             val millis = Math.floor(AppleTime.unixSeconds(appleSeconds) * 1000.0)
-            if (!(millis >= MINIMUM_MILLIS.toDouble() && millis <= MAXIMUM_MILLIS.toDouble())) return null
+            if (!(millis >= AppleTime.MINIMUM_CALENDAR_MILLIS.toDouble() && millis <= AppleTime.MAXIMUM_CALENDAR_MILLIS.toDouble())) return null
             return millis.toLong()
         }
     }

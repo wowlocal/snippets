@@ -20,6 +20,14 @@ object AppleTime {
     /** The largest wall reading an HLC holds: 48 bits of milliseconds. */
     const val MAX_HLC_MILLIS: Long = 0xFFFF_FFFF_FFFFL
 
+    /**
+     * The first and last instant ICU's calendars cover, in milliseconds since 1970. For
+     * anything outside, and for a value that is not a number, `DateFormatter` returns the
+     * empty string.
+     */
+    const val MINIMUM_CALENDAR_MILLIS: Long = -184_303_902_528_000_000L
+    const val MAXIMUM_CALENDAR_MILLIS: Long = 183_882_168_921_600_000L
+
     private val systemClock = AppleClock()
 
     /**

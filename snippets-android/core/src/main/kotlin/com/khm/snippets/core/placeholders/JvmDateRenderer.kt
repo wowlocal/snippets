@@ -1,5 +1,6 @@
 package com.khm.snippets.core.placeholders
 
+import com.khm.snippets.core.clock.AppleTime
 import java.time.DateTimeException
 import java.time.DayOfWeek
 import java.time.Instant
@@ -663,11 +664,8 @@ class JvmDateRenderer(private val locale: Locale, private val zone: ZoneId) : Da
         /** ICU pads a number to at most this many digits, however long the pattern run. */
         const val MAXIMUM_DIGITS = 10
 
-        /** The range of ICU's calendars; Foundation formats anything outside it as the empty string. */
-        const val MINIMUM_MILLIS = -184_303_902_528_000_000L
-        const val MAXIMUM_MILLIS = 183_882_168_921_600_000L
-
-        fun isRepresentable(epochMillis: Long): Boolean = epochMillis in MINIMUM_MILLIS..MAXIMUM_MILLIS
+        fun isRepresentable(epochMillis: Long): Boolean =
+            epochMillis in AppleTime.MINIMUM_CALENDAR_MILLIS..AppleTime.MAXIMUM_CALENDAR_MILLIS
 
         fun formatStyle(style: DateRenderer.Style): FormatStyle? = when (style) {
             DateRenderer.Style.NONE -> null

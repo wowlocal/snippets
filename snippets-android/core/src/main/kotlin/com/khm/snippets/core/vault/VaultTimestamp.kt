@@ -36,6 +36,9 @@ object VaultTimestamp {
     /** The Julian day number of 1970-01-01. */
     private const val EPOCH_JULIAN_DAY = 2_440_588L
 
+    /** The largest year [string] writes: the one of the calendar's first instant, as a year of its era. */
+    private const val LAST_YEAR = 5_838_270L
+
     /** Whole milliseconds since 1970 as Foundation's formatter rounds them. [appleSeconds] must be finite. */
     fun epochMillis(appleSeconds: Double): Long {
         require(appleSeconds.isFinite()) { "a timestamp must be finite" }
@@ -47,11 +50,12 @@ object VaultTimestamp {
 
     /**
      * `yyyy-MM-ddTHH:mm:ss.SSSZ`. A year before 1 is printed as its year of era, as
-     * Foundation does (so such a date does not read back); a year past 9999 takes five
-     * digits.
+     * Foundation does (so such a date does not read back); a year past 9999 takes as many
+     * digits as it needs. A time outside the calendar is written as its first or last
+     * instant, which this formatter does and `DateFormatter` does not.
      */
     fun string(appleSeconds: Double): String {
-        val millis = epochMillis(appleSeconds)
+        val millis = epochMillis(appleSeconds).coerceIn(AppleTime.MINIMUM_CALENDAR_MILLIS, AppleTime.MAXIMUM_CALENDAR_MILLIS)
         val day = Math.floorDiv(millis, MILLIS_PER_DAY)
         val ofDay = Math.floorMod(millis, MILLIS_PER_DAY)
         val date = civil(day)
@@ -91,15 +95,16 @@ object VaultTimestamp {
      * Deviations, all for input no writer produces: Foundation also accepts non-ASCII
      * digits, `GMT` and `UTC`, a sign inside the fraction, and malformed zone offsets, to
      * which it gives a value by accident (`+2:00` is twenty hours); a fraction of more
-     * than nine digits overflows there. Those are `null` here, or for the long fraction
-     * its first three digits.
+     * than nine digits overflows there, and so does a year after [LAST_YEAR]. Those are
+     * `null` here, or for the long fraction its first three digits.
      */
     fun parse(text: String): Double? {
         val cursor = Cursor(text)
         cursor.skipSpaces()
 
         val negativeYear = cursor.accept('-')
-        val yearDigits = cursor.number(1, 6) ?: return null
+        val yearDigits = cursor.number(1, 7) ?: return null
+        if (yearDigits > LAST_YEAR) return null
         val year = if (negativeYear) -yearDigits else yearDigits
         if (!cursor.accept('-')) return null
         val month = cursor.number(1, 2) ?: return null
