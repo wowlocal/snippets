@@ -1,5 +1,6 @@
 package com.khm.snippets.core.sync.engine
 
+import com.khm.snippets.core.canonical.JsonValue
 import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.merge.ConflictCopies
@@ -68,6 +69,8 @@ internal class SimulatedWorld(
         /** Only one device is used at a time, and everything settles in between: then the outcome is exact. */
         val sequential: Boolean = false,
         val maximumRecords: Int = 5,
+        /** Another app publishes records with old losing versions attached again, as the shipping Swift app does. */
+        val reattaches: Boolean = false,
     )
 
     val log = ArrayList<String>()
@@ -193,6 +196,11 @@ internal class SimulatedWorld(
         }
 
         fun readLibrary(reading: SyncLibrarySnapshot) {
+            if (options.reattaches) for (envelope in reading.envelopes.values) {
+                for (variant in ConflictCopies.secureContentConflictVariants(envelope)) {
+                    losingVersions.getOrPut(envelope.id) { LinkedHashMap() }[variant.extensionKey] = envelope.x.getValue(variant.extensionKey)
+                }
+            }
             knownAtReading = HashMap(known)
             for (envelope in reading.envelopes.values) learn(envelope)
         }
@@ -583,8 +591,24 @@ internal class SimulatedWorld(
         }
     }
 
+    /** Every losing version that was ever inside a record of somebody's library, by record. */
+    private val losingVersions = HashMap<UUID, LinkedHashMap<String, JsonValue>>()
+
+    /** The current version of a record, with losing versions it had before. Nobody has edited anything. */
+    private fun reattach() {
+        val held = held()
+        val candidates = losingVersions.keys.filter { held[it]?.deleted == false }.sorted()
+        if (candidates.isEmpty()) return
+        val current = held.getValue(random.pick(candidates))
+        val again = losingVersions.getValue(current.id).entries.fold(current) { envelope, (key, value) -> envelope.withExtension(key, value) }
+        knowledge[again.id to again.envelopeHash()] = knowledge[current.id to current.envelopeHash()].orEmpty()
+        memory.seed(listOf(WireCodec.seal(again, sealer)))
+        log("another app publishes ${brief(again)}")
+    }
+
     suspend fun play(steps: Int) {
         repeat(steps) {
+            if (options.reattaches && random.oneIn(6)) reattach()
             val device = random.pick(devices)
             if (options.sequential) {
                 user(device)
@@ -706,14 +730,16 @@ internal class SimulatedWorld(
     fun verify(expectConvergence: Boolean = true, held: Map<UUID, SyncEnvelope> = held()) {
         val live = held.filterValues { !it.deleted }
         if (expectConvergence) {
-            val expected = live.mapValues { MergeFixtures.canonical(it.value) }
+            // What another app attached again may stay on the backend. No device here shows it.
+            fun SyncEnvelope.cleaned() = if (options.reattaches) copy(x = x.filterKeys { !ConflictCopies.isContentConflictV1Extension(it) }) else this
+            val expected = live.mapValues { MergeFixtures.canonical(it.value.cleaned()) }
             for (device in devices) {
                 val base = device.base!!
                 val shown = device.library.project(base.envelopes).envelopes.mapValues { MergeFixtures.canonical(it.value) }
                 check(shown == expected) { "${device.name} and the backend differ in ${(shown.keys + expected.keys).filter { shown[it] != expected[it] }}" }
                 check(device.library.sidecar!!.envelopes.values.none { ConflictCopies.hasUnresolvedContentConflict(it) })
             }
-            check(live.values.none(ConflictCopies::hasUnresolvedContentConflict)) { "a losing body is still inside its record" }
+            check(live.values.none { ConflictCopies.hasUnresolvedContentConflict(it.cleaned()) }) { "a losing body is still inside its record" }
         }
         val bodies = devices[0].library.bodies()
         val removed = removals.mapTo(HashSet()) { it.text }

@@ -353,7 +353,11 @@ internal class RoundRunner(
             latest[record.id] = envelope?.let { SyncBase.Confirmation(it, record.recordVersion) }
             if (envelope == null) quarantined.add(record) else if (!page.isConflict) fromFeed.add(record.id)
         }
-        return Opened(latest.values.filterNotNull(), latest.filterValues { it == null }.keys.toHashSet(), fromFeed, quarantined)
+        val ids = latest.filterValues { it != null }.keys
+        val readable = latest.values.filterNotNull().map { (envelope, version) ->
+            SyncBase.Confirmation(RemoteMerge.withoutPreserved(envelope, context.journal, context.base, ids), version)
+        }
+        return Opened(readable, latest.filterValues { it == null }.keys.toHashSet(), fromFeed, quarantined)
     }
 
     private fun opened(record: WireRecord): SyncEnvelope? = try {
@@ -369,7 +373,7 @@ internal class RoundRunner(
 
     private suspend fun fetchAndApply(scope: RoundScope, push: Push, round: RoundOutcome) {
         val fetched = fetch(scope, push.conflicts, round)
-        val opened = context.compute { open(fetched.records) }
+        val opened = context.computeGraph(SyncHaltCode.CONFLICT_MALFORMED) { open(fetched.records) }
         for (record in opened.quarantined) store.quarantine(record)
         round.quarantined += opened.quarantined.size
         push.conflicts.mapNotNullTo(push.unexplained) { record -> record.id.takeIf { it in opened.unreadable } }
@@ -498,9 +502,13 @@ internal class RoundRunner(
                 journal.recordConflictCopyEvidence(prepared).holdPostPrerequisiteCopyIntents(reading.envelopes.values + deleted)
             },
         )
-        // The first seal of a copy counts, and its bytes may already be out.
+        // The first seal of a copy counts, and its bytes may already be out. But what is frozen
+        // can also be a copy the user has deleted and taken back, and that is not what the losing
+        // version says. The library compares the two and refuses, and there Swift stops for good.
         val evidence = context.computeGraph(SyncHaltCode.CONFLICT_EVIDENCE_REFUSED) {
-            context.journal.frozenConflictCopyEvidence(prepared)
+            context.journal.frozenConflictCopyEvidence(prepared).zip(prepared.sortedWith(RemoteMerge.byId)) { frozen, fresh ->
+                if (sameExceptSeal(frozen, fresh)) frozen else fresh
+            }
         }
         // Only for the copies this batch brings. The edge of the same source may have others,
         // whose carriers are gone; the library refuses an intent it cannot place, and Swift,

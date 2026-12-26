@@ -71,7 +71,8 @@ internal class RemoteMerge private constructor(
                         ConflictCopies.validateContentConflictExtensions(remote)
                         EnvelopeMerge.Outcome(remote, emptyList())
                     } else {
-                        EnvelopeMerge.merge(ancestor, here, remote)
+                        val isDeletion = remote.deleted || here?.deleted == true
+                        if (isDeletion) mergeDeletion(ancestor, here, remote, journal, confirmed) else EnvelopeMerge.merge(ancestor, here, remote)
                     }
                 }
                 val survivor = outcome.survivor ?: continue
@@ -170,6 +171,49 @@ internal class RemoteMerge private constructor(
             if (ConflictCopies.hasUnresolvedContentConflict(here)) return false
             val named = remote.userInitiatedDeletionAncestorHashes
             return named.isNotEmpty() && hashOrNull(here) in named
+        }
+
+        /**
+         * The merge when one side is deleted. A deletion must not take the only copy of a losing
+         * version with it, and the merge refuses one that would. A losing version that is
+         * preserved does not count, on any side. (Swift stops for good when the user deletes a
+         * record that had such a one attached again.)
+         */
+        private fun mergeDeletion(
+            ancestor: SyncEnvelope?,
+            here: SyncEnvelope?,
+            remote: SyncEnvelope,
+            journal: SyncJournal,
+            confirmed: SyncBase,
+        ): EnvelopeMerge.Outcome {
+            fun SyncEnvelope.settled() = withoutPreserved(this, journal, confirmed)
+            return EnvelopeMerge.merge(ancestor?.settled(), here?.settled(), remote.settled())
+        }
+
+        /**
+         * [envelope] without the losing versions the backend has as records of their own.
+         *
+         * No device of this app publishes a record with a losing version inside. Shipping Swift
+         * devices do, also long after its copy was made, and attach it again to a version somebody
+         * else has cleaned. Taken seriously, each time costs a round of cleaning and publishing,
+         * which the next Swift round answers in the same way.
+         *
+         * @param fetched the ids of what came with it: also a copy that this device cannot file
+         *   yet is on the backend.
+         */
+        @Throws(MergeFailure::class)
+        fun withoutPreserved(
+            envelope: SyncEnvelope,
+            journal: SyncJournal,
+            confirmed: SyncBase,
+            fetched: Set<UUID> = emptySet(),
+        ): SyncEnvelope {
+            if (envelope.deleted) return envelope
+            val preserved = ConflictCopies.secureContentConflictVariants(envelope).filter { variant ->
+                variant.copyId in fetched || confirmed.envelope(variant.copyId) != null ||
+                    journal.dependency(envelope.id)?.requirements?.get(variant.fingerprint)?.isAccepted == true
+            }
+            return if (preserved.isEmpty()) envelope else envelope.copy(x = envelope.x - preserved.mapTo(HashSet()) { it.extensionKey })
         }
 
         private val VAULT_MEMBERS = setOf(SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY, SyncEnvelope.VAULT_KEY_ID_EXTENSION_KEY)

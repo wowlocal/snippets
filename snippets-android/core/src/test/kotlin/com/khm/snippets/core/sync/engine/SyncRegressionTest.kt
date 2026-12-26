@@ -438,4 +438,63 @@ class SyncRegressionTest {
         assertEquals(bodies, device.library.bodies())
         assertTrue(device.journal.isEmpty)
     }
+
+    /**
+     * A shipping Swift device can publish a record with a losing version attached again whose
+     * copy exists already, and has been edited since. The edit must stay.
+     */
+    @Test fun aLosingVersionThatComesBackDoesNotReplaceItsEditedCopy() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val device = fileDevice(a, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.survivor)))
+        val engine = device.engine(followUpRounds = 2)
+        repeat(3) { assertIdle(engine.sync()) }
+        val copyId = conflict.variant.copyId
+        val copy = backend.held().getValue(copyId)
+        val edited = TestVault.SHARED.envelope(copyId, "edited elsewhere", 5_000, b, name = copy.fields!!.name, x = copy.x)
+        for (together in listOf(true, false)) {
+            backend.seed(if (together) listOf(seal(edited), seal(conflict.survivor)) else listOf(seal(conflict.survivor)))
+            val before = backend.submittedBatches.size
+            repeat(4) { assertIdle(engine.sync()) }
+            assertEquals("edited elsewhere", device.library.body(copyId))
+            val sent = backend.submitted(before).flatten()
+            assertTrue(sent.none { it.id == copyId }, "the copy needs nothing: $sent")
+            assertEquals(edited, backend.held().getValue(copyId))
+            assertTrue(sent.isEmpty(), "nor does its source: a Swift device would only attach the losing version again")
+            assertFalse(ConflictCopies.hasUnresolvedContentConflict(device.library.project(device.base.envelopes).envelopes.getValue(conflict.survivor.id)))
+        }
+    }
+
+    /**
+     * The same, while the user of this device has deleted the copy and taken it back: the journal
+     * holds the restored copy as the one to publish, which is not what the losing version says.
+     * The shipping Swift engine stops for good at that ("prepared conflict-copy evidence was
+     * malformed or unauthenticated").
+     */
+    @Test fun aLosingVersionThatComesBackToARestoredCopyStopsNothing() = engineTest {
+        for (body in listOf(null, "edited after the restoration")) {
+            val backend = InMemoryTransport()
+            val conflict = SecureConflict()
+            val device = fileDevice(a, backend, TestVault.SHARED)
+            backend.seed(listOf(seal(conflict.survivor)))
+            val engine = device.engine(followUpRounds = 2)
+            repeat(3) { assertIdle(engine.sync()) }
+            val copy = conflict.variant.copyId
+            val before = device.library.bodies()
+            val deleted = device.library.delete(copy)
+            engine.noteUserDeletions(setOf(copy))
+            assertIdle(engine.sync())
+            engine.cancelUserDeletions(setOf(copy))
+            device.library.restore(deleted)
+            if (body != null) device.library.edit(copy, body = body)
+            // The round that sends the restored copy meets the source with its losing version.
+            backend.seed(listOf(seal(conflict.survivor)))
+            repeat(4) { assertIdle(engine.sync()) }
+            assertEquals(if (body == null) before else before + (copy to body), device.library.bodies())
+            assertEquals(body ?: before.getValue(copy), TestVault.SHARED.reveal(device.library.files.vault!!.record(copy)!!))
+            assertFalse(backend.held().getValue(copy).deleted)
+            assertTrue(device.journal.isEmpty, "${device.journal}")
+        }
+    }
 }

@@ -103,6 +103,10 @@ class EngineSimulationTest {
     @Test fun twoDevicesThroughResets() =
         simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40)
 
+    /** Beside an app that attaches losing versions again whose copies exist already. */
+    @Test fun twoDevicesBesideAnAppThatBringsConflictsBack() =
+        simulate("two devices, brought back", 2, SimulatedWorld.Options(secure = true, reattaches = true), steps = 15..45)
+
     /**
      * Two devices that change the tags of one record at the same time may never agree on them,
      * in Swift as well (`docs/PLAN.md`). Every round must still end, and nothing be lost.

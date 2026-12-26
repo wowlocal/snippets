@@ -141,7 +141,9 @@ func handle(_ request: Object) async throws -> Object {
         case "apply": return try device.apply(request)
         case "resolve": return try device.resolve(request)
         case "reveal": return ["text": try device.secure.contentData(for: try request.id("id")).hex]
-        default: return ["state": await device.sync(over: backend, sealer: sealer)]
+        default:
+            let state = await device.sync(over: backend, sealer: sealer)
+            return ["state": state, "detail": device.haltDetail ?? NSNull()]
         }
 
     // The shared backend. Its records are sealed with the wire key both sides hold.

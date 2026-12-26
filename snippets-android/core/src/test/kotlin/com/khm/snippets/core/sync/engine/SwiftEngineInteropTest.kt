@@ -254,7 +254,8 @@ class SwiftEngineInteropTest {
                 field = value
             }
 
-        override suspend fun sync(): String = tool.call("sync", device).text("state")
+        override suspend fun sync(): String =
+            tool.call("sync", device).let { it.text("state") + it.textOrNull("detail")?.let { detail -> " ($detail)" }.orEmpty() }
         override suspend fun restart() {
             tool.call("restart", device)
         }
@@ -283,7 +284,8 @@ class SwiftEngineInteropTest {
             tool.call("snapshot", device, "agreed" to emptyList<SyncEnvelope>()).envelopes("envelopes").map(MergeFixtures::canonical)
     }
 
-    private class OnlySwiftGoesOn : Exception()
+    /** A known defect of the shipping engine ends the case. */
+    private class SwiftGivesUp(val what: String) : Exception()
 
     /** What goes wrong in one round of a Kotlin device. */
     private class RoundFaults(val dieAt: Int? = null, val dieAfter: Boolean = false, val loseReply: Boolean = false, val offline: Boolean = false) {
@@ -420,8 +422,12 @@ class SwiftEngineInteropTest {
 
         suspend fun live() = try {
             play()
-        } catch (_: OnlySwiftGoesOn) {
-            case.events += SWIFT_NEVER_SETTLES
+        } catch (known: SwiftGivesUp) {
+            // The others have not converged, and still nothing may be gone.
+            val everywhere = members.flatMapTo(HashSet()) { it.isUnlocked = true; it.bodies().values }
+            val lost = bodies - removed - everywhere
+            check(lost.isEmpty()) { "lost: $lost" }
+            case.events += known.what
         }
 
         private suspend fun play() {
@@ -516,6 +522,7 @@ class SwiftEngineInteropTest {
                 val before = meeting.submitted
                 for (member in members) {
                     val state = sync(member)
+                    if (SWIFT_REFUSES_ITSELF in state) throw SwiftGivesUp("ended where Swift stops at its own evidence of a conflict copy")
                     check(state == "idle" || !compare && state == "waitingForVault") { "${member.name} is $state" }
                 }
                 // While a vault is locked, its device goes on offering what it cannot merge yet.
@@ -524,7 +531,7 @@ class SwiftEngineInteropTest {
             }
             // Known, and the reason for `refreshed` in `ConflictOrdering.kt`: two Swift devices can go
             // on replacing each other's version of a conflict copy for ever, while all others watch.
-            if (compare && members.size - kotlin.size > 1 && kotlin.sumOf(KotlinMember::batchesSent) == sentHere) throw OnlySwiftGoesOn()
+            if (compare && members.size - kotlin.size > 1 && kotlin.sumOf(KotlinMember::batchesSent) == sentHere) throw SwiftGivesUp(SWIFT_NEVER_SETTLES)
             error("the devices never settle")
         }
 
@@ -883,6 +890,11 @@ class SwiftEngineInteropTest {
                 "x=${envelope.x.keys.map { it.take(30) }}${line.substringAfter('@', "").let { if (it.isEmpty()) "" else "@$it" }} #${line.hashCode()}"
         }
 
+        /**
+         * It froze a version of the copy its user had edited or restored, and compares that with the
+         * losing version. (`aLosingVersionThatComesBackToARestoredCopyStopsNothing` is the same here.)
+         */
+        const val SWIFT_REFUSES_ITSELF = "prepared conflict-copy evidence was malformed or unauthenticated"
         const val SWIFT_NEVER_SETTLES = "ended where two Swift devices overwrite each other for ever"
         const val SWIFT_RESENDS = "ended where Swift orders a conflict pair again that the backend has"
         const val SWIFT_BRINGS_BACK = "ended where Swift brings back a deleted source"
