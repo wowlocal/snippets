@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Test
@@ -33,7 +34,8 @@ import kotlin.test.assertTrue
  */
 class StoreVaultTest {
 
-    private class App(val c: Components) {
+    /** @param isTold whether the store hears of changes made in the vault itself. */
+    private class App(val c: Components, private val isTold: Boolean = true) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val io = ProcessIo()
         val clock = TestClock()
@@ -41,7 +43,10 @@ class StoreVaultTest {
         val vault: SecureSnippetStore get() = c.store
         val backups = EncryptedBackupService(c.store, store, EmptyCoroutineContext, EmptyCoroutineContext)
 
-        suspend fun open(): App = also { store.load { VaultRows(c.store) } }
+        suspend fun open(): App = also {
+            val rows = VaultRows(c.store)
+            store.load { if (isTold) rows else object : SecureRows by rows { override val revision = MutableStateFlow(0L) } }
+        }
 
         suspend fun unlock() = c.session.unlock(c.reveal).fill(0)
         suspend fun promote(id: UUID) = store.changeOnDisk(ChangeOrigin.LOCAL) { vault.promote(id, notifyChange = false) }
@@ -282,5 +287,29 @@ class StoreVaultTest {
         assertTrue(app.rows.isEmpty())
         app.backups.importEncryptedBackup(backup.data, password)
         eventually("the restored row is shown") { app.rows.singleOrNull()?.id == id }
+    }
+
+    /** Both kinds arrive in one step: never the ordinary ones first and the secure ones a moment later. */
+    @Test fun aRestoredBackupIsCompleteWhenTheRestoreReturns() = appTest("backup-at-once") { app ->
+        val secure = app.secureSnippet("Token", "token", "secret body")
+        val ordinary = app.store.create(name = "Plain", content = "body").value()
+        val password = "test passphrase".toCharArray()
+        val backup = app.backups.makeEncryptedBackup(password, 1)
+        app.store.delete(secure).value()
+        app.store.delete(ordinary).value()
+        app.store.flush().value()
+
+        val restarted = App(app.c.restarted(), isTold = false)
+        try {
+            restarted.open()
+            assertTrue(restarted.rows.isEmpty())
+            val told = restarted.vault.revision.value
+            restarted.backups.importEncryptedBackup(backup.data, password)
+            assertEquals(ordinary, restarted.store.state.value.ordinary.single().id)
+            assertEquals(secure, restarted.rows.singleOrNull()?.id)
+            assertTrue(restarted.vault.revision.value > told, "others who follow the vault are told")
+        } finally {
+            restarted.close()
+        }
     }
 }

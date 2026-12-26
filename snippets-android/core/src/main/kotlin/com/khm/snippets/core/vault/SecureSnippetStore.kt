@@ -329,7 +329,8 @@ class SecureSnippetStore(
     /** Increases whenever the secure library changed or was reloaded. Observe it and read again. */
     val revision: StateFlow<Long> get() = mutableRevision
 
-    private fun notifyChanged() {
+    /** For whoever called [reload] silently and has finished what had to come before the news. */
+    internal fun notifyChanged() {
         mutableRevision.value += 1
     }
 
