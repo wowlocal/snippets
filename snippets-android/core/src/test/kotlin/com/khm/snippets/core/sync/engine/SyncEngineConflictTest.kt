@@ -311,6 +311,25 @@ class SyncEngineConflictTest {
         }
     }
 
+    /** The same as the app runs it: nothing of it is left to be sent, and no pause is needed to find out. */
+    @Test fun anEditedCopyIsTakenForKnownInTheSameSync() = engineTest {
+        val conflict = PlainConflict(sourceId)
+        for (isCopyFirst in listOf(false, true)) {
+            val backend = InMemoryTransport()
+            backend.seed(listOf(seal(conflict.ancestor)))
+            val device = valueDevice(a, backend)
+            val engine = device.engine(followUpRounds = SyncEngine.PRODUCTION_FOLLOW_UP_ROUNDS)
+            assertIdle(engine.sync())
+            device.library.put(conflict.losing)
+            val incoming = listOf(conflict.winning, conflict.editedCopy())
+            backend.seed((if (isCopyFirst) incoming.reversed() else incoming).map { seal(it) })
+            assertIdle(engine.sync())
+            assertEquals(incoming.toSet(), backend.held().values.toSet())
+            assertEquals(libraryOf(conflict.winning, conflict.editedCopy()), device.library.envelopes)
+            assertTrue(device.journal.isEmpty)
+        }
+    }
+
     @Test fun unrelatedRecordAtGeneratedCopyIDHaltsBeforeApplyInEitherArrivalOrder() = engineTest {
         val conflict = PlainConflict(sourceId)
         val unrelated = edit(b, 500, "unrelated", conflict.copy.id)

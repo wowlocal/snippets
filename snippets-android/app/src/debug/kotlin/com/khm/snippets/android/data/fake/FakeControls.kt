@@ -1,6 +1,7 @@
 package com.khm.snippets.android.data.fake
 
 import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.VaultError
 import kotlinx.coroutines.delay
 
 /**
@@ -12,11 +13,13 @@ import kotlinx.coroutines.delay
  * @property writeError While set, every library write fails with it and changes nothing.
  * @property saveError While set, an accepted edit stays in memory but [flushing][com.khm.snippets.android.data.LibraryRepository.flush]
  *   and updating report it (autosave failure).
+ * @property bodyError While set, every write of a secure body fails with it and changes nothing.
  */
 class FakeControls {
     @Volatile var latencyMillis: Long = 0
     @Volatile var writeError: LibraryError? = null
     @Volatile var saveError: LibraryError? = null
+    @Volatile var bodyError: VaultError? = null
 
     internal suspend fun pause() {
         val millis = latencyMillis

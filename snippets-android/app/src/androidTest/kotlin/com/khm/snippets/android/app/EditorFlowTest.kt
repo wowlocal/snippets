@@ -33,6 +33,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.fake.FakeSecureRecord
+import com.khm.snippets.core.merge.LocalMerge
 
 /** The editor on a phone: autosave, keyword help, tags, switches, the secure panel and menu. */
 @RunWith(AndroidJUnit4::class)
@@ -78,6 +81,27 @@ class EditorFlowTest {
         rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("zero one two")).fetchSemanticsNodes().isNotEmpty() }
         instrumentation.sendStringSync("!")
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "zero one two!" }
+    }
+
+    /** The vault is locked, so what was typed has to stay readable, and the editor has to say so. */
+    @Test
+    fun textForASnippetSecuredElsewhereIsAnOrdinaryCopyAndTheEditorSaysSo() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val id = DemoLibrary.id(Demo.QUICK_REPLY)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.fakes.controls.writeError = LibraryError.RecoveryRequired }
+        rule.onNodeWithTag(EditorTags.BODY).performTextReplacement("typed here")
+        app.waitFor(EditorTags.SAVE_ERROR)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.container.fakes.store.mutate {
+                val moved = ordinary.removeAt(ordinaryIndex(id))
+                secure[id] = FakeSecureRecord(moved.copy(content = ""), moved.content)
+            }
+            app.container.fakes.controls.writeError = null
+        }
+        app.waitFor(EditorTags.KEPT_AS_ORDINARY)
+        rule.onNodeWithTag(EditorTags.KEPT_AS_ORDINARY).assertIsDisplayed()
+        assertEquals("typed here", app.container.library.snapshot.value.entry(LocalMerge.typedCopyId(id, "typed here"))?.snippet?.content)
     }
 
     @Test

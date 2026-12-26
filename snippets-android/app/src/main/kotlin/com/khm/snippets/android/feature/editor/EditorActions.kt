@@ -9,14 +9,13 @@ import com.khm.snippets.android.ui.model.TagUi
 /** Every event of the editor. [EditorViewModel] implements it; see [com.khm.snippets.android.feature.library.LibraryActions]. */
 @Stable
 interface EditorActions {
-    fun onNameChange(value: TextFieldValue)
-
     /**
      * @param textVersion The [EditorDraft.textVersion] the field was composed with: a keystroke
      *   that crossed a change from another device was typed over the older text.
      */
+    fun onNameChange(value: TextFieldValue, textVersion: Int = UNKNOWN_VERSION)
     fun onBodyChange(value: TextFieldValue, textVersion: Int)
-    fun onKeywordChange(value: TextFieldValue)
+    fun onKeywordChange(value: TextFieldValue, textVersion: Int = UNKNOWN_VERSION)
 
     /** A hardware Tab in the keyword field. True when it completed: then focus does not move. */
     fun onKeywordTab(): Boolean
@@ -59,6 +58,10 @@ interface EditorActions {
     fun onStop()
     fun onDismissDialog()
     fun onConfirmDialog(dialog: AppDialog)
+
+    companion object {
+        const val UNKNOWN_VERSION = -1
+    }
 }
 
 /**
@@ -70,9 +73,10 @@ interface EditorDraft {
     val nameField: TextFieldValue
     val bodyField: TextFieldValue
 
-    /** Goes up whenever the library's text replaces [bodyField]. */
-    val textVersion: Int
     val keyword: TextFieldValue
+
+    /** Goes up whenever the library's text replaces what one of these three fields shows. */
+    val textVersion: Int
     val tagInput: String
 
     /** [SecurePanelState.Revealed] carries the only plaintext of a secure body. */

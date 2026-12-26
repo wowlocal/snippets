@@ -177,9 +177,10 @@ private fun WindowLayout.formMargin(isTwoPane: Boolean): Dp = if (isTwoPane) Dim
 
 @Composable
 private fun NameField(state: EditorUiState, draft: EditorDraft, actions: EditorActions, focus: EditorFocus) {
+    val textVersion = draft.textVersion
     LabeledField(
         value = draft.nameField,
-        onValueChange = actions::onNameChange,
+        onValueChange = { actions.onNameChange(it, textVersion) },
         caption = stringResource(R.string.editor_name_caption),
         modifier = Modifier
             .focusRequester(focus.name)
@@ -304,9 +305,10 @@ private fun Footer(state: EditorUiState) {
 @Composable
 private fun KeywordInput(state: EditorUiState, draft: EditorDraft, actions: EditorActions, focus: EditorFocus) {
     val message = state.keywordMessage
+    val textVersion = draft.textVersion
     KeywordField(
         value = draft.keyword,
-        onValueChange = actions::onKeywordChange,
+        onValueChange = { actions.onKeywordChange(it, textVersion) },
         caption = stringResource(R.string.editor_keyword_caption),
         modifier = Modifier
             .focusRequester(focus.keyword)

@@ -6,8 +6,11 @@ import com.khm.snippets.core.git.testing.transport
 import com.khm.snippets.core.icloud.testing.FakeCloudKit.Fault
 import com.khm.snippets.core.icloud.testing.ICloudFixture
 import com.khm.snippets.core.merge.MergeFixtures
+import com.khm.snippets.core.projection.SecureConflict
+import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
+import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncRecordVersion
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -22,9 +25,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.junit.Ignore
 
 /** [SyncEngineState.Idle] is what a screen calls "synced". It is said only when that is so. */
 class EngineSyncedTest {
@@ -127,6 +132,51 @@ class EngineSyncedTest {
             assertTrue(device.journal.isEmpty, "seed $seed")
         }
         for (state in listOf("Idle", "Offline", "NeedsAttention", "NeedsAuthentication")) assertTrue((seen[state] ?: 0) > 100, "$seen")
+    }
+
+    /** The shipping Swift app publishes such a record. Its losing version gets a snippet of its own here, which nobody else has yet. */
+    @Ignore("EngineContext.isLeftOver knows neither the copy an apply has made nor a conflict without an entry")
+    @Test fun theCopyOfALosingVersionThatWasFetchedIsSentBeforeItIsSynced() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val device = fileDevice(a, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.survivor)))
+        val engine = device.engine(followUpRounds = follows)
+        assertIdle(engine.sync())
+        assertTrue(conflict.variant.copyId in backend.held(), "the losing version is only here")
+        assertFalse(engine.hasUnsentChanges())
+    }
+
+    /** The round after a repair gives up before it fetches: the library changed twice under what it had to put back. */
+    @Test fun aRoundThatDidNotGetToItsEndIsNotSynced() = engineTest {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        val id = device.library.write(1).single()
+        backend.configure { unreachable = true }
+        device.engine(followUpRounds = follows).sync()
+        backend.configure { unreachable = false }
+        assertTrue(device.journal.entry(id) != null, "the only copy of an edit")
+        device.library.remove(id)
+        device.base = SyncBase(journalEstablished = true, requiresNonDestructiveLibraryMerge = true)
+        device.library.missNext = 2
+        val engine = device.relaunched(followUpRounds = follows)
+        assertIs<SyncEngineState.Offline>(engine.sync())
+        assertIdle(engine.sync(bypassingBackoff = true))
+        assertTrue(id in device.library.envelopes && id in live(backend.held()))
+    }
+
+    /** The user kept changing the library while something was applied to it, twice in a row. */
+    @Ignore("SyncEngine.end does not look at retryNeeded unless a deletion is under review")
+    @Test fun whatWasFetchedAndNotAppliedIsNotSynced() = engineTest {
+        val backend = InMemoryTransport()
+        val device = valueDevice(a, backend)
+        val engine = device.engine(followUpRounds = follows)
+        assertIdle(engine.sync())
+        val theirs = UUID.randomUUID()
+        backend.seed(listOf(seal(edit(theirs, "elsewhere", 2_000, b))))
+        device.library.missNext = 2
+        val state = engine.sync()
+        assertTrue(state !is SyncEngineState.Idle || theirs in device.library.envelopes, "$state without the record")
     }
 
     // What a backend puts off
@@ -249,6 +299,26 @@ class EngineSyncedTest {
         h.device.clock.time += 20
         assertIdle(h.engine.sync())
         assertTrue(mine in live(h.backend.held()))
+    }
+
+    /** A record the backend refuses for good is the same: the deletion is done, and agreeing again changes nothing. */
+    @Ignore("SyncEngine.handle shows the review again for a refusal that is thrown after the deletion was applied")
+    @Test fun aReviewIsOverAlthoughSomethingOfThisDeviceWasRefused() {
+        for (detail in listOf("record_too_large", "refused")) engineTest {
+            val mine = UUID.randomUUID()
+            val h = agreedDeletion { library, backend ->
+                library.put(edit(mine, "written meanwhile", 10_000))
+                backend.configure { rejectRecords[mine] = SyncRejection.Permanent(detail) }
+            }
+            var agreed = 1
+            while (h.engine.sync() is SyncEngineState.Halted && agreed < 5) {
+                assertEquals(11, h.device.library.envelopes.size, "the deletion is done")
+                h.engine.performRecovery(SyncRecoveryAction.APPLY_REMOTE_DELETIONS)
+                agreed += 1
+            }
+            assertEquals(1, agreed, "$detail: ${h.engine.state.value}")
+            assertNull(h.device.halt)
+        }
     }
 
     // The same through the real transports

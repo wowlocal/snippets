@@ -19,6 +19,7 @@ import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.diagnostics.DiagnosticStorageArea
 import com.khm.snippets.core.diagnostics.DiagnosticStorageOperation
 import com.khm.snippets.core.diagnostics.Diagnostics
+import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.store.ChangeOrigin
 import com.khm.snippets.core.store.LibraryStore
 import com.khm.snippets.core.store.StoreFailure
@@ -210,6 +211,12 @@ class CoreSecureVault(
         VaultResult.Success(secureStore.content(id))
     }
 
+    override suspend fun unlock(name: String): VaultResult<Unit> = operation { secureStore ->
+        unusable(secureStore)?.let { return@operation VaultResult.Failure(it) }
+        session.unlock(VaultAuthenticationReason.Reveal(name)).fill(0)
+        VaultResult.Success(Unit)
+    }
+
     override suspend fun <T> withBodyOnce(id: UUID, purpose: BodyPurpose, use: suspend (body: String) -> T): VaultResult<T> {
         // Ends an open session, so a revealed body hides and its last edit is saved.
         lock(VaultLockCause.OneUseAuthentication)
@@ -257,6 +264,23 @@ class CoreSecureVault(
                 }
             }
         }.also { if (it is VaultResult.Success) showLibrary() }
+    }
+
+    /**
+     * For [LibraryStore.update]: the text typed for [id], which is secure now, as a secure copy
+     * beside it. False when no session is open for the user. Blocks.
+     *
+     * @throws SecureSnippetStore.Failure when the vault is open and did not take it.
+     */
+    internal fun keepIfOpen(id: UUID, typed: Snippet): Boolean {
+        val secureStore = secure ?: return false
+        if (!session.isUnlocked || isOneUse) return false
+        return try {
+            secureStore.addTypedCopy(id, typed)
+            true
+        } catch (_: VaultSession.Failure) {
+            false
+        }
     }
 
     // endregion

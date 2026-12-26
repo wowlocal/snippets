@@ -90,7 +90,9 @@ class CoreBackends(
     private val keys: VaultKeyStore by lazy { vaultKeys ?: services.vaultKeys }
 
     internal val store = LibraryStore(locations, services.scope, dispatchers.io, io, timing, monotonicMillis = services.clock::nowMillis)
-    private val repository = CoreLibraryRepository(store, services.scope, services.diagnostics, dispatchers.default)
+    private val repository: CoreLibraryRepository = CoreLibraryRepository(
+        store, services.scope, { id, typed -> secureVault.keepIfOpen(id, typed) }, services.diagnostics, dispatchers.default,
+    )
     private val linking: CoreICloudLinking? = build.iCloud?.let { apple ->
         CoreICloudLinking(
             client = CloudKitWebClient(
@@ -109,7 +111,7 @@ class CoreBackends(
         readConnections = ::connections,
     )
     override val sync: SyncController get() = coreSync
-    private val secureVault = CoreSecureVault(
+    private val secureVault: CoreSecureVault = CoreSecureVault(
         store = store,
         keyStore = LazyVaultKeyStore { keys },
         prompt = services.vaultAuthenticator,

@@ -19,6 +19,7 @@ import com.khm.snippets.android.testing.RealLibrary
 import com.khm.snippets.android.testing.realLibraryTest
 import com.khm.snippets.android.testing.value
 import com.khm.snippets.core.crypto.RecoveryKey
+import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.store.StoreResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -140,6 +141,44 @@ class CoreSecureVaultTest {
             h.vault.lock()
             save.await().value()
         }
+    }
+
+    /** The snippet became secure after the user had begun to type in it. */
+    @Test
+    fun textForASecuredSnippetGoesIntoTheVaultWhileThatIsOpen() = realLibraryTest { h ->
+        h.setUp()
+        val id = h.library.create(NewSnippet(name = "Mail", content = "seen")).value()
+        val base = h.library.snapshot.value.entry(id)!!.snippet
+        h.vault.makeSecure(id).value()
+        h.library.update(id, SnippetEdit(name = "Renamed", content = "typed while open"), base).value()
+        h.library.flush().value()
+        assertFalse("nothing in the clear", "typed while open" in h.diskText())
+        val copy = h.library.snapshot.value.entries.single { it.id != id }
+        assertTrue(copy.isSecure)
+        assertEquals("typed while open", h.vault.reveal(copy.id).value())
+        assertEquals("Renamed", h.library.snapshot.value.entry(id)!!.snippet.name)
+
+        // A copy to the clipboard opens the vault for itself alone.
+        h.vault.withBodyOnce(id, BodyPurpose.Copy) { h.library.update(id, SnippetEdit(content = "typed meanwhile"), base).value() }.value()
+        h.library.update(id, SnippetEdit(content = "typed while locked"), base).value()
+        for (text in listOf("typed meanwhile", "typed while locked")) {
+            assertEquals(false, h.library.snapshot.value.entry(LocalMerge.typedCopyId(id, text))?.isSecure)
+        }
+    }
+
+    @Test
+    fun unsavedTextOpensTheVaultWithoutItsEntry() = realLibraryTest { h ->
+        val id = h.secureSnippet()
+        val base = BodyBase(h.vault.bodyVersion(id)!!, h.library.snapshot.value.entry(id)!!.snippet)
+        h.library.delete(id).value()
+        h.vault.lock()
+        h.owner.answer = AuthResult.Cancelled
+        assertEquals(VaultResult.Cancelled, h.vault.unlock("Token"))
+        h.owner.answer = AuthResult.Success
+        h.vault.unlock("Token").value()
+        assertEquals(AuthReason.RevealSnippet("Token"), h.owner.requests.last())
+        h.vault.updateBody(id, "typed", base).value()
+        assertEquals("typed", h.vault.reveal(id).value())
     }
 
     @Test
