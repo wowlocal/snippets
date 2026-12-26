@@ -524,7 +524,7 @@ class SwiftEngineInteropTest {
                 for (member in members) {
                     val state = sync(member)
                     if (SWIFT_REFUSES_ITSELF in state) throw SwiftGivesUp("ended where Swift stops at its own evidence of a conflict copy")
-                    if (SWIFT_MISTAKES_A_COPY in state) throw SwiftGivesUp("ended where Swift takes an owed plain copy for a malformed conflict")
+                    if (SWIFT_MISTAKES_A_COPY in state) throw SwiftGivesUp("ended where Swift takes an owed copy for a malformed conflict")
                     check(state == "idle" || !compare && state == "waitingForVault") { "${member.name} is $state" }
                 }
                 // While a vault is locked, its device goes on offering what it cannot merge yet.
@@ -898,10 +898,11 @@ class SwiftEngineInteropTest {
          */
         const val SWIFT_REFUSES_ITSELF = "prepared conflict-copy evidence was malformed or unauthenticated"
         /**
-         * A demotion that met an edit left a plain copy to publish, and before that was done a
-         * new secure edit of the same snippet came. Swift hands its library both copies, which
-         * finds no losing version for the plain one. Swift devices alone do the same. Each record
-         * sent from here was checked (`assertSwiftTakes`), so none of them is what it calls malformed.
+         * It still owes the copy of an earlier conflict, a plain one or a secure one whose losing
+         * version has left the source, when a new secure edit of the same snippet conflicts. Swift
+         * hands its library both copies, which finds no losing version for the earlier one. Swift
+         * devices alone do the same. Each record sent from here was checked (`assertSwiftTakes`),
+         * so none of them is what it calls malformed.
          */
         const val SWIFT_MISTAKES_A_COPY = "an incoming secure conflict snapshot was malformed"
         const val SWIFT_NEVER_SETTLES = "ended where two Swift devices overwrite each other for ever"
