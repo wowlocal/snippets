@@ -7,12 +7,14 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.khm.snippets.android.data.LibraryRepository
+import com.khm.snippets.android.data.MonotonicClock
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.core.CoreKeywordAdvisor
 import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.feature.editor.EditorEffect
 import com.khm.snippets.android.feature.editor.EditorNotices
 import com.khm.snippets.android.feature.editor.EditorViewModel
+import com.khm.snippets.android.feature.editor.UnsavedTexts
 import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
 import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.platform.CaptureRisk
@@ -37,7 +39,9 @@ class EditorHarness(
     vaultOf: (SecureVault) -> SecureVault = { it },
     libraryOf: (LibraryRepository) -> LibraryRepository = { it },
 ) {
-    val clock = scope.testScheduler.monotonicClock()
+    private val awake = scope.testScheduler.monotonicClock()
+    private var asleepMillis = 0L
+    val clock = MonotonicClock { awake.nowMillis() + asleepMillis }
     val fakes = FakeBackends(scope.backgroundScope, clock)
     val vault = vaultOf(fakes.vault)
     private val library = libraryOf(fakes.library)
@@ -46,11 +50,18 @@ class EditorHarness(
     val presenter = RecoveryKeyPresenter()
     val operations = SnippetOperations(library, vault, resolver(), service, presenter, scope.backgroundScope)
     val notices = EditorNotices(fakes.settings, library, scope.backgroundScope)
+    val unsavedTexts = UnsavedTexts(library, vault, operations, notices, scope, clock)
     val capture = MutableStateFlow(CaptureRisk.None)
     val store = ViewModelStore()
     val effects = mutableListOf<EditorEffect>()
 
-    fun editor(id: UUID): EditorViewModel {
+    /** Deep sleep: the clock goes on, and no `delay` does. */
+    fun sleep(millis: Long) {
+        asleepMillis += millis
+    }
+
+    /** @param store Another one for an editor that opens while the last is still on its way out. */
+    fun editor(id: UUID, store: ViewModelStore = this.store): EditorViewModel {
         val factory = viewModelFactory {
             initializer {
                 EditorViewModel(
@@ -63,10 +74,11 @@ class EditorHarness(
                     clipboard = service,
                     time = FakeTimeFormatter(),
                     captureRisk = capture,
-                    appScope = scope,
                     clipboardStandIn = "[Clipboard content]",
                     isPlainTextLibrary = { false },
                     notices = notices,
+                    unsavedTexts = unsavedTexts,
+                    clock = clock,
                 )
             }
         }

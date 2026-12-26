@@ -26,6 +26,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import com.khm.snippets.core.crypto.DeterministicUuid
 import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.LocalMerge
 
 /**
  * Owns `Vault/vault.json`: the secure snippets, and the moves in and out of it
@@ -1407,9 +1408,12 @@ class SecureSnippetStore(
      * Keeps the body of [typed] as a secure conflict copy beside the record [id]: text that was
      * typed into an ordinary snippet which has moved into the vault since. Text that is there
      * already, in the record or in such a copy, is not added again.
+     *
+     * @param isOrdinary whether an id belongs to an ordinary snippet: such a copy may have been made
+     *   ordinary, and no id may be in both files.
      */
     @Throws(Failure::class, VaultSession.Failure::class, SnippetCrypto.Failure::class)
-    fun addTypedCopy(id: UUID, typed: Snippet) {
+    fun addTypedCopy(id: UUID, typed: Snippet, isOrdinary: (UUID) -> Boolean = { false }) {
         val document = requireDocument()
         val plaintext = Utf8.encode(typed.content)
         try {
@@ -1417,7 +1421,7 @@ class SecureSnippetStore(
                 val hash = SnippetCrypto.contentHash(plaintext, ring)
                 mutateVault { vault ->
                     requireSameVault(vault, document)
-                    if (vault.record(id)?.contentHash == hash) vault else vault.withTypedCopy(id, typed, plaintext, hash, ring)
+                    if (vault.record(id)?.contentHash == hash) vault else vault.withTypedCopy(id, typed, plaintext, hash, ring, isOrdinary)
                 }
             }
         } finally {
@@ -1465,9 +1469,22 @@ class SecureSnippetStore(
         return asConflictCopy(copyId, loser.shell, hash, sealed)
     }
 
-    /** The id comes from the text alone, so text that is offered again is the same copy. */
-    private fun VaultDocument.withTypedCopy(id: UUID, shell: Snippet, plaintext: ByteArray, hash: String, ring: SnippetCrypto.Keyring): VaultDocument {
-        val copyId = DeterministicUuid.make(id, "typed|$hash")
+    /**
+     * The id comes from the text alone, so text that is offered again is the same copy: the first id
+     * that is free or whose record still has this text. The user may have edited the one before.
+     */
+    private fun VaultDocument.withTypedCopy(
+        id: UUID,
+        shell: Snippet,
+        plaintext: ByteArray,
+        hash: String,
+        ring: SnippetCrypto.Keyring,
+        isOrdinary: (UUID) -> Boolean = { false },
+    ): VaultDocument {
+        val copyId = LocalMerge.typedCopyIds(id, hash).first { candidate ->
+            val existing = record(candidate)
+            if (existing != null) existing.contentHash == hash else !isOrdinary(candidate)
+        }
         if (record(copyId) != null) return this
         val sealed = SnippetCrypto.seal(plaintext, context(copyId, this), ring)
         return copy(records = records + asConflictCopy(copyId, shell.copy(updatedAt = now()), hash, sealed))
@@ -1479,7 +1496,8 @@ class SecureSnippetStore(
             requireSameVault(vault, typed.document)
             val shell = typed.base.shell
             val next = when {
-                contents.snippets.any { it.id == id } -> vault.withTypedCopy(id, shell, typed.plaintext, typed.hash, typed.ring)
+                contents.snippets.any { it.id == id } ->
+                    vault.withTypedCopy(id, shell, typed.plaintext, typed.hash, typed.ring) { copy -> contents.snippets.any { it.id == copy } }
                 // It may have come back since.
                 else -> withTyped(vault, id, typed) ?: vault.copy(
                     records = vault.records + VaultRecord(

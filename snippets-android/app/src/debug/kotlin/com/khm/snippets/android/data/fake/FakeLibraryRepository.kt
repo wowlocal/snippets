@@ -101,8 +101,13 @@ class FakeLibraryRepository(
                     true
                 }
                 id in secure -> {
-                    val copy = typed?.takeIf { !isKept }?.let { LocalMerge.typedCopy(id, it, store.now()) }
-                    if (copy != null && ordinaryIndex(copy.id) < 0) ordinary += copy
+                    typed?.takeIf { !isKept }?.let {
+                        val copyId = LocalMerge.typedCopyIds(id, it.content).first { copy ->
+                            val index = ordinaryIndex(copy)
+                            if (index >= 0) ordinary[index].content == it.content else copy !in secure
+                        }
+                        if (ordinaryIndex(copyId) < 0) ordinary += LocalMerge.typedCopy(id, it, store.now(), copyId)
+                    }
                     val record = secure.getValue(id)
                     val tags = edit.tags?.let { if (base == null) it else FieldMerge.mergeTags(base.tags, it, record.shell.tags, localWins = true) }
                     secure[id] = record.copy(shell = record.shell.edited(edit.copy(tags = tags), withContent = false))

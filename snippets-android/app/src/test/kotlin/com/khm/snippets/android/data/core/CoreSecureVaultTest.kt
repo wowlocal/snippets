@@ -21,6 +21,7 @@ import com.khm.snippets.android.testing.value
 import com.khm.snippets.core.crypto.RecoveryKey
 import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.store.StoreResult
+import com.khm.snippets.core.vault.VaultAuthenticationReason
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
@@ -164,6 +165,37 @@ class CoreSecureVaultTest {
         for (text in listOf("typed meanwhile", "typed while locked")) {
             assertEquals(false, h.library.snapshot.value.entry(LocalMerge.typedCopyId(id, text))?.isSecure)
         }
+    }
+
+    /** A copy or a backup opens the session for itself: text that comes then must not go through it, nor end it. */
+    @Test
+    fun aSessionOpenForOneOperationTakesNoTypedText() = realLibraryTest { h ->
+        val id = h.secureSnippet()
+        val typed = h.library.snapshot.value.entry(id)!!.snippet.copy(content = "typed meanwhile")
+        val isKept = h.vault.withOwnerOnce {
+            h.vault.session.withOneUseAuthentication(VaultAuthenticationReason.Copy("Token")) {
+                assertTrue(h.vault.session.isUnlocked)
+                h.vault.keepIfOpen(id, typed)
+            }
+        }
+        assertFalse(isKept)
+        assertEquals(listOf(id), h.library.snapshot.value.entries.map { it.id })
+        h.vault.unlock("Token").value()
+        assertTrue(h.vault.keepIfOpen(id, typed))
+    }
+
+    /** What the vault refused while it was open is offered again by its last lock, through the library. */
+    @Test
+    fun theLockWaitsForTextThatGoesThroughTheLibrary() = realLibraryTest { h ->
+        h.setUp()
+        val id = h.library.create(NewSnippet(name = "Mail", content = "seen")).value()
+        val base = h.library.snapshot.value.entry(id)!!.snippet
+        h.vault.makeSecure(id).value()
+        h.vault.addPreLockHook { h.library.update(id, SnippetEdit(content = "typed"), base).value() }
+        h.vault.lock(VaultLockCause.LeftApp)
+        assertTrue(h.vault.state.value is VaultState.Locked)
+        assertFalse("nothing in the clear", "typed" in h.library.exportableSnippets().value().map { it.content })
+        assertEquals(2, h.library.snapshot.value.entries.count { it.isSecure })
     }
 
     @Test

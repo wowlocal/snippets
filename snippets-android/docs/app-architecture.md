@@ -289,7 +289,11 @@ one `EncryptedBackupService` on one storage root, `noBackupFilesDir/Library`, la
 - **A change** is in the snapshot when the call returns. The editor hands text over after 300 ms
   without a keystroke, and after 2 s at the latest; the store writes it at once. `saveProblem` is
   set while accepted changes cannot be written: both screens show a banner until it is over.
-- **Leaving the foreground** (`AppContainer.onAppBackgrounded`): every open editor saves
+- **What the editors have not saved yet** is in `UnsavedTexts` (`feature.editor`), one `UnsavedText`
+  per snippet and in memory only. It outlives the screen, offers refused text again, and the next
+  editor of the snippet shows it. Times are measured with `AppContainer.clock`, which counts deep
+  sleep, and asked again in `onAppForegrounded`.
+- **Leaving the foreground** (`AppContainer.onAppBackgrounded`): all of that is saved
   (`PendingEdits`), the store flushes, the vault locks (after 2 s even if the disk does not answer),
   then `SyncSchedule.pushSoon` for a change that waits. Sync itself hears of it first and stops polling.
 - **The vault.** Nothing touches the session on the main thread; it blocks on files and on the

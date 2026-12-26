@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * What the banners of an editor say, until somebody has had the time to read it: the editor may be
@@ -32,11 +33,23 @@ class EditorNotices(private val settings: AppSettings, private val library: Libr
     /** Their editor is still open and shows them when the user comes back to it. */
     private val held = MutableStateFlow(emptySet<EditorNotice>())
 
-    /** @param isHeld the editor will show it itself, unless it is left before that: see [release]. */
-    fun raise(notice: EditorNotice, isHeld: Boolean) {
+    /** Which snippet an ordinary copy was typed for. In memory only, for the next editor: see [adopt]. */
+    private val typedFor = HashMap<EditorNotice, UUID>()
+
+    /**
+     * @param isHeld the editor will show it itself, unless it is left before that: see [release].
+     * @param snippet the one it is about.
+     */
+    fun raise(notice: EditorNotice, isHeld: Boolean, snippet: UUID? = null) {
+        if (snippet != null && notice is EditorNotice.KeptAsOrdinary) typedFor[notice] = snippet
         held.update { if (isHeld) it + notice else it - notice }
         scope.launch { settings.addEditorNotice(notice) }
     }
+
+    /** What nobody has read yet about [snippet]. Its editor holds it and shows it from now on. */
+    fun adopt(snippet: UUID): List<EditorNotice> = typedFor.filterValues { it == snippet }.keys
+        .filter { it is EditorNotice.KeptAsOrdinary && library.snapshot.value.entry(it.copyId)?.isSecure == false }
+        .also { notices -> held.update { it + notices } }
 
     fun release(notices: Collection<EditorNotice>) = held.update { it - notices.toSet() }
 
@@ -45,6 +58,7 @@ class EditorNotices(private val settings: AppSettings, private val library: Libr
 
     /** Released last: until it has been removed it must not look like one to tell. */
     private suspend fun forget(notice: EditorNotice) {
+        typedFor -= notice
         settings.removeEditorNotice(notice)
         release(listOf(notice))
     }
