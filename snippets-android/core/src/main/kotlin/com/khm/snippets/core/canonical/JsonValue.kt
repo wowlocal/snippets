@@ -148,6 +148,17 @@ sealed class JsonValue {
             else -> null
         }
 
+    /**
+     * A string as `JSONDecoder` reads it, which keeps a leading U+FEFF. For the local files
+     * whose Swift readers are `Codable`; [textOrNull] is for those that go through `CanonicalJSON`.
+     */
+    internal val decoderTextOrNull: String?
+        get() = when (this) {
+            is Text -> value
+            is Utf8 -> Utf8Codec.decodeKeepingByteOrderMark(bytes)
+            else -> null
+        }
+
     val arrayOrNull: List<JsonValue>? get() = (this as? Array)?.elements
 
     val objectOrNull: Map<String, JsonValue>? get() = (this as? Object)?.members

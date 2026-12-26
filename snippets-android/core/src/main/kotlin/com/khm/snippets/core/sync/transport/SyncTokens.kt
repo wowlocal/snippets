@@ -40,7 +40,7 @@ value class SyncCursor(val rawValue: String) {
             if (value !is JsonValue.Text && value !is JsonValue.Utf8) {
                 throw SyncTokenCodingFailure.Decoding("a sync cursor must be a string")
             }
-            val text = value.textOrNull ?: throw SyncTokenCodingFailure.Decoding("a sync cursor must be valid text")
+            val text = value.decoderTextOrNull ?: throw SyncTokenCodingFailure.Decoding("a sync cursor must be valid text")
             return SyncCursor(text)
         }
     }
@@ -94,7 +94,7 @@ private object OpaqueTokenJson {
         if (dataValue !is JsonValue.Text && dataValue !is JsonValue.Utf8) {
             throw SyncTokenCodingFailure.Decoding("$kind data must be a string")
         }
-        val text = dataValue.textOrNull ?: throw SyncTokenCodingFailure.Decoding("invalid $kind data")
+        val text = dataValue.decoderTextOrNull ?: throw SyncTokenCodingFailure.Decoding("invalid $kind data")
         return Base64Std.decodeCanonical(text) ?: throw SyncTokenCodingFailure.Decoding("invalid $kind data")
     }
 }
