@@ -209,7 +209,11 @@ class JournalDifferentialTest {
             Verdict.SWIFT_DELETES_UNSEEN to 6, Verdict.SWIFT_SKIPS_RECEIPT to 4,
             Verdict.SWIFT_RESENDS_COPY to 6,
         )
-        val chosen = wanted.flatMap { (verdict, count) -> results.indices.filter { results[it].verdict == verdict }.take(count) }
+        // Only one run is kept, so its answers alone have to lead to the same verdict.
+        val chosen = wanted.flatMap { (verdict, count) ->
+            results.indices.asSequence().filter { results[it].verdict == verdict }
+                .filter { compare(scripts[it], listOf(run[it])).verdict == verdict }.take(count).toList()
+        }
         val document = document(chosen.map { scripts[it] }, { String(it.canonicalBytes()) }) { position ->
             mapOf(
                 "verdict" to JsonPrimitive(results[chosen[position]].verdict.name),

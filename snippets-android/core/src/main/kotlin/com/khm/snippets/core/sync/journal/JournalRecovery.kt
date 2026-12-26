@@ -38,11 +38,12 @@ internal fun JournalDraft.resetWithinLibrary(
     discoverSecureCarriers: Boolean,
 ) {
     val before = HashMap(entries)
+    val arriving = arrivals
     resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers)
     transformEntries { entry ->
         val id = entry.desired.id
         // A reset that is repeated after a crash finds an empty base, and the facts here.
-        val known = confirmed.envelope(id) ?: before[id]?.preReviewMergeAncestor
+        val known = arrived(arriving, current[id]) ?: confirmed.envelope(id) ?: before[id]?.preReviewMergeAncestor
         val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
         entry.withReview(
             ancestor = current[id], known = true,
@@ -164,6 +165,7 @@ internal fun JournalDraft.reconcileReview(
 private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, deviceId: String, now: Double) {
     val prior = reviewed.preRecoveryConfirmedEnvelopes
     val before = HashMap(entries)
+    val arriving = arrivals
 
     if (prior != null) {
         resetForAccountChange(reviewed.envelopes, SyncBase(envelopes = prior), deviceId, now, true)
@@ -176,7 +178,8 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val id = entry.desired.id
         val ancestor = reviewed.envelope(id)
         when {
-            ancestor != null -> entry.withReview(ancestor, known = true, prior?.get(id), before[id]?.offered?.envelope)
+            ancestor != null ->
+                entry.withReview(ancestor, known = true, arrived(arriving, ancestor) ?: prior?.get(id), before[id]?.offered?.envelope)
             // Repair reviewed an intact library, so the absence of a record that was known
             // before is a fact. A recovered library leaves it unknown.
             prior != null && (id in before || id in prior) ->
@@ -185,6 +188,10 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         }
     }
 }
+
+/** The fetched version that is in the library as [local], when the base had no time to record it. */
+private fun arrived(arrivals: Map<UUID, SyncEnvelope>, local: SyncEnvelope?): SyncEnvelope? =
+    local?.let { arrivals[it.id] }?.takeIf { samePayload(it, local) }
 
 internal fun JournalDraft.markReviewed(envelopes: Collection<SyncEnvelope>, replacing: Boolean) {
     for (envelope in envelopes) {

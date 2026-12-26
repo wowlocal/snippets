@@ -298,6 +298,13 @@ class SyncJournalTest {
         assertEquals(old, journal.mergeAncestor(remote, confirmed), "not applied")
         assertEquals(setOf(id(3)), journal.expectingArrivals(listOf(envelope(id(3), 100))).arrivals.keys, "one round at a time")
         assertTrue(journal.settlingArrivals().isEmpty)
+
+        // The checkpoint is thrown away before it could record the arrival.
+        val reset = journal.reconciled(libraryOf(new), confirmed).prepareForSchedulerReset(libraryOf(new), confirmed, device, time(20.0), isRemoteCurrent = true)
+        assertEquals(new, reset.mergeAncestor(remote, SyncBase.EMPTY))
+        val repaired = journal.reconciled(libraryOf(new), confirmed)
+            .reconcileAfterReviewedLocalSnapshot(libraryOf(new), review(libraryOf(new)), device, time(20.0))
+        assertEquals(new, repaired.mergeAncestor(remote, SyncBase.EMPTY))
         assertSame(SyncJournal.EMPTY, SyncJournal.EMPTY.settlingArrivals())
     }
 

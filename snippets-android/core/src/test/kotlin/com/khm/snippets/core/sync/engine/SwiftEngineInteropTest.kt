@@ -293,6 +293,7 @@ class SwiftEngineInteropTest {
         private val meeting: Meeting,
         dispatcher: CoroutineDispatcher,
         private val nextId: () -> UUID,
+        private val note: (String) -> Unit,
     ) : Member {
         override val side = "kotlin"
         private val vault = TestVault.SHARED
@@ -309,8 +310,9 @@ class SwiftEngineInteropTest {
             fun reach() {
                 if (faults.offline) throw SyncTransportFailure.Unreachable("offline")
             }
-            beforeSubmit = { _, _ ->
+            beforeSubmit = { records, _ ->
                 reach()
+                note("  $name submits ${records.joinToString(transform = ::shown)}")
                 disk.step("submit") {}
             }
             afterSubmit = { reply ->
@@ -322,6 +324,17 @@ class SwiftEngineInteropTest {
                 reach()
                 disk.step("fetch") {}
             }
+            afterFetch = { page -> page.also { note("  $name fetches ${it.records.joinToString(transform = ::shown)}") } }
+        }
+
+        private fun shown(record: WireRecord): String {
+            val envelope = WireCodec.open(record, sealer)
+            val id = envelope.id.toString().takeLast(4)
+            val fields = envelope.fields ?: return "$id:deleted@${envelope.hlc}"
+            val text = contentOf(envelope)!!
+            val body = if (envelope.secure) "(${vault.reveal(vault.record(envelope.id, "").copy(sealed = text))})" else text
+            val carriers = envelope.x.keys.count(ConflictCopies::isContentConflictExtension)
+            return "$id:$body/${fields.name}@${envelope.hlc}" + if (carriers == 0) "" else "+$carriers"
         }
 
         override var isUnlocked: Boolean by library::isUnlocked
@@ -383,7 +396,9 @@ class SwiftEngineInteropTest {
         private var written = 0
         private var ids = 0
         private val members: List<Member> = List(1 + random.int(2)) {
-            KotlinMember("aaaaaaa${it + 1}", meeting, dispatcher) { UUID.fromString("00000000-0000-4000-8000-%012x".format(++ids)) }
+            KotlinMember(
+                "aaaaaaa${it + 1}", meeting, dispatcher, { UUID.fromString("00000000-0000-4000-8000-%012x".format(++ids)) }, ::note,
+            )
         } + List(1 + random.int(2)) { SwiftMember("bbbbbbb${it + 1}", case.tool, meeting) }
 
         /** Bodies that were written, and which of them somebody who saw them replaced or deleted since. */
@@ -487,7 +502,8 @@ class SwiftEngineInteropTest {
                     val state = sync(member)
                     check(state == "idle" || !compare && state == "waitingForVault") { "${member.name} is $state" }
                 }
-                quiet = if (meeting.submitted == before) quiet + 1 else 0
+                // While a vault is locked, its device goes on offering what it cannot merge yet.
+                quiet = if (meeting.submitted == before || !compare && it >= 6) quiet + 1 else 0
                 if (quiet == 2) return if (compare) compare(expected) else Unit
             }
             error("the devices never settle")
@@ -764,10 +780,10 @@ class SwiftEngineInteropTest {
         if (shown(ours.library) != shown(theirs.library) || ours.state != theirs.state) return false
         val pairs = ours.base.map(::envelope).filter { !it.deleted && ConflictCopies.hasValidConflictCopyIdentity(it) }
             .flatMapTo(HashSet()) { listOf(it.id, ConflictCopies.conflictCopyProvenance(it)!!.sourceId) }
-        val same = ourSends.zip(theirSends).takeWhile { it.first == it.second }.size
-        val different = ourSends.drop(same) + theirSends.drop(same) +
-            (ours.pending - theirs.pending.toSet()) + (theirs.pending - ours.pending.toSet())
-        return different.isNotEmpty() && different.all { envelope(it).id in pairs }
+        fun others(lines: List<String>) = lines.map { it.substringBefore('@') }.filter { envelope(it).id !in pairs }
+        fun otherEdges(traces: Traces) = traces.edges.filter { UUID.fromString(it) !in pairs }
+        return pairs.isNotEmpty() && others(ourSends) == others(theirSends) && others(ours.pending) == others(theirs.pending) &&
+            others(ours.base) == others(theirs.base) && others(ours.desired) == others(theirs.desired) && otherEdges(ours) == otherEdges(theirs)
     }
 
     /**

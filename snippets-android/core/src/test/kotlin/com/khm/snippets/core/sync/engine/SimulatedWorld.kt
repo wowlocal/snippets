@@ -161,7 +161,10 @@ internal class SimulatedWorld(
         init {
             library.onApplied = { envelopes -> for (envelope in envelopes) takeIn(envelope) }
             disk.afterStep = { step ->
-                if (step == "write:base.json") unrecorded.clear()
+                if (step == "write:base.json") {
+                    unrecorded.clear()
+                    unrecordedAcceptances.clear()
+                }
                 // From here the library remembers that it had them.
                 if (step == "library:sidecar") unrecorded.removeAll(freshCopies)
             }
@@ -226,11 +229,15 @@ internal class SimulatedWorld(
             val arrived = journal?.arrivals.orEmpty().keys
             for (id in unrecorded) (if (id in arrived) arrivedUnrecorded else adopted).add(id)
             unrecorded.clear()
+            adopted.addAll(unrecordedAcceptances)
+            unrecordedAcceptances.clear()
         }
 
         val arrivedUnrecorded = HashSet<UUID>()
 
-        fun accepted(ids: List<UUID>) = unrecorded.addAll(ids)
+        fun accepted(ids: List<UUID>) = unrecordedAcceptances.addAll(ids)
+
+        private val unrecordedAcceptances = HashSet<UUID>()
 
         fun kill() {
             forgetUnrecorded()
