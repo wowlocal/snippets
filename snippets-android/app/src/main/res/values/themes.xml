@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="Theme.Snippets.Platform" parent="android:Theme.Material.Light.NoActionBar" />
+
     <!-- Window theme only; all UI is drawn by Compose (see ui/theme/Theme.kt). -->
-    <style name="Theme.Snippets" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Snippets" parent="Theme.Snippets.Platform">
+        <item name="android:windowBackground">@color/window_background</item>
+        <!-- The splash theme says otherwise, and a flag set by a theme outlives what the app sets (`SystemBars`). -->
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 
     <!-- Insert Snippet floats over the calling app; its sheet brings its own scrim. -->
     <style name="Theme.Snippets.Translucent" parent="Theme.Snippets">
@@ -11,9 +17,10 @@
         <item name="android:windowDisablePreview">true</item>
     </style>
 
-    <style name="Theme.Snippets.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+    <style name="Theme.Snippets.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/window_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
         <item name="postSplashScreenTheme">@style/Theme.Snippets</item>
     </style>
 </resources>

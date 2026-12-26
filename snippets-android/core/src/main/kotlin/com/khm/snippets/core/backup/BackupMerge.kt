@@ -4,6 +4,7 @@ import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.clock.Hlc
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
+import com.khm.snippets.core.store.ImportPlanner
 import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.vault.KeyPresence
 import com.khm.snippets.core.vault.VaultDocument
@@ -169,6 +170,9 @@ object BackupMerge {
      *   `wrapPass` and `wrapCLI` are never imported. Unknown document keys are filled
      *   only when absent. Device-local conflict receipts in the backup are dropped.
      *
+     * The caller holds the library guard, so every lookup goes through an index: the cost is
+     * that of one pass over both files and the backup.
+     *
      * @param authoritativeOrdinaryRecovery the explicit recovery of a quarantined ordinary
      *   library: the backup's ordinary snippets replace [currentSnippets]. The vault half
      *   follows the rules above regardless.
@@ -201,22 +205,27 @@ object BackupMerge {
             }
         }
 
+        val plainById = existingPlain.firstBy { it.id }
+        val plainByKeyword = existingPlain.groupBy { keywordKey(it.keyword) }
+        val secureRecordsById = existingSecure.firstBy { it.id }
+        val secureRecordsByKeyword = existingSecure.groupBy { keywordKey(it.keyword) }
+
         val conflicts = ArrayList<Conflict>()
         for (snippet in incomingPlain) {
-            val secureById = existingSecure.firstOrNull { it.id == snippet.id }
+            val secureById = secureRecordsById[snippet.id]
             if (secureById != null) {
                 conflicts.add(Conflict.OrdinaryIdIsSecure(snippet.displayName, displayName(secureById)))
                 continue
             }
             val key = keywordKey(snippet.keyword)
-            val secureByKeyword = if (key.isEmpty()) null else existingSecure.firstOrNull { keywordKey(it.keyword) == key }
+            val secureByKeyword = if (key.isEmpty()) null else secureRecordsByKeyword[key]?.first()
             if (secureByKeyword != null) {
                 conflicts.add(Conflict.OrdinaryKeywordIsSecure(snippet.normalizedKeyword, displayName(secureByKeyword)))
                 continue
             }
-            val idMatch = existingPlain.firstOrNull { it.id == snippet.id }
+            val idMatch = plainById[snippet.id]
             if (idMatch != null && key.isNotEmpty()) {
-                val keywordMatch = existingPlain.firstOrNull { it.id != snippet.id && keywordKey(it.keyword) == key }
+                val keywordMatch = plainByKeyword[key]?.firstOrNull { it.id != snippet.id }
                 if (keywordMatch != null) {
                     conflicts.add(
                         Conflict.OrdinaryIdMatchesButKeywordIsTaken(
@@ -227,7 +236,7 @@ object BackupMerge {
             }
         }
         for (record in incoming?.records.orEmpty()) {
-            val ordinaryById = existingPlain.firstOrNull { it.id == record.id }
+            val ordinaryById = plainById[record.id]
             if (ordinaryById != null) {
                 conflicts.add(Conflict.SecureIdIsOrdinary(displayName(record), ordinaryById.displayName))
                 continue
@@ -235,20 +244,20 @@ object BackupMerge {
             val key = keywordKey(record.keyword)
             if (key.isEmpty()) continue
             val keyword = Snippet.sanitizedKeyword(record.keyword)
-            val ordinaryByKeyword = existingPlain.firstOrNull { keywordKey(it.keyword) == key }
+            val ordinaryByKeyword = plainByKeyword[key]?.first()
             if (ordinaryByKeyword != null) {
                 conflicts.add(Conflict.SecureKeywordIsOrdinary(keyword, ordinaryByKeyword.displayName))
                 continue
             }
-            val keywordMatch = existingSecure.firstOrNull { it.id != record.id && keywordKey(it.keyword) == key }
+            val keywordMatch = secureRecordsByKeyword[key]?.firstOrNull { it.id != record.id }
             if (keywordMatch != null) {
                 conflicts.add(Conflict.SecureKeywordIsTaken(displayName(record), keyword, displayName(keywordMatch)))
             }
         }
         if (conflicts.isNotEmpty()) throw BackupImportFailure.Conflicts(conflicts.take(MAXIMUM_REPORTED_CONFLICTS))
 
-        val mergedPlain = ArrayList(existingPlain)
-        for (snippet in incomingPlain) upsertBackupSnippet(snippet, mergedPlain)
+        // A JSON import files its records by the same three rules.
+        val mergedPlain = ImportPlanner.merge(incomingPlain, existingPlain)
 
         val mergedVault = when {
             incoming == null -> currentVault
@@ -265,14 +274,21 @@ object BackupMerge {
         importedClocks: Map<UUID, Hlc>,
     ): VaultDocument {
         val records = ArrayList(current.records)
+        val positions = HashMap<UUID, Int>(records.size * 2)
+        for ((index, record) in records.withIndex()) positions.putIfAbsent(record.id, index)
         for (record in incoming.records) {
-            val index = records.indexOfFirst { it.id == record.id }
+            val index = positions[record.id] ?: -1
             if (index >= 0 && sameBackupRecord(records[index], record)) continue
             val installed = record.copy(
                 updatedAt = maxOf(importDate, record.updatedAt),
                 hlc = importedClocks[record.id] ?: record.hlc,
             )
-            if (index >= 0) records[index] = installed else records.add(installed)
+            if (index >= 0) {
+                records[index] = installed
+            } else {
+                positions[record.id] = records.size
+                records.add(installed)
+            }
         }
         return current.copy(
             // This device's doors stay. The recovery wrap is portable and safe to fill;
@@ -289,19 +305,11 @@ object BackupMerge {
         updatedAt = if (snippet.updatedAt < snippet.createdAt) snippet.createdAt else snippet.updatedAt,
     )
 
-    private fun upsertBackupSnippet(incoming: Snippet, merged: MutableList<Snippet>) {
-        val sameId = merged.indexOfFirst { it.id == incoming.id }
-        if (sameId >= 0) {
-            merged[sameId] = incoming
-            return
-        }
-        val key = keywordKey(incoming.keyword)
-        val sameKeyword = if (key.isEmpty()) -1 else merged.indexOfFirst { keywordKey(it.keyword) == key }
-        if (sameKeyword >= 0) {
-            merged[sameKeyword] = incoming.copy(id = merged[sameKeyword].id, createdAt = merged[sameKeyword].createdAt)
-            return
-        }
-        merged.add(0, incoming)
+    // A damaged file can repeat an id; its first record counts.
+    private inline fun <T> List<T>.firstBy(id: (T) -> UUID): Map<UUID, T> {
+        val first = HashMap<UUID, T>(size * 2)
+        for (record in this) first.putIfAbsent(id(record), record)
+        return first
     }
 
     private fun keywordKey(keyword: String): String = SnippetTagging.filterKey(Snippet.sanitizedKeyword(keyword))

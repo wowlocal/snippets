@@ -3,6 +3,7 @@ package com.khm.snippets.android.feature.shared
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.ImportConflict
 import com.khm.snippets.android.data.LibraryError
+import com.khm.snippets.android.data.SaveProblem
 import com.khm.snippets.android.data.VaultError
 
 /** The sentence for a vault failure (screens-secure.md §9, D16). A cancellation never gets here. */
@@ -24,6 +25,7 @@ fun vaultErrorText(error: VaultError): UiText = when (error) {
     VaultError.NoRecoveryKey -> uiText(R.string.error_recovery_key_none)
     VaultError.RecoveryKeyMismatch -> uiText(R.string.error_recovery_key_mismatch)
     VaultError.SyncIsOn -> uiText(R.string.error_vault_sync_is_on)
+    VaultError.WriteFailed -> uiText(R.string.error_vault_write_failed)
     VaultError.SetupChanged, VaultError.Unknown -> uiText(R.string.error_generic)
 }
 
@@ -32,6 +34,7 @@ fun libraryErrorText(error: LibraryError): UiText = when (error) {
     LibraryError.NotFound -> uiText(R.string.error_snippet_missing)
     LibraryError.RecoveryRequired -> uiText(R.string.error_library_recovery_required)
     LibraryError.WriteFailed -> uiText(R.string.error_library_write_failed)
+    is LibraryError.VaultRefused -> vaultErrorText(error.error)
     LibraryError.EmptyImport -> uiText(R.string.error_import_empty)
     is LibraryError.ImportConflicts -> importConflictText(error.conflicts)
     LibraryError.ChangedSinceReview -> uiText(R.string.error_link_library_changed)
@@ -40,6 +43,16 @@ fun libraryErrorText(error: LibraryError): UiText = when (error) {
     LibraryError.UndoUnavailable,
     -> uiText(R.string.error_generic)
 }
+
+/** Why typed changes are not saved yet, for the banner that says so until they are. */
+fun saveProblemText(problem: SaveProblem): UiText = uiText(
+    when (problem) {
+        SaveProblem.Busy -> R.string.error_library_write_failed
+        SaveProblem.Storage -> R.string.error_library_storage
+        SaveProblem.FileUnreadable -> R.string.error_library_file_damaged
+        SaveProblem.NotWritable -> R.string.error_library_not_writable
+    },
+)
 
 /** `Import conflict: …` for one, a bulleted list for several (screens-settings-data.md §10.2). */
 fun importConflictText(conflicts: List<ImportConflict>): UiText {
@@ -57,6 +70,10 @@ private fun conflictText(conflict: ImportConflict): UiText = when (conflict) {
     is ImportConflict.KeywordIsTaken ->
         uiText(R.string.import_conflict_keyword_taken, conflict.incomingName, conflict.idMatchName, conflict.keyword, conflict.ownerName)
     is ImportConflict.SecureIdIsOrdinary -> uiText(R.string.import_conflict_secure_id, conflict.incomingName, conflict.ordinaryName)
+    is ImportConflict.KeywordBelongsToSecure ->
+        uiText(R.string.import_conflict_belongs_to_secure, conflict.keyword, conflict.secureName)
+    is ImportConflict.KeywordBelongsToOrdinary ->
+        uiText(R.string.import_conflict_belongs_to_ordinary, conflict.keyword, conflict.ordinaryName)
     is ImportConflict.SecureKeywordIsTaken ->
         uiText(R.string.import_conflict_secure_keyword, conflict.incomingName, conflict.keyword, conflict.ownerName)
 }

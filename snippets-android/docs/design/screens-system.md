@@ -183,12 +183,23 @@ Icons: `add`, `content_paste`, `search` on the adaptive shortcut background (`pr
 
 | Moment | Behaviour |
 |---|---|
-| Splash | `DESIGN.md` §5.5. Held only until the library store reports ready |
+| Splash | `DESIGN.md` §5.5. Held only until the library store and the settings are ready, 1.5 s at most; then the library shows its own loading state |
 | First run | Straight into `library` with the empty state `Your Library Is Empty` (`screens-library-editor.md` §2.4). No onboarding, no account screen, no sample content, no permission request |
 | Permissions | The app requests no runtime permission at any time. (No notifications are posted; QR scanning uses the Play services scanner without a camera permission.) |
 | Cold start | Always `library`; the open editor and the search are not restored after the process was killed and the task removed. Process death with the task alive restores the back stack (`DESIGN.md` §3.4) |
 | Keyboard | Never shown on launch, except through the `Search` shortcut |
 | One-time items | The swipe tip (after the first successful copy). Nothing else is ever shown once |
+| Changes an earlier run could not save *(Android)* | `dialog/unsaved-changes`, once the library is loaded, oldest copy first (below) |
+
+`dialog/unsaved-changes` (confirmation template, three buttons, tag `dialog.unsaved-changes`). A failed save leaves a copy of the library; the next launch offers it when it holds anything the library does not.
+
+| Part | Copy |
+|---|---|
+| Title | `Restore Unsaved Changes?` |
+| Message | `Snippets could not save the library on %1$s at %2$s. It kept a copy with %3$d snippet(s).` |
+| Second paragraph | `Restoring brings those changes back. Nothing you added since then is lost.` While the library is quarantined: `The library itself can’t be read. Restoring puts this copy in its place; the unreadable file is kept. Then choose Check Again.` |
+| Buttons | `Restore` · `Delete Copy` · `Not Now` (also back, outside tap, and content from outside) |
+| After | Snackbar `Restored your unsaved changes.` `Not Now` keeps the copy and asks again at the next launch. Error title `Couldn’t Restore Unsaved Changes`; the copy is kept |
 
 ---
 

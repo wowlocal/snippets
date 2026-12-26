@@ -18,7 +18,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.app.AppTheme
-import com.khm.snippets.android.app.LaunchOptionsReader
+import com.khm.snippets.android.app.BuildVariant
 import com.khm.snippets.android.feature.processtext.ProcessTextEffect
 import com.khm.snippets.android.feature.processtext.ProcessTextScreen
 import com.khm.snippets.android.feature.processtext.ProcessTextSurface
@@ -49,7 +49,7 @@ class ProcessTextActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setResult(Activity.RESULT_CANCELED)
-        container.applyLaunchOptions(LaunchOptionsReader.read(intent))
+        BuildVariant.onLaunch(application as SnippetsApplication, intent)
         container.resumedActivity.follow(this)
         setContent { Content() }
     }

@@ -92,7 +92,7 @@ class StoreImportTest {
 
         assertEquals(
             listOf(
-                ImportConflict.RepeatedId(plain(8).id),
+                ImportConflict.RepeatedId(plain(8).id, "Snippet 8", "Snippet 8"),
                 ImportConflict.RepeatedKeyword("Éa", "Snippet 8", "Snippet 9"),
             ),
             conflicts(plain(8), plain(8, keyword = "ea"), plain(9, keyword = "Éa")),

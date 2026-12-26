@@ -143,6 +143,9 @@ class LibraryStore(
 
     private var blankDraft: BlankDraft? = null
 
+    /** The reviewed links that were accepted: the id each review minted, and the id of the snippet it became. */
+    private val acceptedLinks = HashMap<UUID, UUID>()
+
     private val published = MutableStateFlow(LibraryState(LibraryPhase.LOADING, emptyList(), emptyList(), 0, null))
 
     val state: StateFlow<LibraryState> = published.asStateFlow()
@@ -229,14 +232,19 @@ class LibraryStore(
             secure = rows
             refreshShells()
             phase = if (quarantined) LibraryPhase.QUARANTINED else LibraryPhase.READY
-            snippets = frozen(found)
-            val distinct = if (quarantined) found else withDistinctIds(found)
-            if (distinct !== found) {
-                snippets = frozen(distinct)
-                didChangeMemory(urgent = true)
-            }
+            install(found)
+            if (snippets != found) didChangeMemory(urgent = true)
             publish()
         }
+    }
+
+    /**
+     * The one place that sets [snippets]. In a library that can be changed no id is there
+     * twice, whatever [next] came from. A quarantined one is shown as its file has it:
+     * nothing may be written yet, so [finishRecovery] repairs it.
+     */
+    private fun install(next: List<Snippet>) {
+        snippets = frozen(if (phase == LibraryPhase.READY) withDistinctIds(next) else next)
     }
 
     /**
@@ -267,16 +275,24 @@ class LibraryStore(
     // Changing
 
     /**
-     * Creates an enabled snippet without a keyword at the front of the library.
+     * Creates a snippet at the front of the library: enabled and without a keyword, unless a
+     * reviewed creation link brings one (then `isEnabled` is false, in the same step).
      *
      * With nothing in it, it is a blank draft: it is remembered so that asking again gives
      * the same one while it is still blank, and so that [discardBlankDraft] can take it out.
      */
-    suspend fun create(name: String = "", content: String = "", tags: List<String> = emptyList()): StoreResult<UUID> =
+    suspend fun create(
+        name: String = "",
+        content: String = "",
+        tags: List<String> = emptyList(),
+        keyword: String = "",
+        isEnabled: Boolean = true,
+    ): StoreResult<UUID> =
         change {
             val time = now()
-            val snippet = Snippet(name = name, keyword = "", content = content, tags = tags, createdAt = time, updatedAt = time)
-                .wellFormed()
+            val snippet = Snippet(
+                name = name, keyword = keyword, content = content, tags = tags, isEnabled = isEnabled, createdAt = time, updatedAt = time,
+            ).wellFormed()
             if (snippet.isBlankDraft) currentBlankDraft()?.let { return@change success(it.id) }
             history.willAct(snippets)
             blankDraft = if (snippet.isBlankDraft) BlankDraft(snippet.id, history.depth, history.top) else null
@@ -426,13 +442,9 @@ class LibraryStore(
     // Import, export and links
 
     /** What [importSnippets] would do now, or why it would refuse. Changes nothing. */
-    suspend fun previewImport(incoming: List<Snippet>): StoreResult<ImportPreview> = change {
-        refusable {
-            val imported = ImportPlanner.prepare(incoming, snippets, shells)
-            if (imported.isEmpty()) throw ImportPlanner.Refused(StoreFailure.EmptyImport)
-            val added = ImportPlanner.merge(imported, snippets).size - snippets.size
-            ImportPreview(imported.size, added, imported.size - added)
-        }
+    suspend fun previewImport(incoming: List<Snippet>): StoreResult<ImportPreview> = withImport(incoming) { imported ->
+        val added = ImportPlanner.merge(imported, snippets).size - snippets.size
+        ImportPreview(imported.size, added, imported.size - added)
     }
 
     /**
@@ -442,15 +454,31 @@ class LibraryStore(
      *
      * @return the number of incoming records.
      */
-    suspend fun importSnippets(incoming: List<Snippet>): StoreResult<Int> = change {
-        refusable {
-            val imported = ImportPlanner.prepare(incoming, snippets, shells)
-            if (imported.isEmpty()) throw ImportPlanner.Refused(StoreFailure.EmptyImport)
-            history.willAct(snippets)
-            commit(ImportPlanner.merge(imported, snippets))
-            imported.size
-        }
+    suspend fun importSnippets(incoming: List<Snippet>): StoreResult<Int> = withImport(incoming) { imported ->
+        history.willAct(snippets)
+        commit(ImportPlanner.merge(imported, snippets))
+        imported.size
     }
+
+    /**
+     * A [change] with [incoming] ready to be merged. A file may hold megabytes, so its own
+     * records are checked and normalized before the lock is taken; still in the order of
+     * the calls.
+     */
+    private suspend fun <T> withImport(incoming: List<Snippet>, block: (List<Snippet>) -> T): StoreResult<T> =
+        withContext(inOrder) {
+            val checked = refusable { ImportPlanner.check(incoming) }
+            memory.withLock {
+                notReady() ?: when (checked) {
+                    is StoreResult.Failure -> checked
+                    is StoreResult.Success -> refusable {
+                        ImportPlanner.checkAgainst(checked.value, snippets, shells)
+                        if (checked.value.isEmpty()) throw ImportPlanner.Refused(StoreFailure.EmptyImport)
+                        block(checked.value)
+                    }
+                }
+            }
+        }
 
     /** The ordinary snippets in storage order, for [com.khm.snippets.core.interchange.SnippetExport]. Never a secure one. */
     suspend fun exportableSnippets(): StoreResult<List<Snippet>> = change { success(snippets) }
@@ -461,17 +489,29 @@ class LibraryStore(
         }
 
     /** Reads a received link and finds what it would replace. Changes nothing. */
-    suspend fun reviewLink(url: String): StoreResult<LinkReview> = change {
-        val received = try {
-            SnippetDeepLink.receive(url, now)
-        } catch (failure: SnippetDeepLink.Failure) {
-            return@change failure(StoreFailure.InvalidLink(failure.error))
+    suspend fun reviewLink(url: String): StoreResult<LinkReview> {
+        // Somebody else wrote the link and may have made it long: nothing waits while it is read.
+        val parsed = withContext(dispatcher) {
+            try {
+                success(SnippetDeepLink.receive(url, now))
+            } catch (failure: SnippetDeepLink.Failure) {
+                failure(StoreFailure.InvalidLink(failure.error))
+            }
         }
+        return change {
+            when (parsed) {
+                is StoreResult.Failure -> parsed
+                is StoreResult.Success -> success(review(parsed.value))
+            }
+        }
+    }
+
+    private fun review(received: SnippetDeepLink.Received): LinkReview {
         val replaced = when (received.kind) {
             SnippetDeepLink.Kind.CREATION -> null
             SnippetDeepLink.Kind.SHARE -> SnippetLinkReview.replacementTarget(received.snippet, snippets)
         }
-        success(LinkReview(received.kind, received.staged, replaced))
+        return LinkReview(received.kind, received.staged, replaced)
     }
 
     /**
@@ -479,19 +519,29 @@ class LibraryStore(
      * A share link is refused with [StoreFailure.LinkReviewOutdated] unless it still
      * replaces exactly the record the review showed, or still none.
      *
+     * One review is stored once. Accepting it again (a double tap) changes nothing and gives
+     * the first answer, also when the snippet has since been edited, undone or deleted.
+     *
      * @return the id of the stored snippet.
      */
     suspend fun acceptLink(review: LinkReview): StoreResult<UUID> = change {
+        acceptedLinks[review.incoming.id]?.let { return@change success(it) }
+        val accepted = store(review)
+        if (accepted is StoreResult.Success) acceptedLinks[review.incoming.id] = accepted.value
+        accepted
+    }
+
+    private fun store(review: LinkReview): StoreResult<UUID> {
         // One step. Swift inserts the snippet and then sets its keyword, which is two.
         if (review.kind == SnippetDeepLink.Kind.CREATION) {
             history.willAct(snippets)
             commit(listOf(review.incoming) + snippets)
-            return@change success(review.incoming.id)
+            return success(review.incoming.id)
         }
         if (SnippetLinkReview.replacementTarget(review.incoming, snippets) != review.replaced) {
-            return@change failure(StoreFailure.LinkReviewOutdated)
+            return failure(StoreFailure.LinkReviewOutdated)
         }
-        refusable {
+        return refusable {
             val imported = ImportPlanner.prepare(listOf(review.incoming), snippets, shells)
             history.willAct(snippets)
             commit(ImportPlanner.merge(imported, snippets))
@@ -738,7 +788,12 @@ class LibraryStore(
             if (marker.exists()) return@withLock false
             if (phase == LibraryPhase.QUARANTINED) {
                 phase = LibraryPhase.READY
+                val candidate = snippets
+                install(candidate)
+                val isRepaired = snippets != candidate
+                if (isRepaired) didChangeMemory(urgent = true)
                 publish()
+                if (isRepaired) syncDelegate?.libraryDidChange(ChangeOrigin.LOCAL)
             }
             phase == LibraryPhase.READY
         }
@@ -747,7 +802,7 @@ class LibraryStore(
     private fun adoptCandidate(candidate: List<Snippet>, origin: ChangeOrigin) {
         history.clear()
         blankDraft = null
-        snippets = frozen(candidate)
+        install(candidate)
         generation += 1
         savedGeneration = generation
         publish()
@@ -843,7 +898,7 @@ class LibraryStore(
         if (phase == LibraryPhase.QUARANTINED) {
             primary.remember(found)
             history.clear()
-            snippets = frozen(found.snippets)
+            install(found.snippets)
             generation += 1
             savedGeneration = generation
             return true
@@ -862,7 +917,7 @@ class LibraryStore(
             // order stays, where Swift would write the library again to restore its own.
             val known = before.associateBy { it.id }
             val touched = found.snippets.filter { snippet -> known[snippet.id]?.let { LocalMerge.payloadEquals(it, snippet) } != true }
-            LocalMerge.resolveKeywordCollisions(found.snippets, touched.mapTo(HashSet()) { it.id }).first
+            withDistinctIds(LocalMerge.resolveKeywordCollisions(found.snippets, touched.mapTo(HashSet()) { it.id }).first)
         }
         primary.remember(found)
         val changed = merged != before
@@ -880,7 +935,7 @@ class LibraryStore(
     private fun adoptMerged(merged: List<Snippet>) {
         if (!isUnsaved) unsavedSince = monotonicMillis()
         history.rebase(snippets, merged)
-        snippets = frozen(merged)
+        install(merged)
         generation += 1
     }
 
@@ -978,7 +1033,7 @@ class LibraryStore(
         deleted: Set<UUID> = emptySet(),
         restored: Set<UUID> = emptySet(),
     ) {
-        snippets = frozen(next)
+        install(next)
         didChangeMemory(urgent)
         if (deleted.isNotEmpty()) syncDelegate?.userDidDeleteSnippets(deleted)
         if (restored.isNotEmpty()) syncDelegate?.userDidRestoreSnippets(restored)

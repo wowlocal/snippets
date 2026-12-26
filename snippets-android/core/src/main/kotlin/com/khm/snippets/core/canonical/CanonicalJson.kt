@@ -1,8 +1,8 @@
 package com.khm.snippets.core.canonical
 
 import com.khm.snippets.core.crypto.Utf8
+import com.khm.snippets.core.text.FoundationText
 import java.nio.charset.StandardCharsets
-import java.text.Normalizer
 
 /**
  * Deterministic JSON: exactly one byte sequence per value (`CanonicalJSON` in
@@ -124,7 +124,7 @@ object CanonicalJson {
         if (members.none { member -> member.bytes.any { it < 0 } }) return   // all ASCII: distinct keys are distinct
         val seen = HashSet<String>(members.size * 2)
         for (member in members) {
-            if (!seen.add(Normalizer.normalize(member.key, Normalizer.Form.NFC))) throw Failure.DuplicateKey(member.key)
+            if (!seen.add(FoundationText.nfc(member.key))) throw Failure.DuplicateKey(member.key)
         }
     }
 
@@ -301,7 +301,7 @@ object CanonicalJson {
         }
 
         private fun normalizedKey(key: String): String =
-            if (key.all { it.code < 0x80 }) key else Normalizer.normalize(key, Normalizer.Form.NFC)
+            FoundationText.nfc(key)
 
         private fun parseArray(depth: Int): JsonValue {
             index += 1  // '['

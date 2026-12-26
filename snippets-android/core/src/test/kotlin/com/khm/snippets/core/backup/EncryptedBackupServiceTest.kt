@@ -4,6 +4,7 @@ import com.khm.snippets.core.crypto.MacPbkdf2HmacSha512
 import com.khm.snippets.core.crypto.Pbkdf2HmacSha512
 import com.khm.snippets.core.crypto.filled
 import com.khm.snippets.core.vault.Components
+import com.khm.snippets.core.vault.FakeAuthenticator
 import com.khm.snippets.core.vault.KeyPresence
 import com.khm.snippets.core.vault.RealVault
 import com.khm.snippets.core.vault.SecureSnippetStore
@@ -73,6 +74,37 @@ class EncryptedBackupServiceTest {
         } finally {
             all.forEach { it.c.destroy() }
         }
+    }
+
+    /** The Android design asks before every import of secure snippets; Swift only when the key is here already. */
+    @Test fun anOwnerCheckAsksBeforeAKeyThatIsNotHereYetIsStored() = devices("owner-source", "owner-target") { (source, target) ->
+        source.c.createVault()
+        source.c.writeLibrary(snippet(1, content = "ordinary body"))
+        source.addSecure("Bank", "bank", "SECURE-BODY-9134")
+        val export = source.service.makeEncryptedBackup(password, fastIterations)
+        val asked = FakeAuthenticator(VaultAuthenticationResult.CANCELLED)
+        val service = EncryptedBackupService(target.c.store, target.host, EmptyCoroutineContext, EmptyCoroutineContext, ownerCheck = asked)
+
+        service.prepareImport(export.data, password).use { prepared ->
+            val refused = assertFailsWith<VaultSession.Failure.Authentication> { service.importPrepared(prepared) }
+            assertEquals(VaultAuthenticationResult.CANCELLED, refused.result)
+            assertFalse(target.c.scratch.vault.exists())
+            assertEquals(emptyList(), target.c.library())
+            assertEquals(null, target.c.store.document)
+
+            asked.result = VaultAuthenticationResult.SUCCESS
+            assertEquals(EncryptedBackupService.ImportResult(1, 1), service.importPrepared(prepared))
+            assertEquals(2, asked.count.get())
+
+            // Now the key is here: the session asks, and only the session.
+            service.importPrepared(prepared)
+            assertEquals(2, asked.count.get())
+            assertEquals(1, target.c.owner.count.get())
+        }
+        // Without secure snippets nobody is asked.
+        val plainOnly = EncryptedBackup.seal(listOf(snippet(5)), null, null, password, fastIterations)
+        service.prepareImport(plainOnly, password).use { service.importPrepared(it) }
+        assertEquals(2, asked.count.get())
     }
 
     // Export

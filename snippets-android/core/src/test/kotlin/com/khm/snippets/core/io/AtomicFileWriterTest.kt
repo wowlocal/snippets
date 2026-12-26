@@ -175,6 +175,21 @@ class AtomicFileWriterTest {
         }
     }
 
+    @Test
+    fun bytesThatAreAlreadyThereCanBeForcedWithoutWritingThem() {
+        AtomicFileWriter.write(byteArrayOf(1, 2, 3), library, tmpFolder)
+        val modified = library.lastModified()
+        Thread.currentThread().interrupt()
+        try {
+            AtomicFileWriter.synchronize(library)
+        } finally {
+            assertTrue(Thread.interrupted(), "the flag is the caller's")
+        }
+        assertContentEquals(byteArrayOf(1, 2, 3), library.readBytes())
+        assertEquals(modified, library.lastModified())
+        assertFailsWith<AtomicFileWriter.Failure.WriteFailed> { AtomicFileWriter.synchronize(File(root, "missing")) }
+    }
+
     /** `durableRemovalIsIdempotent` in `ReviewRegressionTests.swift`. */
     @Test
     fun durableRemovalIsIdempotent() {

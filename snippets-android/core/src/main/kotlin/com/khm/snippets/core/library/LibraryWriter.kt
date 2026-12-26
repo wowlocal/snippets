@@ -32,7 +32,8 @@ import java.util.UUID
  *   [Failure.Unreadable] and is never treated as empty, and never written over by
  *   [update]: the transform does not even run.
  * - **No-op suppression.** A transform whose result encodes to the bytes already on disk
- *   writes nothing and leaves the generation alone.
+ *   writes nothing and leaves the generation alone. The bytes are still forced: they may
+ *   be this app's own, from an attempt that failed after its rename.
  * - **Compare-and-swap.** Each attempt re-reads before writing and confirms after. With
  *   one process and the guard these checks fire only when something wrote the file
  *   without the guard; they then retry the transform against what it left (up to
@@ -169,14 +170,22 @@ class LibraryWriter(
      *
      * @param expectedDigest what the caller believed was on disk. Informational only: it
      *   decides [Outcome.foldedInForeignWrite], never whether the write proceeds.
+     * @param expectedSnippets the snippets [expectedDigest] stands for. While the file still has
+     *   that digest they are taken instead of decoding it again: reading back a large library
+     *   before every save is most of what the save costs on a phone.
      * @throws Failure.Busy, Failure.Unreadable, Failure.WriteFailed
      */
     @Throws(Failure::class)
-    fun update(lockTimeoutMillis: Long, expectedDigest: String?, transform: (Snapshot) -> List<Snippet>): Outcome {
+    fun update(
+        lockTimeoutMillis: Long,
+        expectedDigest: String?,
+        expectedSnippets: List<Snippet>? = null,
+        transform: (Snapshot) -> List<Snippet>,
+    ): Outcome {
         val held = guard.acquire(lockTimeoutMillis) ?: throw Failure.Busy()
         try {
             for (attempt in 1..MAXIMUM_ATTEMPTS) {
-                val current = read()
+                val current = current(expectedDigest, expectedSnippets)
                 val updated = transform(current)
                 val data = encode(updated)
                 val foldedIn = expectedDigest != null && expectedDigest != current.digest
@@ -184,6 +193,7 @@ class LibraryWriter(
                 // Nothing changed: no write, no generation, no observer event. Two synced
                 // devices would otherwise answer each other's identical writes forever.
                 if (current.sameBytes(data)) {
+                    synchronize()
                     return Outcome(current.snippets, current.digest, data, foldedIn, wrote = false, attempts = attempt)
                 }
 
@@ -204,6 +214,14 @@ class LibraryWriter(
         } finally {
             held.close()
         }
+    }
+
+    private fun current(expectedDigest: String?, expectedSnippets: List<Snippet>?): Snapshot {
+        val read = io.read(libraryFile)
+        if (expectedSnippets != null && read is FileRead.Bytes && SnippetLibraryCodec.digest(read.data) == expectedDigest) {
+            return Snapshot(expectedSnippets, expectedDigest, read.data, fileExisted = true)
+        }
+        return snapshotOf(read, now)
     }
 
     /**
@@ -228,6 +246,7 @@ class LibraryWriter(
                 val current = raw()
                 val foldedIn = expectedDigest != null && expectedDigest != current.digest
                 if (current.data != null && current.data.contentEquals(replacementData)) {
+                    synchronize()
                     return Outcome(replacement, replacementDigest, replacementData, foldedIn, wrote = false, attempts = attempt)
                 }
 
@@ -279,6 +298,14 @@ class LibraryWriter(
     private fun write(data: ByteArray) {
         try {
             io.writeAtomically(data, libraryFile, temporaryDirectory)
+        } catch (failure: IOException) {
+            throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE, failure)
+        }
+    }
+
+    private fun synchronize() {
+        try {
+            io.synchronize(libraryFile)
         } catch (failure: IOException) {
             throw Failure.WriteFailed(Failure.WriteFailed.Step.WRITE, failure)
         }

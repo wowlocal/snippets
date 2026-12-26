@@ -12,6 +12,7 @@ import com.khm.snippets.core.model.SnippetDisplayOrder
 import com.khm.snippets.core.model.SnippetTagging
 import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.text.SwiftStrings
+import com.khm.snippets.core.vault.VaultTimestamp
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.util.Collections
 import java.util.UUID
@@ -144,7 +145,7 @@ object ConflictCopies {
 
     // Names
 
-    private const val FIRST_GREGORIAN_MILLIS = -12_219_292_800_000.0   // 1582-10-15T00:00:00.000Z
+    private const val FIRST_COMMON_ERA_MILLIS = -62_135_769_600_000.0   // 0001-01-01T00:00:00.000Z, Foundation's distantPast
     private const val LAST_FOUR_DIGIT_MILLIS = 253_402_300_799_999.0   // 9999-12-31T23:59:59.999Z
 
     /**
@@ -154,50 +155,23 @@ object ConflictCopies {
      * is `00:00` and `59.9996` is `00:01`. No locale, time zone or runtime date library
      * is consulted.
      *
-     * @throws MergeFailure.UnrepresentableConflictDate outside 1582-10-15 00:00 to
+     * Dates before 1582-10-15 are Julian, as Foundation's calendar and `vault.json` have
+     * them ([VaultTimestamp]). They do occur: a record without a readable date gets
+     * `distantPast`, 0001-01-01, and refusing to name its losing version would stop sync
+     * for good.
+     *
+     * @throws MergeFailure.UnrepresentableConflictDate outside 0001-01-01 00:00 to
      *   9999-12-31 23:59 UTC and for a value that is not a number.
      */
     @Throws(MergeFailure::class)
     fun conflictStamp(updatedAt: Double): String {
         val millis = Math.floor((updatedAt + AppleTime.UNIX_EPOCH_OFFSET_SECONDS) * 1000.0 + 0.5)
         // Written so that not-a-number fails the test.
-        if (!(millis >= FIRST_GREGORIAN_MILLIS && millis <= LAST_FOUR_DIGIT_MILLIS)) {
+        if (!(millis >= FIRST_COMMON_ERA_MILLIS && millis <= LAST_FOUR_DIGIT_MILLIS)) {
             throw MergeFailure.UnrepresentableConflictDate()
         }
-        val minutes = Math.floorDiv(millis.toLong(), 60_000L)
-        val minuteOfDay = Math.floorMod(minutes, 1_440L).toInt()
-
-        // Days since 1970-01-01 to a proleptic Gregorian date, in 400-year eras that
-        // start on 1 March so the leap day is the last day of a year.
-        val shifted = Math.floorDiv(minutes, 1_440L) + 719_468L
-        val era = Math.floorDiv(shifted, 146_097L)
-        val dayOfEra = shifted - era * 146_097L
-        val yearOfEra = (dayOfEra - dayOfEra / 1_460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
-        val dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
-        val shiftedMonth = (5 * dayOfYear + 2) / 153
-        val day = dayOfYear - (153 * shiftedMonth + 2) / 5 + 1
-        val month = if (shiftedMonth < 10) shiftedMonth + 3 else shiftedMonth - 9
-        val year = yearOfEra + era * 400 + (if (month <= 2) 1 else 0)
-
-        val out = StringBuilder(20)
-        appendPadded(out, year, 4)
-        out.append('-')
-        appendPadded(out, month, 2)
-        out.append('-')
-        appendPadded(out, day, 2)
-        out.append(' ')
-        appendPadded(out, (minuteOfDay / 60).toLong(), 2)
-        out.append(':')
-        appendPadded(out, (minuteOfDay % 60).toLong(), 2)
-        out.append(" UTC")
-        return out.toString()
-    }
-
-    // ASCII digits whatever the device locale is.
-    private fun appendPadded(out: StringBuilder, value: Long, width: Int) {
-        val digits = value.toString()
-        repeat(width - digits.length) { out.append('0') }
-        out.append(digits)
+        val stamp = VaultTimestamp.string(updatedAt)   // yyyy-MM-ddTHH:mm:ss.SSSZ
+        return "${stamp.substring(0, 10)} ${stamp.substring(11, 16)} UTC"
     }
 
     /**

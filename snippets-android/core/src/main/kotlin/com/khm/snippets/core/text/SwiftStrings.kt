@@ -28,19 +28,36 @@ internal object SwiftStrings {
     }
 
     /**
-     * Whether [index] is a `Character` boundary of [text]. Walks from the start only when
-     * the neighbours could belong to one cluster.
+     * Whether [index] is a `Character` boundary of [text]. Walks from the start when the
+     * neighbours could belong to one cluster, so ask a [BoundaryWalk] for more than one index.
      */
-    fun isCharacterBoundary(text: String, index: Int): Boolean {
-        if (index <= 0 || index >= text.length) return index == 0 || index == text.length
-        val before = text[index - 1].code
-        val after = text[index].code
-        if (before < FIRST_COMBINING_UNIT && after < FIRST_COMBINING_UNIT) {
-            return !(before == '\r'.code && after == '\n'.code)
+    fun isCharacterBoundary(text: String, index: Int): Boolean = BoundaryWalk(text).isBoundary(index)
+
+    /**
+     * Answers [isBoundary] for indices that never go back, in one walk over [text] for all
+     * of them together. A cluster can only be found from its start, so asking for each
+     * index alone would walk the text once per question.
+     */
+    class BoundaryWalk(private val text: String) {
+
+        /** A boundary, and the furthest one known. */
+        private var boundary = 0
+        private var lastAsked = 0
+
+        fun isBoundary(index: Int): Boolean {
+            require(index >= lastAsked) { "the walk only goes forward" }
+            lastAsked = index
+            if (index <= 0 || index >= text.length) return index == 0 || index == text.length
+            val before = text[index - 1].code
+            val after = text[index].code
+            if (before < FIRST_COMBINING_UNIT && after < FIRST_COMBINING_UNIT) {
+                if (before == '\r'.code && after == '\n'.code) return false
+                if (index > boundary) boundary = index
+                return true
+            }
+            while (boundary < index) boundary = FoundationText.nextCharacterBoundary(text, boundary)
+            return boundary == index
         }
-        var boundary = 0
-        while (boundary < index) boundary = FoundationText.nextCharacterBoundary(text, boundary)
-        return boundary == index
     }
 
     /**
@@ -51,10 +68,13 @@ internal object SwiftStrings {
     fun containsNormalized(text: String, needle: String): Boolean {
         if (needle.isEmpty() || needle.length > text.length) return false
         var from = 0
+        // Two walks: the end of one hit can lie behind the start of the next.
+        val starts = BoundaryWalk(text)
+        val ends = BoundaryWalk(text)
         while (true) {
             val found = text.indexOf(needle, from)
             if (found < 0) return false
-            if (isCharacterBoundary(text, found) && isCharacterBoundary(text, found + needle.length)) return true
+            if (starts.isBoundary(found) && ends.isBoundary(found + needle.length)) return true
             from = found + 1
         }
     }

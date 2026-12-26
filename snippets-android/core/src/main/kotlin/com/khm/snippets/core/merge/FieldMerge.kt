@@ -93,24 +93,22 @@ object FieldMerge {
         val localSet = localKeys.toHashSet()
         val remoteSet = remoteKeys.toHashSet()
 
-        fun spelling(key: String): String? {
-            val preferredIndex = preferredKeys.indexOf(key)
-            if (preferredIndex >= 0) return preferred[preferredIndex]
-            val otherIndex = otherKeys.indexOf(key)
-            return if (otherIndex >= 0) other[otherIndex] else null
-        }
+        // The first spelling of each key, the preferred side's before the other's.
+        val spellings = HashMap<String, String>()
+        for (index in preferred.indices) spellings.putIfAbsent(preferredKeys[index], preferred[index])
+        for (index in other.indices) spellings.putIfAbsent(otherKeys[index], other[index])
 
         val ordered = ArrayList<String>(base.size + local.size + remote.size)
         // Kept: in the ancestor and on both sides, in the ancestor's order.
         for (index in base.indices) {
             val key = baseKeys[index]
-            if (key in localSet && key in remoteSet) ordered.add(spelling(key) ?: base[index])
+            if (key in localSet && key in remoteSet) ordered.add(spellings[key] ?: base[index])
         }
         val added = HashSet<String>()
         for (key in localKeys) if (key !in baseSet) added.add(key)
         for (key in remoteKeys) if (key !in baseSet) added.add(key)
         for (key in added.sortedWith(FoundationText.order)) {
-            ordered.add(spelling(key) ?: continue)
+            ordered.add(spellings[key] ?: continue)
         }
         return SnippetTagging.normalizedTags(ordered)
     }

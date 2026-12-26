@@ -25,6 +25,12 @@ sealed interface ImportConflict {
     /** A secure entry of a backup uses a keyword that belongs to another entry here. */
     data class SecureKeywordIsTaken(val incomingName: String, val keyword: String, val ownerName: String) : ImportConflict
 
+    /** An ordinary entry of a backup uses a keyword of a secure one here. */
+    data class KeywordBelongsToSecure(val keyword: String, val secureName: String) : ImportConflict
+
+    /** A secure entry of a backup uses a keyword of an ordinary one here. */
+    data class KeywordBelongsToOrdinary(val keyword: String, val ordinaryName: String) : ImportConflict
+
     companion object {
         const val MAXIMUM_REPORTED = 8
     }

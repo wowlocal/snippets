@@ -45,7 +45,11 @@ class LibraryQuarantineMarker(
      */
     @Throws(IOException::class)
     fun write(requestedReviewId: UUID? = null, newId: () -> UUID = UUID::randomUUID): UUID {
-        reviewId()?.let { return it }
+        reviewId()?.let { known ->
+            // The attempt that wrote it may have failed before its last force.
+            io.synchronize(file)
+            return known
+        }
         val identity = requestedReviewId ?: newId()
         io.writeAtomically(Utf8.encode(Uuids.lowercase(identity) + "\n"), file, temporaryDirectory)
         return identity

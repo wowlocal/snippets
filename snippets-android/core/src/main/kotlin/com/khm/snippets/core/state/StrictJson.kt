@@ -160,16 +160,19 @@ internal class StrictObject(value: JsonValue, private val path: String, allowed:
 
         fun fail(kind: StrictDecodeFailure.Kind, path: String): Nothing = throw StrictDecodeFailure(kind, path)
 
-        /** Strict JSON: no trailing comma, no duplicate key, valid UTF-8, nothing after the value. */
+        /**
+         * Strict JSON: no trailing comma, no duplicate key, valid UTF-8, nothing after the
+         * value. Keys and texts are `JSONDecoder`'s, so a leading U+FEFF is part of them.
+         */
         fun parseDocument(data: ByteArray): JsonValue = try {
-            CanonicalJson.parse(data)
+            CanonicalJson.parse(data, keysAsFoundationReadsThem = false)
         } catch (_: CanonicalJson.Failure) {
             fail(StrictDecodeFailure.Kind.NOT_JSON, "")
         }
 
         fun text(value: JsonValue, path: String): String {
             if (value !is JsonValue.Text && value !is JsonValue.Utf8) fail(StrictDecodeFailure.Kind.WRONG_TYPE, path)
-            return value.textOrNull ?: fail(StrictDecodeFailure.Kind.INVALID_VALUE, path)
+            return value.decoderTextOrNull ?: fail(StrictDecodeFailure.Kind.INVALID_VALUE, path)
         }
     }
 }

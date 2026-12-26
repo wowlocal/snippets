@@ -38,6 +38,21 @@ internal object SwiftSemantics {
 
     // Dictionaries
 
+    /** [storedKey] for many keys of one map: that function looks at every key of the map each time. */
+    private class KeyIndex(private val map: Map<String, JsonValue>) {
+        private val spellings = HashMap<String, String>(map.size * 2)
+
+        init {
+            for (key in map.keys) add(key)
+        }
+
+        fun add(key: String) {
+            spellings.putIfAbsent(FoundationText.nfc(key), key)
+        }
+
+        fun stored(key: String): String? = if (map.containsKey(key)) key else spellings[FoundationText.nfc(key)]
+    }
+
     /** The key of [map] that Swift would find for [key], or `null`. */
     fun storedKey(map: Map<String, JsonValue>, key: String): String? {
         if (map.containsKey(key)) return key
@@ -74,10 +89,12 @@ internal object SwiftSemantics {
         preferFirst: Boolean,
     ): LinkedHashMap<String, JsonValue> {
         val merged = LinkedHashMap(first)
+        val keys = KeyIndex(merged)
         for ((key, value) in second) {
-            val stored = storedKey(merged, key)
+            val stored = keys.stored(key)
             if (stored == null) {
                 merged[key] = value
+                keys.add(key)
             } else if (!preferFirst) {
                 merged[stored] = value
             }
@@ -95,8 +112,9 @@ internal object SwiftSemantics {
             }
             return true
         }
+        val keys = KeyIndex(second)
         for ((key, value) in first) {
-            val other = get(second, key) ?: return false
+            val other = keys.stored(key)?.let(second::get) ?: return false
             if (!valuesEqual(value, other)) return false
         }
         return true

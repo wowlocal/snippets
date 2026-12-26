@@ -9,7 +9,7 @@ import java.util.UUID
 sealed class ImportConflict {
 
     /** Two records of the file have one id. */
-    data class RepeatedId(val id: UUID) : ImportConflict() {
+    data class RepeatedId(val id: UUID, val firstName: String, val secondName: String) : ImportConflict() {
         override fun toString() = "RepeatedId"
     }
 
@@ -53,11 +53,20 @@ object ImportPlanner {
      * @throws Refused with every conflict found in the file, or else with the library.
      */
     internal fun prepare(incoming: List<Snippet>, ordinary: List<Snippet>, secureShells: List<Snippet>): List<Snippet> {
-        refuse(conflictsWithin(incoming))
-        val imported = incoming.map(::normalized)
-        refuse(conflictsWith(imported, ordinary, secureShells))
+        val imported = check(incoming)
+        checkAgainst(imported, ordinary, secureShells)
         return imported
     }
+
+    /** The part of [prepare] that looks at the file alone, for a caller that does it before it takes a lock. */
+    internal fun check(incoming: List<Snippet>): List<Snippet> {
+        refuse(conflictsWithin(incoming))
+        return incoming.map(::normalized)
+    }
+
+    /** The rest of [prepare]. */
+    internal fun checkAgainst(imported: List<Snippet>, ordinary: List<Snippet>, secureShells: List<Snippet>) =
+        refuse(conflictsWith(imported, ordinary, secureShells))
 
     private fun refuse(conflicts: List<ImportConflict>) {
         if (conflicts.isEmpty()) return
@@ -66,10 +75,12 @@ object ImportPlanner {
 
     private fun conflictsWithin(incoming: List<Snippet>): List<ImportConflict> {
         val conflicts = ArrayList<ImportConflict>()
-        val ids = HashSet<UUID>()
+        val byId = HashMap<UUID, Snippet>()
         val byKeyword = HashMap<String, Snippet>()
         for (snippet in incoming) {
-            if (!ids.add(snippet.id)) conflicts.add(ImportConflict.RepeatedId(snippet.id))
+            byId.putIfAbsent(snippet.id, snippet)?.let {
+                conflicts.add(ImportConflict.RepeatedId(snippet.id, it.displayName, snippet.displayName))
+            }
             val key = keywordKey(snippet)
             if (key.isEmpty()) continue
             val first = byKeyword.putIfAbsent(key, snippet) ?: continue

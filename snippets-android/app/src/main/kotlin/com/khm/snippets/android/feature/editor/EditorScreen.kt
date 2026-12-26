@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -26,7 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -45,9 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,11 +52,11 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.feature.shared.AppDialogHost
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.resolve
+import com.khm.snippets.android.ui.components.ErrorBanner
 import com.khm.snippets.android.ui.components.SecureCopyCountdown
 import com.khm.snippets.android.ui.components.SnippetsIconButton
 import com.khm.snippets.android.ui.components.SnippetsSnackbarHost
 import com.khm.snippets.android.ui.components.TestTags
-import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.theme.Dimens
@@ -140,7 +136,7 @@ fun EditorScreen(
                 ),
         ) {
             if (countdown != null) SecureCopyCountdown(state = countdown, onClearNow = onClearClipboardNow)
-            state.saveError?.let { SaveErrorBanner(it.resolve()) }
+            state.saveError?.let { ErrorBanner(it.resolve(), EditorTags.SAVE_ERROR) }
             val bottom = padding.calculateBottomPadding() + Dimens.formSectionGap
             if (isTwoPane) {
                 EditorForm(state, draft, actions, focus, bottom)
@@ -272,27 +268,5 @@ private fun EditorTabs(selected: EditorTab, onSelect: (EditorTab) -> Unit, hasWa
                 }
             },
         )
-    }
-}
-
-/** The save-error banner (§6.7): `errorContainer`, assertive. */
-@Composable
-private fun SaveErrorBanner(message: String) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(EditorTags.SAVE_ERROR)
-            .semantics { liveRegion = LiveRegionMode.Assertive },
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Dimens.marginCompact, vertical = Spacing.m),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Glyph(SnippetsIcon.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-            Spacer(Modifier.width(Spacing.m))
-            Text(text = message, style = MaterialTheme.typography.bodyMedium)
-        }
     }
 }

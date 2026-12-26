@@ -211,8 +211,9 @@ object RemoteApplication {
         val needKey = HashSet<UUID>(activeSources)
         needKey.addAll(activeCopies)
         val vault = library.vault
+        val records = recordsById(vault)
         for (envelope in applicable.values) {
-            if (needsAuthentication(envelope, isCopy = envelope.id in secureCopyIds, vault)) needKey.add(envelope.id)
+            if (needsAuthentication(envelope, envelope.id in secureCopyIds, vault, records)) needKey.add(envelope.id)
         }
         if (needKey.isNotEmpty() && keyringFor(vault, key) == null) {
             deferred.addAll(needKey)
@@ -315,18 +316,20 @@ object RemoteApplication {
         }
 
         val vault = library.vault
+        val records = recordsById(vault)
         val variants = variantsOf(applicable)
+        val applicableById = applicable.associateBy { it.id }
         for (variant in variants.values) {
             // Provenance is public metadata. An ordinary or deleted record on a copy id is
             // accepted only from a caller that compares both records before it writes.
-            val occupant = applicable.firstOrNull { it.id == variant.copyId } ?: continue
+            val occupant = applicableById[variant.copyId] ?: continue
             if (occupant.secure && !occupant.deleted) continue
             if (variant.sourceId !in expectedPrimary || variant.copyId !in expectedPrimary) {
                 throw LibrarySyncFailure(Problem.REMOTE_CONFLICT_MALFORMED)
             }
         }
         val unauthenticated = refusing(Problem.REMOTE_CONFLICT_MALFORMED) {
-            applicable.filter { needsAuthentication(it, isSecureConflictCopy(it), vault) }
+            applicable.filter { needsAuthentication(it, isSecureConflictCopy(it), vault, records) }
         }
         val keyring = if (variants.isEmpty() && unauthenticated.isEmpty()) null else keyringFor(vault, key) ?: return allDeferred()
         checkEvidence(preparedEvidence, variants, heldCopyIntents, keyring, vault, everyIntentNeedsVault = true)
@@ -366,7 +369,7 @@ object RemoteApplication {
                 Scope.APPLICABLE -> when {
                     !isUnstampedLive(envelope) || vault == null -> work.file(envelope)
                     // Only the sidecar learns the stamp; the vault record is already exact.
-                    isUnstampedEcho(envelope, vault) -> work.applied.add(LibraryProjection.stamped(envelope, vault.kid))
+                    isUnstampedEcho(envelope, vault, records) -> work.applied.add(LibraryProjection.stamped(envelope, vault.kid))
                     else -> work.file(LibraryProjection.stamped(envelope, vault.kid))
                 }
             }
@@ -625,8 +628,15 @@ object RemoteApplication {
     private fun isUnstampedLive(envelope: SyncEnvelope): Boolean =
         envelope.secure && !envelope.deleted && SwiftSemantics.get(envelope.x, VAULT_KEY_ID) == null
 
-    private fun isUnstampedEcho(envelope: SyncEnvelope, vault: VaultDocument): Boolean =
-        vault.record(envelope.id)?.let {
+    /** The first record of each id, as [VaultDocument.record] finds it. */
+    private fun recordsById(vault: VaultDocument?): Map<UUID, VaultRecord> {
+        val records = HashMap<UUID, VaultRecord>()
+        for (record in vault?.records.orEmpty()) records.putIfAbsent(record.id, record)
+        return records
+    }
+
+    private fun isUnstampedEcho(envelope: SyncEnvelope, vault: VaultDocument, records: Map<UUID, VaultRecord>): Boolean =
+        records[envelope.id]?.let {
             LibraryProjection.matchesExactLegacyUnstampedSecurePrimary(envelope, it, vault.kid)
         } == true
 
@@ -634,11 +644,16 @@ object RemoteApplication {
      * Whether the body of [envelope] has to be opened before it is filed. Not for an exact
      * echo of what the vault holds: that was authenticated when it was installed.
      */
-    private fun needsAuthentication(envelope: SyncEnvelope, isCopy: Boolean, vault: VaultDocument?): Boolean {
+    private fun needsAuthentication(
+        envelope: SyncEnvelope,
+        isCopy: Boolean,
+        vault: VaultDocument?,
+        records: Map<UUID, VaultRecord>,
+    ): Boolean {
         if (!isCopy && !isUnstampedLive(envelope)) return false
-        val record = vault?.record(envelope.id)
-        if (isCopy && (record == null || !LibraryProjection.matchesExactSecurePrimary(envelope, record, vault.kid))) return true
-        return isUnstampedLive(envelope) && (vault == null || !isUnstampedEcho(envelope, vault))
+        val record = records[envelope.id]
+        if (isCopy && (vault == null || record == null || !LibraryProjection.matchesExactSecurePrimary(envelope, record, vault.kid))) return true
+        return isUnstampedLive(envelope) && (vault == null || !isUnstampedEcho(envelope, vault, records))
     }
 
     private fun keyringFor(vault: VaultDocument?, key: VaultKey): SnippetCrypto.Keyring? = when {

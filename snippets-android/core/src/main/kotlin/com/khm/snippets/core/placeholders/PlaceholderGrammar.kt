@@ -30,6 +30,12 @@ internal object PlaceholderGrammar {
     const val OFFSET_MAGNITUDE = 100_000
     const val MAXIMUM_ATTRIBUTES = 3
 
+    /**
+     * No body with more `Character`s than this is a placeholder, except the compact form:
+     * the longest keyword, a space and the longest attribute text. (`"FORMAT"` is shorter.)
+     */
+    private const val BODY_CHARACTERS = 8 + 1 + ATTRIBUTE_TEXT_CHARACTERS
+
     enum class TemporalKind(val keyword: String) { DATE("date"), TIME("time"), DATETIME("datetime") }
 
     class Offset(val value: Int, val unit: DateRenderer.Unit)
@@ -90,20 +96,25 @@ internal object PlaceholderGrammar {
     fun parse(body: String, isAvailableLocale: (String) -> Boolean): Parsed? {
         if (body == "clipboard") return Parsed.Clipboard
         if (!body.startsWith("date") && !body.startsWith("time")) return null
-        // As written, not normalized: the format goes to the date formatter scalar for
-        // scalar, and every delimiter is an ASCII character that nothing else equals.
-        val characters = FoundationText.characters(body)
-
         for (kind in TemporalKind.entries) {
             val keyword = kind.keyword
             if (body == keyword) return Parsed.Temporal(kind, null, null, emptyList())
-            if (!startsWith(characters, keyword)) continue
-            val rest = characters.subList(keyword.length, characters.size)
-
-            if (rest[0] == ":") {
-                val format = join(rest, 1, rest.size)
+            // The compact form may have any length and is ASCII throughout, so units are
+            // `Character`s. A colon that carries a mark is no delimiter, and is not ASCII either.
+            if (body.length > keyword.length && body[keyword.length] == ':' && body.startsWith(keyword)) {
+                val format = body.substring(keyword.length + 1)
                 return if (isCompactFormat(format)) Parsed.Temporal(kind, format, null, emptyList()) else null
             }
+        }
+        // As written, not normalized: the format goes to the date formatter scalar for
+        // scalar, and every delimiter is an ASCII character that nothing else equals. A
+        // longer body is refused here, before every one of its characters becomes a string.
+        val characters = FoundationText.charactersUpTo(body, BODY_CHARACTERS) ?: return null
+
+        for (kind in TemporalKind.entries) {
+            val keyword = kind.keyword
+            if (!startsWith(characters, keyword)) continue
+            val rest = characters.subList(keyword.length, characters.size)
             if (rest[0] != " ") continue
 
             // Old Raycast exports wrote `{date "…"}`. A body of exactly `date "` reads its

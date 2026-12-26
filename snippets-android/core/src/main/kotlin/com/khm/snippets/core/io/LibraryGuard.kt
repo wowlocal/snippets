@@ -28,9 +28,18 @@ class LibraryGuard private constructor() {
 
     private val permit = Semaphore(1, true)
 
-    /** A held lock. Closing it more than once is harmless. */
+    /**
+     * A held lock, and the proof of holding it: a function that needs the caller to hold
+     * this guard takes one and checks it with [requireHeldBy]. Closing it more than once is
+     * harmless.
+     */
     inner class Held internal constructor() : Closeable {
         private val released = AtomicBoolean(false)
+
+        internal val guard: LibraryGuard get() = this@LibraryGuard
+
+        /** `false` once it was closed, whoever holds the guard then. */
+        val isActive: Boolean get() = !released.get()
 
         override fun close() {
             if (released.compareAndSet(false, true)) permit.release()
@@ -39,6 +48,14 @@ class LibraryGuard private constructor() {
 
     /** Thrown by [withLock] when the lock could not be taken in time. Nothing ran. */
     class Busy : IOException("the library is busy")
+
+    /**
+     * Refuses a [held] that was closed or belongs to another root's guard: the bearer does
+     * not hold this one, even if somebody else does.
+     */
+    fun requireHeldBy(held: Held) {
+        require(held.guard === this && held.isActive) { "the library guard must be held by the caller" }
+    }
 
     /** `true` while some caller holds the lock. For assertions and diagnostics only. */
     val isHeld: Boolean

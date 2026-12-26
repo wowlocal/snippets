@@ -154,26 +154,49 @@ object AtomicFileWriter {
     }
 
     /**
-     * Forces a directory's entries to storage, the fence after a rename or a removal.
-     *
-     * The only way to do this on the JVM is a `FileChannel`, which gives up when the
-     * thread is interrupted. An interrupt must not turn a completed rename into a failed
-     * fence, so the flag is set aside, the force is repeated if an interrupt lands in
-     * the middle of it, and the flag is restored for the caller.
+     * The fences of [write] for a file that already holds the wanted bytes. An earlier
+     * attempt may have moved them into place and failed before the last force, and then
+     * finding them there is not yet proof that they survive a power loss.
      */
+    @Throws(Failure::class)
+    fun synchronize(file: File) {
+        try {
+            force(file.toPath())
+        } catch (failure: IOException) {
+            throw Failure.WriteFailed(failure)
+        }
+        synchronizeDirectory(parentOf(file))
+    }
+
+    /** Forces a directory's entries to storage, the fence after a rename or a removal. */
     @Throws(Failure.DirectorySyncFailed::class)
     fun synchronizeDirectory(directory: File) {
+        try {
+            force(directory.toPath())
+        } catch (failure: IOException) {
+            throw Failure.DirectorySyncFailed(directory.path, failure)
+        }
+    }
+
+    /**
+     * Forces a file or a directory by its path.
+     *
+     * The only way to do this to a directory on the JVM is a `FileChannel`, which gives up
+     * when the thread is interrupted. An interrupt must not turn a completed rename into a
+     * failed fence, so the flag is set aside, the force is repeated if an interrupt lands in
+     * the middle of it, and the flag is restored for the caller.
+     */
+    @Throws(IOException::class)
+    private fun force(path: Path) {
         var interrupted = false
         try {
             while (true) {
                 if (Thread.interrupted()) interrupted = true
                 try {
-                    FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
+                    FileChannel.open(path, StandardOpenOption.READ).use { it.force(true) }
                     return
                 } catch (_: ClosedByInterruptException) {
                     // The flag is set again; the next round clears it and forces once more.
-                } catch (failure: IOException) {
-                    throw Failure.DirectorySyncFailed(directory.path, failure)
                 }
             }
         } finally {

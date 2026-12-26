@@ -13,7 +13,6 @@ import com.khm.snippets.core.text.FoundationText
 import com.khm.snippets.core.wire.BlobSealer
 import com.khm.snippets.core.wire.SyncEnvelope
 import java.security.MessageDigest
-import java.text.Normalizer
 import java.util.UUID
 
 /**
@@ -159,7 +158,7 @@ object GitPlainSnippetFile {
      */
     fun slug(text: String): String {
         val source = StringBuilder()
-        val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
+        val decomposed = FoundationText.nfd(text)
         var index = 0
         while (index < decomposed.length) {
             val scalar = decomposed.codePointAt(index)

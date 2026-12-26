@@ -60,6 +60,12 @@ internal class ProcessIo : DurableFileIo {
         afterWrite(destination)
     }
 
+    /** Changes nothing, so it is no mutation; [afterWrite] stands for the last force of a write here too. */
+    override fun synchronize(file: File) {
+        if (isDead) throw IOException("the process is dead")
+        afterWrite(file)
+    }
+
     override fun removeDurably(file: File) = mutate { Files.deleteIfExists(file.toPath()) }
 
     override fun moveAside(source: File, destination: File) = mutate { Files.move(source.toPath(), destination.toPath()) }

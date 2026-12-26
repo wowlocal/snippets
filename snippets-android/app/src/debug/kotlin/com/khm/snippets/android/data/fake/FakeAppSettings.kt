@@ -17,6 +17,7 @@ class FakeAppSettings(
     private val currentAppearance = MutableStateFlow(appearance)
     private val currentHints = MutableStateFlow(hints)
 
+    override val isLoaded: StateFlow<Boolean> = MutableStateFlow(true)
     override val appearance: StateFlow<AppearanceSettings> = currentAppearance.asStateFlow()
     override val hints: StateFlow<HintSettings> = currentHints.asStateFlow()
 
