@@ -449,6 +449,69 @@ class StorePersistenceTest {
         assertTrue(store.isLibraryQuarantined)
     }
 
+    private fun StoreFixture.keptAside() = entriesOf(sandbox.locations.root).filter { it.startsWith("snippets.json.") }
+        .map { File(sandbox.locations.root, it).readText() }
+
+    /** The marker without a file: the library is gone. */
+    private suspend fun StoreFixture.openedWithoutItsFile(): LibraryStore {
+        LibraryQuarantineMarker(sandbox.locations).write()
+        Files.deleteIfExists(sandbox.library.toPath())
+        return opened()
+    }
+
+    @Test fun aDamagedLibraryStartsEmptyAndIsKept() = storeTest("empty-damaged") { f ->
+        f.damage()
+        val store = f.opened()
+        assertFalse(store.state.value.isMissing)
+        assertEquals(LibraryStore.EmptyStart.STARTED, store.startEmptyLibrary().value())
+        assertTrue(f.sandbox.library.exists() && f.disk().isEmpty())
+        assertEquals(LibraryPhase.QUARANTINED, store.state.value.phase, "Check Again owns the unlock")
+        assertTrue("{not-a-library" in f.keptAside())
+        // Damaged once more before it was checked: that one is kept as well.
+        Files.write(f.sandbox.library.toPath(), "{another".toByteArray())
+        assertEquals(LibraryStore.EmptyStart.STARTED, store.startEmptyLibrary().value())
+        assertTrue(f.keptAside().containsAll(listOf("{not-a-library", "{another")))
+    }
+
+    /** Whatever was there when the user was asked: what can be read now is never replaced. */
+    @Test fun aLibraryThatCameBackIsNotReplacedByAnEmptyOne() = storeTest("empty-back") { f ->
+        suspend fun check(store: LibraryStore) {
+            f.seed(plain(1))
+            val bytes = f.sandbox.library.readBytes()
+            assertEquals(LibraryStore.EmptyStart.LIBRARY_IS_BACK, store.startEmptyLibrary().value())
+            assertEquals(listOf(plain(1)), store.ordinary)
+            assertTrue(bytes.contentEquals(f.sandbox.library.readBytes()))
+            assertTrue(store.isLibraryQuarantined)
+        }
+        check(f.openedWithoutItsFile())
+        f.damage()
+        check(f.opened())
+    }
+
+    @Test fun aDamagedFileThatCameBackIsAskedAboutFirst() = storeTest("empty-damaged-back") { f ->
+        val store = f.openedWithoutItsFile()
+        assertTrue(store.state.value.isMissing)
+        f.damage()
+        assertEquals(LibraryStore.EmptyStart.DAMAGED_FILE_IS_BACK, store.startEmptyLibrary().value())
+        assertEquals("{not-a-library", f.sandbox.library.readText())
+        assertFalse(store.state.value.isMissing)
+        assertEquals(LibraryStore.EmptyStart.STARTED, store.startEmptyLibrary().value(), "the user was told about that one")
+        assertTrue("{not-a-library" in f.keptAside())
+    }
+
+    @Test fun startingEmptyIsRefusedWhenItCannotBeSavedOrIsNotNeeded() = storeTest("empty-refused") { f ->
+        f.seed(plain(1))
+        assertEquals(StoreFailure.RecoveryNotRequired, f.opened().startEmptyLibrary().reason())
+        assertEquals(listOf(plain(1)), f.disk())
+        f.damage()
+        val io = ProcessIo()
+        val store = f.opened(io)
+        io.beforeWrite = { throw IOException("full") }
+        assertIs<StoreFailure.WriteFailed>(store.startEmptyLibrary().reason())
+        assertFalse(f.sandbox.library.exists())
+        assertTrue(store.isLibraryQuarantined)
+    }
+
     @Test fun aFailedRecoveryLeavesTheQuarantinedLibraryAlone() = storeTest("recovery-fails") { f ->
         f.damage()
         val io = ProcessIo()

@@ -2,6 +2,7 @@ package com.khm.snippets.android.data.core
 
 import com.khm.snippets.android.data.Deletion
 import com.khm.snippets.android.data.ImportConflict
+import com.khm.snippets.android.data.EmptyStart
 import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.LibraryRepository
@@ -150,6 +151,17 @@ class CoreLibraryRepository(
     override suspend fun checkRecovery(snippets: List<Snippet>): Outcome<Int, LibraryError> = store.checkRecoveryCandidate(snippets).toOutcome()
 
     override suspend fun recoverWith(snippets: List<Snippet>): Outcome<Int, LibraryError> = changing { store.replaceQuarantinedLibrary(snippets) }
+
+    override suspend fun startEmpty(): Outcome<EmptyStart, LibraryError> = when (val result = changing { store.startEmptyLibrary() }) {
+        is Outcome.Failure -> result
+        is Outcome.Success -> Outcome.Success(
+            when (result.value) {
+                LibraryStore.EmptyStart.STARTED -> EmptyStart.Started
+                LibraryStore.EmptyStart.LIBRARY_IS_BACK -> EmptyStart.LibraryIsBack
+                LibraryStore.EmptyStart.DAMAGED_FILE_IS_BACK -> EmptyStart.DamagedFileIsBack
+            },
+        )
+    }
 
     override suspend fun unsavedLibraries(): List<UnsavedLibrary> =
         store.unsavedCopies().map { UnsavedLibrary(AppleTime.fromUnixMillis(it.savedAtMillis), it.snippets.size, it) }

@@ -731,7 +731,11 @@ class SwiftEngineInteropTest {
         /** @return whether the script goes on. */
         suspend fun round(device: String, faults: Faults): Boolean {
             ms += 1 + random.int(5_000)
-            val results = worlds.map { it.sync(device, AppleTime.fromUnixMillis(ms), faults) }
+            val results = worlds.map { it.sync(device, AppleTime.fromUnixMillis(ms), faults) }.toMutableList()
+            if (faults.acceptAtMost != null && saysWhatWasPutOff(results[0].traces, results[1].traces)) {
+                case.events += SWIFT_SAYS_SYNCED
+                results[1] = Round(results[1].traces.copy(state = results[0].traces.state), results[1].backend)
+            }
             case.log += "$device syncs, $faults: ${results[0].traces.state}"
             case.events += "${results[0].traces.state}${if (faults == Faults()) "" else " with a fault"}"
             if (results[0].traces.edges.isNotEmpty()) case.events += "an open conflict"
@@ -797,7 +801,14 @@ class SwiftEngineInteropTest {
     }
 
     /**
-     * A known difference (`refreshed` and `reconcileEdges` in `ConflictOrdering.kt`): the backend
+     * A known difference (`SyncEngine.end`): the backend put off a part of the batch. Swift says
+     * "synced" all the same; this side says that it is not, and tries again. Nothing else differs.
+     */
+    private fun saysWhatWasPutOff(ours: Traces, theirs: Traces): Boolean =
+        ours.state == "offline" && theirs.state == "idle" && ours.pending.isNotEmpty()
+
+    /**
+     * Another one (`refreshed` and `reconcileEdges` in `ConflictOrdering.kt`): the backend
      * already has a live version of a conflict copy. Swift publishes the pair in order once more,
      * the first version of the copy included; this side sends what has changed. Only what was
      * sent of such a pair may differ, and with it a clock; never what a library shows.
@@ -823,7 +834,7 @@ class SwiftEngineInteropTest {
     }
 
     /**
-     * Another one (`sourceRelease` in `JournalIntent.kt`): the source of an open
+     * A third (`sourceRelease` in `JournalIntent.kt`): the source of an open
      * conflict was deleted elsewhere before its release. Swift publishes the frozen live
      * version over that deletion; this side confirms the deletion.
      */
@@ -837,7 +848,7 @@ class SwiftEngineInteropTest {
 
     @Test fun liveDifferential() = live(
         "differential", count("SCRIPTS", 400),
-        listOf("idle", "offline with a fault", "needsAttention with a fault", "an open conflict", "a conflict copy", "a deletion"),
+        listOf("idle", "offline with a fault", SWIFT_SAYS_SYNCED, "needsAttention with a fault", "an open conflict", "a conflict copy", "a deletion"),
     ) { index, case ->
         engineTest(seconds = 120) {
             // The fakes mark only the first page of a snapshot as one, and an engine stops at that; so no paged ones here.
@@ -906,6 +917,7 @@ class SwiftEngineInteropTest {
          */
         const val SWIFT_MISTAKES_A_COPY = "an incoming secure conflict snapshot was malformed"
         const val SWIFT_NEVER_SETTLES = "ended where two Swift devices overwrite each other for ever"
+        const val SWIFT_SAYS_SYNCED = "Swift says synced with a part put off"
         const val SWIFT_RESENDS = "ended where Swift orders a conflict pair again that the backend has"
         const val SWIFT_BRINGS_BACK = "ended where Swift brings back a deleted source"
 

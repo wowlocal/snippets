@@ -177,10 +177,11 @@ class SyncEngineTest {
         val id = UUID.randomUUID()
         device.library.put(envelope(id, "a"))
         transport.configure { rejectRecords[id] = SyncRejection.RateLimited(1.0) }
-        engine.sync()
+        assertEquals(SyncEngineState.Offline(device.clock.time + 1), engine.sync())
         assertNull(engine.confirmedBase.envelope(id))
         transport.configure { rejectRecords = mutableMapOf() }
-        engine.sync()
+        device.clock.time += 1
+        assertIdle(engine.sync())
         assertNotNull(engine.confirmedBase.envelope(id))
     }
 

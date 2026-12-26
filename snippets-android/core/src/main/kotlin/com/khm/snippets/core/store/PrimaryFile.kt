@@ -1,5 +1,6 @@
 package com.khm.snippets.core.store
 
+import com.khm.snippets.core.codec.SnippetLibraryCodec
 import com.khm.snippets.core.library.LibraryWriter
 import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
@@ -61,6 +62,28 @@ internal class PrimaryFile(private val writer: LibraryWriter) {
     fun replaceQuarantined(replacement: List<Snippet>, lockTimeoutMillis: Long) = refusing {
         val outcome = writer.replaceQuarantinedPrimary(replacement, lockTimeoutMillis, known.digest)
         known = Known(outcome.snippets, outcome.digest)
+    }
+
+    /**
+     * An empty library, but only where there is none.
+     *
+     * @param replacesDamaged also in place of one that cannot be read; its bytes are kept beside it.
+     * @return `false` when there is a file, and it stays as it is.
+     */
+    @Throws(Refused::class)
+    fun startEmpty(replacesDamaged: Boolean, lockTimeoutMillis: Long): Boolean = refusing {
+        val outcome = writer.replaceQuarantinedPrimaryIf(emptyList(), lockTimeoutMillis, known.digest) { data ->
+            replacesDamaged && !isReadable(data)
+        } ?: return@refusing false
+        known = Known(outcome.snippets, outcome.digest)
+        true
+    }
+
+    private fun isReadable(data: ByteArray): Boolean = try {
+        SnippetLibraryCodec.decode(data)
+        true
+    } catch (_: SnippetLibraryCodec.Unreadable) {
+        false
     }
 
     /**

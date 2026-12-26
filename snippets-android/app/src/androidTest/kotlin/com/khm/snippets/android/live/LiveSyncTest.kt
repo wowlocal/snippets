@@ -22,8 +22,10 @@ import com.khm.snippets.android.data.VaultWait
 import com.khm.snippets.android.feature.git.GitTags
 import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.sync.SyncTags
+import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import java.io.File
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -380,11 +382,58 @@ class LiveSyncTest {
         }
     }
 
-    private fun LiveApp.loseLibrary() {
+    @Test
+    fun aDamagedLibraryFileIsKeptAndEverythingIsFetchedAgain() {
+        val repository = GitHost.newRepository()
+        LiveApp(rule).use { app ->
+            app.createLibrary(repository)
+            app.write("Token", "s3cret", isSecure = true)
+            app.write("One", "one")
+            app.sync()
+            app.loseLibrary { it.writeText("{damaged") }
+            app.startEmpty("Start Empty and Fetch from Sync")
+            app.waitUntil("everything is back") { app.state() is SyncState.Idle && app.entries().size == 2 }
+            assertEquals(listOf("one", "s3cret"), app.bodies())
+            app.write("Two", "two")
+            app.sync()
+            app.launch()
+            assertEquals("nothing was deleted anywhere", listOf("one", "s3cret", "two"), app.bodies())
+            assertTrue(app.root.listFiles()!!.any { it.name.startsWith("snippets.json.corrupt-") && it.readText() == "{damaged" })
+        }
+    }
+
+    /** Nobody comes to the front in a process that WorkManager started, and its next attempt runs in the same one. */
+    @Test
+    fun workOpensALibraryThatDidNotOpenWhenTheProcessStarted() {
+        val repository = GitHost.newRepository()
+        LiveApp(rule).use { app ->
+            app.createLibrary(repository)
+            app.sync()
+            val before = repository.commits()
+            app.write("Late", "typed before leaving")
+            runBlocking { app.container.library.flush() }
+            app.stop()
+            runBlocking { app.diagnostics.deleteAll() }
+            app.prepare(isLocked = true)
+            app.waitUntil("it could not be opened") { app.diagnostics.events.any { it is DiagnosticEvent.StorageFailure } }
+            assertEquals(LibraryAvailability.Loading, app.container.library.snapshot.value.availability)
+            app.disk.isLocked = false
+            assertTrue(runBlocking { app.backends.runSyncTask(SyncTask.PushChanges) })
+            assertEquals(LibraryAvailability.Ready, app.container.library.snapshot.value.availability)
+            assertTrue(repository.commits() > before)
+        }
+    }
+
+    /** The process ends here. */
+    private fun LiveApp.stop() {
         leave()
         disk.isFull = true
         container.appScope.cancel()
-        assertTrue(File(root, "snippets.json").delete())
+    }
+
+    private fun LiveApp.loseLibrary(damage: (File) -> Unit = { assertTrue(it.delete()) }) {
+        stop()
+        damage(File(root, "snippets.json"))
         launch()
         waitForText(LibraryTags.EMPTY_AREA + TestTags.Empty.TITLE, "Library Recovery Required")
     }

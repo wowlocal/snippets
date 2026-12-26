@@ -237,13 +237,29 @@ class LibraryWriter(
      *   replacement does not read back), Failure.WriteFailed
      */
     @Throws(Failure::class)
-    fun replaceQuarantinedPrimary(replacement: List<Snippet>, lockTimeoutMillis: Long, expectedDigest: String?): Outcome {
+    fun replaceQuarantinedPrimary(replacement: List<Snippet>, lockTimeoutMillis: Long, expectedDigest: String?): Outcome =
+        replaceQuarantinedPrimaryIf(replacement, lockTimeoutMillis, expectedDigest) { true }!!
+
+    /**
+     * [replaceQuarantinedPrimary], unless there is a primary that [mayReplace] wants to keep: it is
+     * asked with the bytes, under the lock. A missing one is always replaced.
+     *
+     * @return `null` when the primary was kept. Nothing was written then.
+     */
+    @Throws(Failure::class)
+    fun replaceQuarantinedPrimaryIf(
+        replacement: List<Snippet>,
+        lockTimeoutMillis: Long,
+        expectedDigest: String?,
+        mayReplace: (ByteArray) -> Boolean,
+    ): Outcome? {
         val held = guard.acquire(lockTimeoutMillis) ?: throw Failure.Busy()
         try {
             val replacementData = encode(replacement)
             val replacementDigest = SnippetLibraryCodec.digest(replacementData)
             for (attempt in 1..MAXIMUM_ATTEMPTS) {
                 val current = raw()
+                if (current.data != null && !mayReplace(current.data)) return null
                 val foldedIn = expectedDigest != null && expectedDigest != current.digest
                 if (current.data != null && current.data.contentEquals(replacementData)) {
                     synchronize()

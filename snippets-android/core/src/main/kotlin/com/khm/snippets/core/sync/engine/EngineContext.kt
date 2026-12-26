@@ -70,10 +70,29 @@ internal class EngineContext(
 
     /** Whether the journal has something for the backend that is not [heldBack], and nothing held is in front of it. */
     suspend fun hasUnsentChanges(): Boolean {
+        val held = heldNow()
+        return compute { journal.entries.keys.any { it !in held } || journal.conflictDependencies.keys.any { it !in held } }
+    }
+
+    /** [heldBack] and what the backend refused for its size, with every record that is behind one of them. */
+    private suspend fun heldNow(): Set<UUID> {
         val held = heldBack().keys + held.value.keys
+        // The source of a conflict also when it is confirmed as it is and only goes out once more, without the losing version.
+        return held + journal.conflictDependencies.filterValues { edge ->
+            edge.requirements.values.any { !it.isAccepted && it.copyId in held }
+        }.keys
+    }
+
+    /**
+     * Whether something [round] knew of, or made of what it fetched, is neither confirmed nor held,
+     * whatever the backend answered. What the user did since is not meant: the next round has its
+     * own time.
+     */
+    suspend fun isLeftOver(round: RoundOutcome): Boolean {
+        val held = heldNow()
         return compute {
-            journal.entries.keys.any { it !in held } || journal.conflictDependencies.any { (sourceId, edge) ->
-                sourceId !in held && edge.requirements.values.none { !it.isAccepted && it.copyId in held }
+            journal.entries.values.map { it.desired }.any {
+                it.id !in held && (it.id in round.refused || it.id in round.changed || sameVersion(it, round.known[it.id]))
             }
         }
     }

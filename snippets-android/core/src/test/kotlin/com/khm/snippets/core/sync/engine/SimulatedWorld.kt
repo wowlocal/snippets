@@ -286,7 +286,11 @@ internal class SimulatedWorld(
             faults.dieAt?.let { disk.dieAt(it, faults.dieAfter) }
             return try {
                 val running = engine()
-                if (faults.cancelAtCall == null) running.sync(bypassingBackoff = true) else cancelled(running)
+                val state = if (faults.cancelAtCall == null) running.sync(bypassingBackoff = true) else cancelled(running)
+                // Whatever the faults: "synced" is said only when everything is, except what is named.
+                val wasTyping = faults.typeDuringSubmit || faults.typeDuringFetch || faults.typeBeforeApply
+                if (state is SyncEngineState.Idle && !wasTyping) check(!running.hasUnsentChanges()) { "$name says synced and has $journal" }
+                state
             } catch (death: ProcessDeath) {
                 log("$name dies in it, after ${disk.log.takeLast(3)}")
                 kill()
