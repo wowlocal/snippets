@@ -14,6 +14,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -110,19 +111,22 @@ class EditorNoticeFlowTest {
         rule.onNodeWithTag(TestTags.SECURE_REVEAL).performClick()
         app.waitFor(TestTags.SECURE_BODY)
         onMain { app.container.fakes.controls.bodyError = VaultError.WriteFailed }
-        rule.onNodeWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).performTextReplacement(TYPED)
+        // Outside the semantics tree: key events reach it.
+        rule.onNodeWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().sendStringSync("NEW")
         app.waitFor(EditorTags.SAVE_ERROR)
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitUntilGone(EditorTags.SCREEN)
         onMain { app.container.appScope.launch { app.container.vault.lock(VaultLockCause.LeftApp) } }
         openEditor(Demo.ATLAS_TOKEN)
         app.waitFor(hasTestTag(EditorTags.SAVE_ERROR) and hasText(app.context.getString(R.string.editor_secure_edit_waits)))
-        rule.onAllNodes(hasText(TYPED)).assertCountEquals(0)
+        rule.onAllNodesWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).assertCountEquals(0)
         onMain { app.container.fakes.controls.bodyError = null }
         rule.onNodeWithTag(TestTags.SECURE_REVEAL).performClick()
-        app.waitFor(hasTestTag(TestTags.SECURE_BODY) and hasText(TYPED))
+        app.waitFor(TestTags.SECURE_BODY)
         app.waitUntilGone(EditorTags.SAVE_ERROR)
-        assertEquals(TYPED, app.container.fakes.store.read { secure.getValue(token).body })
+        assertTrue("saved as the owner opened the vault", app.container.fakes.store.read { "NEW" in secure.getValue(token).body })
     }
 
     @Test
