@@ -21,11 +21,33 @@ import kotlin.coroutines.ContinuationInterceptor
  * A failure names its seed; `-Pengine.seed=17` replays that one alone and prints it, and
  * `-Pengine.first=18` begins after it.
  */
-class EngineSimulationTest : SimulatedHistories({ device, _ -> fileLibrary(device) })
+class EngineSimulationTest : SimulatedHistories(
+    { device, _ -> fileLibrary(device) },
+    // A deletion loses to every version that differs from the one that was deleted. That rule is
+    // shared with Swift and Linux. In these histories the other version is no edit of anybody's.
+    // They have to end like this; one that does not any more must leave the list.
+    comesBack = mapOf(
+        "two devices, brought back" to mapOf(
+            // Another app attached a losing version again. The device that took it off gave the
+            // record a new clock, as Swift does.
+            61505L to "0001: deletion of b4 on aaaaaaa1",
+            // Another app attached a losing version that had no copy on the backend yet
+            // (`aLosingVersionNobodyHasSavedYetTakesBackTheDeletion`).
+            184310L to "0001: deletion of a7 on aaaaaaa1",
+        ),
+        "different vaults, resets" to mapOf(
+            // Merged without an ancestor after a library was recovered. The later of the two
+            // `updatedAt` was this device's, so the result was a version of its own.
+            47778L to "0003: deletion of a6 on aaaaaaa1",
+        ),
+    ),
+)
 
 /** The histories, over whatever library a device is given. */
 abstract class SimulatedHistories internal constructor(
     private val makeLibrary: SimulatedWorld.(SimulatedWorld.Device, StorageLocations) -> UserLibrary,
+    /** By kind and seed: the deletions that are known to be undone, as the failure names them. */
+    private val comesBack: Map<String, Map<Long, String>> = emptyMap(),
 ) {
 
     private val count = System.getProperty("engine.simulations")?.toLong() ?: 60
@@ -46,7 +68,14 @@ abstract class SimulatedHistories internal constructor(
     ) {
         val count = maxOf(count / cost, minOf(count, 5))
         if (replayed != null) return println(play(name, replayed, devices, options, steps, converges).joinToString("\n"))
-        for (seed in known) if (seed !in first..count) play(name, seed, devices, options, steps, converges)
+        val undone = comesBack[name].orEmpty()
+        val play = { seed: Long ->
+            when (val deletion = undone[seed]) {
+                null -> play(name, seed, devices, options, steps, converges)
+                else -> assertComesBack(deletion) { play(name, seed, devices, options, steps, converges) }
+            }
+        }
+        for (seed in known + undone.keys) if (seed !in first..count) play(seed)
         val next = AtomicLong(first)
         val failure = AtomicReference<Throwable>()
         val workers = List(threads) {
@@ -55,7 +84,7 @@ abstract class SimulatedHistories internal constructor(
                     val seed = next.getAndIncrement()
                     if (seed > count) break
                     try {
-                        play(name, seed, devices, options, steps, converges)
+                        play(seed)
                     } catch (thrown: Throwable) {
                         failure.compareAndSet(null, thrown)
                     }
@@ -64,6 +93,11 @@ abstract class SimulatedHistories internal constructor(
         }
         workers.forEach(Thread::join)
         failure.get()?.let { throw it }
+    }
+
+    private fun assertComesBack(deletion: String, play: () -> Unit) {
+        val failure = runCatching(play).exceptionOrNull() ?: throw AssertionError("it stays now, take it off the list: $deletion")
+        if (failure.cause?.message != "came back in $deletion") throw failure
     }
 
     /** One history, and its log. */
@@ -104,7 +138,7 @@ abstract class SimulatedHistories internal constructor(
 
     @Test fun twoDevicesWithoutFaults() = simulate("two devices, no faults", 2, SimulatedWorld.Options(faults = false))
 
-    @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options())
+    @Test fun twoDevices() = simulate("two devices", 2, SimulatedWorld.Options(), known = listOf(65541))
 
     @Test fun twoDevicesWithAVault() = simulate("two devices, vault", 2, SimulatedWorld.Options(secure = true), known = listOf(57896))
 

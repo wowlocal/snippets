@@ -497,4 +497,38 @@ class SyncRegressionTest {
             assertTrue(device.journal.isEmpty, "${device.journal}")
         }
     }
+
+    /**
+     * Another app attaches a losing version to the record the user has just deleted here. Is its
+     * copy on the backend already, the deletion stands. If not, this is the only place that has
+     * that text, and the shared merge rule keeps the record: it is another version than the one
+     * that was deleted. The text gets its copy and the deleted snippet is back, on Swift and Linux too.
+     */
+    @Test fun aLosingVersionNobodyHasSavedYetTakesBackTheDeletion() = engineTest {
+        for (isSaved in listOf(true, false)) {
+            val backend = InMemoryTransport()
+            val conflict = SecureConflict()
+            val source = conflict.survivor.id
+            val copy = conflict.variant.copyId
+            val deleted = ConflictCopies.withoutSecureVariants(conflict.survivor)
+            if (isSaved) {
+                val other = fileDevice(b, backend, TestVault.SHARED)
+                backend.seed(listOf(seal(conflict.survivor)))
+                repeat(3) { assertIdle(other.engine(followUpRounds = 2).sync()) }
+                assertTrue(copy in backend.held())
+            }
+            backend.seed(listOf(seal(deleted)))
+            val device = fileDevice(a, backend, TestVault.SHARED)
+            val engine = device.engine(followUpRounds = 2)
+            assertIdle(engine.sync())
+            device.library.delete(source)
+            engine.noteUserDeletions(setOf(source))
+            backend.seed(listOf(seal(conflict.survivor)))
+            repeat(4) { assertIdle(engine.sync()) }
+            assertEquals(if (isSaved) setOf(copy) else setOf(copy, source), device.library.liveIds.toSet(), "saved: $isSaved")
+            assertEquals(isSaved, backend.held().getValue(source).deleted)
+            assertFalse(backend.held().getValue(copy).deleted)
+            assertTrue(device.journal.isEmpty)
+        }
+    }
 }
