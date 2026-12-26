@@ -43,6 +43,7 @@ class FakeBackends(
     val backup = FakeLibraryBackup(store, vault, controls)
 
     init {
+        library.keepSecurely = vault::keepIfOpen
         git.sync = sync
         sync.readConnections = {
             val before = sync.status.value.connections

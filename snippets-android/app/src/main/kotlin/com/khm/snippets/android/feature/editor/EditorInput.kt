@@ -146,5 +146,36 @@ object EditorInput {
     private const val MAX_TAG_COMPLETIONS = 8
 }
 
+/**
+ * The texts another device's changes took out of one field, each with the last
+ * [EditorDraft.textVersion] that showed it. A keystroke or a moved cursor can still come from a
+ * field that was drawn before the change; this tells what it was typed over. It empties with the
+ * next edit, which the field answers for from then on.
+ */
+internal class ReplacedTexts {
+    private val texts = ArrayDeque<Pair<Int, String>>()
+
+    fun add(version: Int, text: String) {
+        texts.addLast(version to text)
+        while (texts.size > REMEMBERED) texts.removeFirst()
+    }
+
+    /**
+     * What a field drawn in [version] showed, or null when it shows that still. Without a version
+     * only a [typed] text that equals the one replaced last is known to be late.
+     */
+    fun under(version: Int, typed: String): String? {
+        if (version == EditorActions.UNKNOWN_VERSION) return texts.lastOrNull()?.second?.takeIf { it == typed }
+        return texts.firstOrNull { it.first >= version }?.second
+    }
+
+    fun clear() = texts.clear()
+
+    private companion object {
+        /** A field is drawn again within a frame. */
+        const val REMEMBERED = 8
+    }
+}
+
 /** A keyword message and its level: info is plain supporting text, a warning is coloured. */
 data class KeywordMessage(val text: UiText, val isWarning: Boolean)

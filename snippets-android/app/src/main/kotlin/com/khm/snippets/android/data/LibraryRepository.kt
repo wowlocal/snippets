@@ -1,5 +1,6 @@
 package com.khm.snippets.android.data
 
+import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
@@ -48,7 +49,8 @@ interface LibraryRepository {
      * @param base The ordinary entry as it was when the user began to type, for an edit that waited
      *   on screen while sync could change the library. The edit wins, and no body is lost: one that
      *   came meanwhile is kept as a conflict copy, an entry deleted elsewhere comes back, and text
-     *   for an entry that was made secure elsewhere is kept as a conflict copy.
+     *   for an entry that was made secure elsewhere is kept as a conflict copy: a secure one while
+     *   the vault is open, else an ordinary one with the id [LocalMerge.typedCopyId], as Swift keeps it.
      */
     suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet? = null): Outcome<Unit, LibraryError>
 

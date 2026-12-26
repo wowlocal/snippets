@@ -57,6 +57,7 @@ import com.khm.snippets.android.ui.components.SecureCopyCountdown
 import com.khm.snippets.android.ui.components.SnippetsIconButton
 import com.khm.snippets.android.ui.components.SnippetsSnackbarHost
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.WarningBanner
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.theme.Dimens
@@ -137,6 +138,7 @@ fun EditorScreen(
         ) {
             if (countdown != null) SecureCopyCountdown(state = countdown, onClearNow = onClearClipboardNow)
             state.saveError?.let { ErrorBanner(it.resolve(), EditorTags.SAVE_ERROR) }
+            if (state.isKeptAsOrdinary) WarningBanner(stringResource(R.string.editor_kept_as_ordinary), EditorTags.KEPT_AS_ORDINARY)
             val bottom = padding.calculateBottomPadding() + Dimens.formSectionGap
             if (isTwoPane) {
                 EditorForm(state, draft, actions, focus, bottom)

@@ -12,6 +12,7 @@ import com.khm.snippets.android.data.SaveProblem
 import com.khm.snippets.android.data.SnippetEdit
 import com.khm.snippets.android.data.UndoToken
 import com.khm.snippets.android.data.UnsavedLibrary
+import com.khm.snippets.android.data.VaultError
 import com.khm.snippets.core.interchange.SnippetDeepLink
 import com.khm.snippets.core.interchange.SnippetLinkReview
 import com.khm.snippets.core.model.Snippet
@@ -47,6 +48,9 @@ class FakeLibraryRepository(
     override val snapshot: StateFlow<LibrarySnapshot> get() = store.snapshot
     override val saveProblem: StateFlow<SaveProblem?> = problem.asStateFlow()
 
+    /** The vault's side of [update]: whether it kept the text, null when it could not write. */
+    internal var keepSecurely: (id: UUID, typed: Snippet) -> Boolean? = { _, _ -> false }
+
     /** What the next [startEmpty] finds. */
     @Volatile var nextEmptyStart = EmptyStart.Started
 
@@ -76,6 +80,8 @@ class FakeLibraryRepository(
     }
 
     override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> = write {
+        val typed = base?.takeIf { edit.content != null && edit.content != it.content && store.read { id in secure } }?.edited(edit, withContent = true)
+        val isKept = typed != null && (keepSecurely(id, typed) ?: return@write Outcome.Failure(LibraryError.VaultRefused(VaultError.WriteFailed)))
         val found = store.mutate {
             val index = ordinaryIndex(id)
             when {
@@ -90,7 +96,8 @@ class FakeLibraryRepository(
                     true
                 }
                 id in secure -> {
-                    if (base != null && edit.content != null) ordinary += LocalMerge.conflictCopy(id, base.edited(edit, withContent = true))
+                    val copy = typed?.takeIf { !isKept }?.let { LocalMerge.typedCopy(id, it, store.now()) }
+                    if (copy != null && ordinaryIndex(copy.id) < 0) ordinary += copy
                     val record = secure.getValue(id)
                     secure[id] = record.copy(shell = record.shell.edited(edit, withContent = false))
                     true

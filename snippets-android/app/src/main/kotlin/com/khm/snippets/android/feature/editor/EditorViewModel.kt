@@ -67,8 +67,10 @@ import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.android.ui.model.TextHighlight
 import com.khm.snippets.android.ui.model.UnavailableCause
 import com.khm.snippets.android.ui.theme.Motion
+import com.khm.snippets.core.merge.LocalMerge
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.model.SnippetTagging
+import com.khm.snippets.core.vault.VaultSession
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,11 +83,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -102,6 +106,15 @@ import java.util.UUID
  * was typed over ([agreed], [bodyVersion]), so the library keeps the other device's text beside it.
  *
  * The revealed secure body lives in [securePanel] only: never in saved state, wiped on lock.
+ *
+ * **Secure text that could not be written** ([secureBodyPending]) is the exception, because it is the
+ * only copy of what the user typed. It is written before a lock, so this takes a full disk or a sync
+ * round that holds the file for seconds. It then stays in memory, unseen while the panel is locked,
+ * and goes to the vault as soon as that is open and takes it, also after the screen has gone; a
+ * reveal shows it. Without the key it cannot be sealed, and a key kept beside it would protect
+ * nothing. It waits [LOCKED_TEXT_MILLIS] after a lock, which is the longest one authentication keeps
+ * a body in memory anyway. Then it is dropped and the editor says so: a secret must not stay for as
+ * long as Android happens to keep the process.
  *
  * @param appScope Outlives the ViewModel: the final save and the blank-draft discard run there.
  * @param clipboardStandIn Shown for `{clipboard}` in the placeholder preview.
@@ -142,15 +155,20 @@ class EditorViewModel(
     /** What the user saw before typing: per field, the last library value the field showed. */
     private var agreed = Snippet(id = id, name = "", keyword = "", content = "")
 
-    /** The body before the library's text replaced it last. */
-    private var replacedBody = ""
+    // What a late keystroke in each field was typed over.
+    private val replacedNames = ReplacedTexts()
+    private val replacedKeywords = ReplacedTexts()
+    private val replacedBodies = ReplacedTexts()
     private var saveJob: Job? = null
     private var tags: List<String> = emptyList()
     private var enabled = true
     private var pinned = false
     private var isSecure = false
     private var entrySeen = false
+
+    /** Typed into the secure body and not in the vault yet. In memory only. */
     private var secureBodyPending: String? = null
+    private var offeringBody: Job? = null
 
     /** The version of the body on screen, or of the one that is being typed over. */
     private var bodyVersion: BodyVersion? = null
@@ -178,9 +196,9 @@ class EditorViewModel(
         private set
     final override var bodyField: TextFieldValue by mutableStateOf(TextFieldValue(""))
         private set
-    final override var textVersion: Int by mutableIntStateOf(0)
-        private set
     final override var keyword: TextFieldValue by mutableStateOf(TextFieldValue(""))
+        private set
+    final override var textVersion: Int by mutableIntStateOf(0)
         private set
     final override var tagInput: String by mutableStateOf("")
         private set
@@ -216,32 +234,44 @@ class EditorViewModel(
 
     // region Fields
 
-    override fun onNameChange(value: TextFieldValue) {
+    override fun onNameChange(value: TextFieldValue, textVersion: Int) {
+        val older = replacedNames.under(textVersion, value.text)
+        // Only the cursor moved, in a text that is not there any more.
+        if (value.text == older) return
         val isEdit = value.text != name
         nameField = value
-        if (isEdit) queue(SnippetEdit(name = value.text))
+        if (!isEdit) return
+        if (older != null) agreed = agreed.copy(name = older)
+        replacedNames.clear()
+        queue(SnippetEdit(name = value.text))
     }
 
     override fun onBodyChange(value: TextFieldValue, textVersion: Int) {
         // On its way into the vault: text typed now would be left behind in the clear.
         if (isSecure || state.value.isConverting) return
-        val isOverOlderText = textVersion != this.textVersion
-        if (isOverOlderText && value.text == replacedBody) return
+        val older = replacedBodies.under(textVersion, value.text)
+        if (value.text == older) return
         val isEdit = value.text != body
         bodyField = value
         if (!isEdit) return
-        if (isOverOlderText) agreed = agreed.copy(content = replacedBody)
+        if (older != null) agreed = agreed.copy(content = older)
+        replacedBodies.clear()
         queue(SnippetEdit(content = value.text))
     }
 
-    override fun onKeywordChange(value: TextFieldValue) {
-        val old = keyword.text
+    override fun onKeywordChange(value: TextFieldValue, textVersion: Int) {
+        val older = replacedKeywords.under(textVersion, value.text)
+        val old = older ?: keyword.text
         when (val edit = EditorInput.keywordEdit(old, value.text)) {
             EditorInput.KeywordEdit.CompleteAtEnd -> complete()
             EditorInput.KeywordEdit.Ignore -> Unit
             is EditorInput.KeywordEdit.Text -> {
+                if (edit.keyword == older) return
                 keyword = if (edit.keyword == value.text) value else TextFieldValue(edit.keyword, TextRange(edit.keyword.length))
-                if (edit.keyword != old) queue(SnippetEdit(keyword = edit.keyword))
+                if (edit.keyword == old) return
+                if (older != null) agreed = agreed.copy(keyword = older)
+                replacedKeywords.clear()
+                queue(SnippetEdit(keyword = edit.keyword))
             }
         }
     }
@@ -367,11 +397,12 @@ class EditorViewModel(
         agreed = edit.appliedTo(base)
         withContext(NonCancellable) {
             // With a base an entry that is gone comes back: not one deleted here, and not a secure
-            // one, whose body only [saveSecureBody] has.
-            val isOrdinaryEdit = !isSecure || edit.content != null
-            val error = library.update(id, edit, base.takeIf { isOrdinaryEdit && !operations.wasRemovedLocally(id) }).errorOrNull()
+            // one, whose body only [saveSecureBody] has. Nor one that the user was told is deleted.
+            val mayComeBack = (!isSecure || edit.content != null) && state.value.status != EditorStatus.Gone && !operations.wasRemovedLocally(id)
+            val error = library.update(id, edit, base.takeIf { mayComeBack }).errorOrNull()
             saving = SnippetEdit()
-            // Gone: the snapshot observer closes the editor. A write failure keeps the edit in the library.
+            if (edit.content != null) noteOrdinaryCopy(edit.content)
+            // A write failure keeps the edit in the library.
             val isRefused = error != null && error != LibraryError.NotFound && error != LibraryError.WriteFailed
             if (isRefused) {
                 pending = edit.mergedWith(pending)
@@ -383,8 +414,16 @@ class EditorViewModel(
             }
             librarySaveError = error?.takeIf { it != LibraryError.NotFound }?.let { uiText(R.string.editor_save_error, libraryErrorText(it)) }
             publish()
+            closeIfGone()
             !isRefused
         }
+    }
+
+    /** The snippet has moved into the vault, which was locked: the user has to know where the text is, and that it is readable. */
+    private fun noteOrdinaryCopy(text: String) {
+        val snapshot = library.snapshot.value
+        if (snapshot.entry(id)?.isSecure != true) return
+        if (snapshot.entry(LocalMerge.typedCopyId(id, text))?.isSecure == false) state.update { it.copy(isKeptAsOrdinary = true) }
     }
 
     /** One at a time: each save goes over the version the one before it made. */
@@ -399,14 +438,49 @@ class EditorViewModel(
             isSavingBody = false
             if (result is VaultResult.Success) bodyVersion = result.value
             val error = (result as? VaultResult.Failure)?.error
-            if (error == VaultError.WriteFailed && secureBodyPending == null) {
-                secureBodyPending = text
-                saveSecureBodyLater(RETRY_MILLIS)
+            // Only the user's own deletion ends what was typed.
+            if (error != null && !operations.wasRemovedLocally(id)) {
+                if (secureBodyPending == null) secureBodyPending = text
+                offerBodyAgain()
             }
-            secureSaveError = error?.let { uiText(R.string.editor_secure_save_error, vaultErrorText(it)) }
+            secureSaveError = when (error) {
+                null -> null
+                VaultError.Locked -> uiText(R.string.editor_secure_edit_waits)
+                else -> uiText(R.string.editor_secure_save_error, vaultErrorText(error))
+            }
             publish()
         }
         lockIfReplaced()
+        closeIfGone()
+    }
+
+    /**
+     * Tries again until the text is in the vault. A try keeps the session open, so there are
+     * [BODY_ATTEMPTS] of them in one: after that the lock saves, and then the next session.
+     */
+    private fun offerBodyAgain() {
+        if (offeringBody?.isActive == true) return
+        offeringBody = appScope.launch {
+            var attempts = 0
+            while (secureBodyPending != null) {
+                if (vault.state.value is VaultState.Unlocked && attempts < BODY_ATTEMPTS) {
+                    attempts += 1
+                    delay(RETRY_MILLIS)
+                } else {
+                    attempts = 0
+                    vault.state.first { it !is VaultState.Unlocked }
+                    if (withTimeoutOrNull(LOCKED_TEXT_MILLIS) { vault.state.first { it is VaultState.Unlocked } } == null) dropSecureBody()
+                }
+                saveSecureBody()
+            }
+        }
+    }
+
+    private fun dropSecureBody() {
+        if (secureBodyPending == null) return
+        secureBodyPending = null
+        secureSaveError = uiText(R.string.editor_secure_edit_dropped)
+        publish()
     }
 
     private fun saveSecureBodyLater(delayMillis: Long) {
@@ -429,11 +503,11 @@ class EditorViewModel(
         pendingEdit.close()
         saveJob?.cancel()
         // The tag field may be gone before it could report the loss of focus that commits its text.
-        if (tagInput.isNotBlank()) {
+        if (tagInput.isNotBlank() && state.value.status != EditorStatus.Gone) {
             tags = EditorInput.withTags(tags, listOf(tagInput))
             pending = pending.mergedWith(SnippetEdit(tags = tags))
-            tagInput = ""
         }
+        tagInput = ""
         // The store decides what blank means and only ever takes back its own draft.
         val blank = !isSecure && name.isEmpty() && keyword.text.isEmpty() && body.isEmpty() && tags.isEmpty()
         appScope.launch {
@@ -443,10 +517,11 @@ class EditorViewModel(
                 delay(RETRY_MILLIS)
             }
             saveSecureBody()
-            // Kept until here: a lock that comes now still saves the body.
-            preLockHook.close()
             library.flush()
             if (blank) operations.discardBlankDraft(id)
+            offeringBody?.join()
+            // Kept until here: a lock that comes now still saves the body.
+            preLockHook.close()
         }
     }
 
@@ -456,24 +531,32 @@ class EditorViewModel(
 
     private fun hasUnsavedText(): Boolean = !pending.isEmpty || !saving.isEmpty || secureBodyPending != null || isSavingBody
 
-    /** @param isFinal What was typed has been saved already: an entry that is still gone stays gone. */
-    private fun onSnapshot(snapshot: LibrarySnapshot, isFinal: Boolean = false) {
+    /** After a save: an entry that is still gone, with nothing left that could bring it back, stays gone. */
+    private fun closeIfGone() {
+        val snapshot = library.snapshot.value
+        if (snapshot.entry(id) == null && !hasUnsavedText()) onSnapshot(snapshot)
+    }
+
+    private fun onSnapshot(snapshot: LibrarySnapshot) {
         val entry = snapshot.entry(id)
         if (entry == null) {
             if (snapshot.availability != LibraryAvailability.Ready || state.value.status == EditorStatus.Gone) return
-            if (hasUnsavedText() && !isFinal && !operations.wasRemovedLocally(id)) {
-                // Deleted on another device: the typing brings it back.
+            val isRemovedHere = operations.wasRemovedLocally(id)
+            if (hasUnsavedText() && !isRemovedHere) {
+                // Deleted on another device: the typing brings it back, if not now then when it is
+                // offered again.
                 viewModelScope.launch {
                     commit()
                     saveSecureBody()
-                    onSnapshot(library.snapshot.value, isFinal = true)
                 }
                 return
             }
+            secureBodyPending = null
+            offeringBody?.cancel()
             state.update { it.copy(status = EditorStatus.Gone) }
             when {
                 // Deleted here: the delete that removed it already closed the editor.
-                operations.wasRemovedLocally(id) -> Unit
+                isRemovedHere -> Unit
                 entrySeen -> {
                     effectChannel.send(
                         EditorEffect.ShowSnackbar(
@@ -512,8 +595,6 @@ class EditorViewModel(
         val unsaved = saving.mergedWith(pending)
         agreed = unsaved.takenBackFrom(entry.snippet, agreed)
         val snippet = unsaved.appliedTo(entry.snippet)
-        nameField = EditorInput.replaced(nameField, snippet.name)
-        if (unsaved.keyword == null) keyword = EditorInput.replaced(keyword, snippet.normalizedKeyword)
         tags = snippet.tags
         enabled = snippet.isEnabled
         pinned = snippet.isPinned
@@ -522,19 +603,23 @@ class EditorViewModel(
             isSecure = entry.isSecure
             wipeSecureBody()
             securePanel = SecurePanelState.Locked()
-            showBody(if (entry.isSecure) "" else entry.snippet.content)
-        } else if (!entry.isSecure) {
-            showBody(snippet.content)
         }
+        showTexts(snippet.name, if (unsaved.keyword == null) snippet.normalizedKeyword else keyword.text, if (isSecure) "" else snippet.content)
+        // The body is a secret now.
+        if (isSecure) replacedBodies.clear()
         lockIfReplaced()
         publish()
     }
 
-    private fun showBody(text: String) {
-        if (text == body) return
-        replacedBody = body
+    private fun showTexts(newName: String, newKeyword: String, newBody: String) {
+        if (newName == name && newKeyword == keyword.text && newBody == body) return
+        if (newName != name) replacedNames.add(textVersion, name)
+        if (newKeyword != keyword.text) replacedKeywords.add(textVersion, keyword.text)
+        if (newBody != body) replacedBodies.add(textVersion, body)
         textVersion += 1
-        bodyField = EditorInput.replaced(bodyField, text)
+        nameField = EditorInput.replaced(nameField, newName)
+        keyword = EditorInput.replaced(keyword, newKeyword)
+        bodyField = EditorInput.replaced(bodyField, newBody)
     }
 
     /** Another version of the revealed body arrived: it locks as on iOS, and reveals the new one next. */
@@ -608,9 +693,7 @@ class EditorViewModel(
         if (securePanel !is SecurePanelState.Locked) return
         securePanel = SecurePanelState.Unlocking
         viewModelScope.launch {
-            // What the last reveal left to save still needs the version it was typed over.
-            saveSecureBody()
-            when (val result = revealKnownVersion()) {
+            when (val result = revealWithTyping()) {
                 is VaultResult.Success -> {
                     val risk = captureRisk.value
                     if (risk != CaptureRisk.None) {
@@ -627,6 +710,20 @@ class EditorViewModel(
                 }
             }
         }
+    }
+
+    /** What the last reveal left to save goes first: it still needs the version it was typed over. While it cannot, it is the body. */
+    private suspend fun revealWithTyping(): VaultResult<String> {
+        saveSecureBody()
+        if (secureBodyPending != null) {
+            // Not [SecureVault.reveal]: the entry may be gone, and this brings it back.
+            when (val opened = vault.unlock(displayName())) {
+                is VaultResult.Success -> saveSecureBody()
+                VaultResult.Cancelled -> return VaultResult.Cancelled
+                is VaultResult.Failure -> return opened
+            }
+        }
+        return secureBodyPending?.let { VaultResult.Success(it) } ?: revealKnownVersion()
     }
 
     /** Reveals until the version of what came back is certain: sync may replace it during the prompt. */
@@ -832,7 +929,13 @@ class EditorViewModel(
     /** Recomputes everything derived from the fields and the library. Runs on every keystroke, so it is cheap. */
     private fun publish() {
         val snapshot = library.snapshot.value
-        val entry = snapshot.entry(id) ?: return
+        val saveError = librarySaveError ?: secureSaveError
+            ?: library.saveProblem.value?.let { problem -> uiText(R.string.editor_save_error, saveProblemText(problem)) }
+        val entry = snapshot.entry(id)
+        if (entry == null) {
+            state.update { it.copy(saveError = saveError) }
+            return
+        }
         val content = if (isSecure) "" else body
         val draft = KeywordDraft(
             entryId = id,
@@ -857,8 +960,7 @@ class EditorViewModel(
                 isEnabled = enabled,
                 isPinned = pinned,
                 savedAt = if (isSecure) null else savedText(entry.snippet.updatedAt),
-                saveError = librarySaveError ?: secureSaveError
-                    ?: library.saveProblem.value?.let { problem -> uiText(R.string.editor_save_error, saveProblemText(problem)) },
+                saveError = saveError,
             )
         }
     }
@@ -918,6 +1020,12 @@ class EditorViewModel(
 
         /** A refused edit is offered again after this. */
         const val RETRY_MILLIS = 2_000L
+
+        /** How often a secure body is offered in one session, [RETRY_MILLIS] apart. */
+        private const val BODY_ATTEMPTS = 30
+
+        /** How long secure text that is not saved stays in memory after a lock: see the class. */
+        const val LOCKED_TEXT_MILLIS = VaultSession.MAXIMUM_WINDOW_MILLIS
 
         /** How often the last save of a closed editor is tried. */
         private const val FINAL_ATTEMPTS = 5

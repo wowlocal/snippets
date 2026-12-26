@@ -31,7 +31,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
@@ -79,7 +78,6 @@ class EditorReviewTest {
         h.fakes.store.mutate { ordinary.add(this@EditorReviewTest.ordinary.snippet.copy(content = "edited on the Mac")) }
     }
 
-    @Ignore("Open: an id deleted here once is saved without a base for as long as it is remembered")
     @Test
     fun aSnippetThatSyncBroughtBackLosesNoChange() = runTest {
         val h = harness()
@@ -90,7 +88,6 @@ class EditorReviewTest {
         assertEquals(setOf("typed here", "from the Mac again"), h.ordinaryBodies())
     }
 
-    @Ignore("Open: an id deleted here once is saved without a base for as long as it is remembered")
     @Test
     fun typingForASnippetThatSyncBroughtBackAndDeletedIsKept() = runTest {
         val h = harness()
@@ -102,7 +99,6 @@ class EditorReviewTest {
     }
 
     /** Both conversions come before the typing is saved. */
-    @Ignore("Open: applyRemote shows the stored body over unsaved typing after two conversions")
     @Test
     fun typingIsKeptWhenTheSnippetIsMadeSecureAndOrdinaryAgain() = runTest {
         val h = harness()
@@ -117,7 +113,6 @@ class EditorReviewTest {
         assertTrue("${h.ordinaryBodies()}", h.ordinaryBodies().any { "typed" in it })
     }
 
-    @Ignore("Open: onCleared saves a half-typed tag with a base, which restores the deleted snippet")
     @Test
     fun aHalfTypedTagDoesNotBringBackWhatTheEditorSaidIsDeleted() = runTest {
         val h = harness()
@@ -130,7 +125,6 @@ class EditorReviewTest {
         assertNull(h.stored(id(1)))
     }
 
-    @Ignore("Open: a secure body that could not be written before the lock is dropped by its retry")
     @Test
     fun aSecureBodyThatCouldNotBeWrittenSurvivesTheLock() = runTest {
         lateinit var busy: BusyVault
@@ -147,7 +141,6 @@ class EditorReviewTest {
         assertEquals("typed here", h.secureBody(id(2)))
     }
 
-    @Ignore("Open: onCleared tries to save a secure body once only")
     @Test
     fun aSecureBodyThatCouldNotBeWrittenSurvivesLeavingTheScreen() = runTest {
         lateinit var busy: BusyVault
@@ -163,7 +156,6 @@ class EditorReviewTest {
     }
 
     /** The menu locks the panel; the write is still waiting when the body is revealed again. */
-    @Ignore("Open: a reveal shows the stored body although a newer one waits to be written")
     @Test
     fun revealingAgainShowsWhatCouldNotBeWritten() = runTest {
         lateinit var busy: BusyVault
@@ -183,7 +175,6 @@ class EditorReviewTest {
     }
 
     /** As in an ordinary body: typing that was taken back is no change of this device. */
-    @Ignore("Open: SecureSnippetStore.setContent does not notice typing that ends where it began")
     @Test
     fun secureTypingThatWasTakenBackDoesNotGoOverANewerBody() = runTest {
         val h = harness()
@@ -209,7 +200,6 @@ class EditorReviewTest {
     }
 
     /** The body has [EditorDraft.textVersion] for this; the name has nothing. */
-    @Ignore("Open: the name and keyword fields have no version, only the body has")
     @Test
     fun aCursorMovedInTheOlderNameDoesNotTakeTheRenameBack() = runTest {
         val h = harness()

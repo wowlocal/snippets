@@ -2,9 +2,11 @@ package com.khm.snippets.android.feature.shared
 
 import com.khm.snippets.android.data.BodyPurpose
 import com.khm.snippets.android.data.Deletion
+import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.data.LibraryEntry
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.LibraryRepository
+import com.khm.snippets.android.data.LibrarySnapshot
 import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SecureVault
 import com.khm.snippets.android.data.SnippetResolver
@@ -90,7 +92,13 @@ class SnippetOperations(
     private val diagnostics: Diagnostics = Diagnostics.None,
     private val awaitWindowFocus: suspend () -> Boolean = { true },
 ) {
-    private val locallyRemoved = ArrayDeque<UUID>()
+    /** The ids removed here last, and whether each was gone from the library since. */
+    private val locallyRemoved = LinkedHashMap<UUID, Boolean>()
+
+    init {
+        // An id can go away a second time, and then it may be another device's doing.
+        appScope.launch { library.snapshot.collect(::forgetWhatIsBack) }
+    }
 
     /**
      * Copies an entry. Placeholders are resolved now; `{clipboard}` reads the clipboard at this
@@ -185,7 +193,7 @@ class SnippetOperations(
     suspend fun delete(id: UUID): Outcome<Deletion, LibraryError> {
         // Marked first: observers see the entry vanish before this call returns.
         markRemovedLocally(id)
-        return library.delete(id).also { if (it is Outcome.Failure) unmarkRemovedLocally(id) }
+        return library.delete(id).also { if (it is Outcome.Failure) unmarkRemovedLocally(id) else markGone(id) }
     }
 
     /** Restores a deleted entry; safe to call from a snackbar action after its screen has gone. */
@@ -196,14 +204,18 @@ class SnippetOperations(
 
     suspend fun discardBlankDraft(id: UUID): Boolean {
         markRemovedLocally(id)
-        return library.discardBlankDraft(id).also { discarded -> if (!discarded) unmarkRemovedLocally(id) }
+        return library.discardBlankDraft(id).also { discarded -> if (discarded) markGone(id) else unmarkRemovedLocally(id) }
     }
 
     /**
-     * True when this device removed [id] just now (delete, blank-draft discard). An entry that
-     * disappears otherwise was deleted on another device.
+     * True when this device removed [id] (delete, blank-draft discard) and it has not come back
+     * since, through sync or an undo. An entry that disappears otherwise was deleted on another
+     * device.
      */
-    fun wasRemovedLocally(id: UUID): Boolean = synchronized(locallyRemoved) { id in locallyRemoved }
+    fun wasRemovedLocally(id: UUID): Boolean = synchronized(locallyRemoved) {
+        forgetWhatIsBack(library.snapshot.value)
+        id in locallyRemoved
+    }
 
     /** Ordinary to secure: prepare a vault if there is none, show its recovery key, then move. */
     suspend fun makeSecure(id: UUID): ConversionResult {
@@ -246,11 +258,21 @@ class SnippetOperations(
     }
 
     private fun markRemovedLocally(id: UUID) = synchronized(locallyRemoved) {
-        locallyRemoved.addLast(id)
-        while (locallyRemoved.size > REMEMBERED_REMOVALS) locallyRemoved.removeFirst()
+        locallyRemoved.remove(id)
+        locallyRemoved[id] = false
+        if (locallyRemoved.size > REMEMBERED_REMOVALS) locallyRemoved.remove(locallyRemoved.keys.first())
     }
 
     private fun unmarkRemovedLocally(id: UUID) = synchronized(locallyRemoved) { locallyRemoved.remove(id) }
+
+    /** The removal is done, also when sync was quicker to bring the id back than anybody could look. */
+    private fun markGone(id: UUID) = synchronized(locallyRemoved) { if (id in locallyRemoved) locallyRemoved[id] = true }
+
+    private fun forgetWhatIsBack(snapshot: LibrarySnapshot): Unit = synchronized(locallyRemoved) {
+        if (snapshot.availability != LibraryAvailability.Ready || locallyRemoved.isEmpty()) return
+        locallyRemoved.entries.removeAll { (id, wasGone) -> wasGone && snapshot.entry(id) != null }
+        for (mark in locallyRemoved.entries) if (snapshot.entry(mark.key) == null) mark.setValue(true)
+    }
 
     private fun VaultResult<Unit>.toConversion(): ConversionResult = when (this) {
         is VaultResult.Success -> ConversionResult.Done

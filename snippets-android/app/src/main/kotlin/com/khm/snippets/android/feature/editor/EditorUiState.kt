@@ -35,6 +35,8 @@ enum class EditorField { Name, Body, Keyword, Tags, SecureBody }
  * @param tagCompletions Up to eight library tags that complete the typed tag.
  * @param savedAt `Saved … at …` for an ordinary entry; null before the first save is known.
  * @param saveError The last save failed; cleared by the next successful save.
+ * @param isKeptAsOrdinary Text typed here is an ordinary copy now: the snippet was made secure on
+ *   another device and the vault was locked. Stays until the editor closes.
  * @param showsCopiedCheck The top bar's copy icon shows `check` for 1.5 s.
  * @param isConverting The Secure switch is moving the entry.
  */
@@ -55,6 +57,7 @@ data class EditorUiState(
     val isPinned: Boolean = false,
     val savedAt: UiText? = null,
     val saveError: UiText? = null,
+    val isKeptAsOrdinary: Boolean = false,
     val showsCopiedCheck: Boolean = false,
     val isConverting: Boolean = false,
     val dialog: AppDialog? = null,

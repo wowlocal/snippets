@@ -216,7 +216,9 @@ object LocalMerge {
      * from the text alone, so text that is offered again is the same copy.
      */
     fun typedCopy(recordId: UUID, typed: Snippet, now: Double): Snippet =
-        conflictCopy(recordId, typed.copy(updatedAt = now)).copy(id = DeterministicUuid.make(recordId, "typed|${typed.content}"))
+        conflictCopy(recordId, typed.copy(updatedAt = now)).copy(id = typedCopyId(recordId, typed.content))
+
+    fun typedCopyId(recordId: UUID, content: String): UUID = DeterministicUuid.make(recordId, "typed|$content")
 
     /**
      * Which side outranks the other, computed the same way by both: the later

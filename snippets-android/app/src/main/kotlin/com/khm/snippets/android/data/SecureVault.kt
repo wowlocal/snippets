@@ -145,6 +145,9 @@ interface SecureVault {
      */
     suspend fun <T> withBodyOnce(id: UUID, purpose: BodyPurpose, use: suspend (body: String) -> T): VaultResult<T>
 
+    /** Opens a session, or extends the open one, to save an edited body of the entry [name]. Prompts like [reveal]. */
+    suspend fun unlock(name: String): VaultResult<Unit>
+
     /** The version of the stored body of [id]; null when it is not a secure entry. Needs no key. */
     fun bodyVersion(id: UUID): BodyVersion?
 
@@ -153,8 +156,8 @@ interface SecureVault {
      * never prompts.
      *
      * @param base What the user typed over. No body is lost then: a newer one that sync brought is
-     *   kept as a secure conflict copy, and an entry deleted elsewhere comes back. Without it the
-     *   body goes over whatever is there.
+     *   kept as a secure conflict copy, and an entry deleted elsewhere comes back. A body that equals
+     *   what was seen is no edit. Without it the body goes over whatever is there.
      */
     suspend fun updateBody(id: UUID, body: String, base: BodyBase? = null): VaultResult<BodyVersion>
 

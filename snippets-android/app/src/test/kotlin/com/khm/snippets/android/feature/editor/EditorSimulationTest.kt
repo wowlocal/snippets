@@ -141,16 +141,7 @@ class EditorSimulationTest {
             kept -= wordsOf(body).toSet()
         }
 
-        private fun convertElsewhere() {
-            if (ordinary() == null) {
-                // EditorReviewTest.typingIsKeptWhenTheSnippetIsMadeSecureAndOrdinaryAgain: until then the typing is saved first.
-                h.fakes.controls.writeError = null
-                scope.advanceTimeBy(3_000)
-            }
-            moveElsewhere()
-        }
-
-        private fun moveElsewhere() = h.fakes.store.mutate {
+        private fun convertElsewhere() = h.fakes.store.mutate {
             val index = ordinaryIndex(id(1))
             if (index >= 0) {
                 say("secure elsewhere")
