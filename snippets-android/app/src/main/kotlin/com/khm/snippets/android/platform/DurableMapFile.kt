@@ -1,7 +1,7 @@
 package com.khm.snippets.android.platform
 
 import com.khm.snippets.core.crypto.Utf8
-import com.khm.snippets.core.io.AtomicFileWriter
+import com.khm.snippets.core.state.DurableFileIo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -13,8 +13,10 @@ import java.io.IOException
  * survives a crash of the device once it returns, which `SharedPreferences` does not promise.
  *
  * Blocks; safe from any thread.
+ *
+ * @param io What replaces and removes the file; a test ends the process there.
  */
-class DurableMapFile(private val file: File) {
+class DurableMapFile(private val file: File, private val io: DurableFileIo = DurableFileIo.Default) {
     private val lock = Any()
     private var known: Map<String, String>? = null
 
@@ -34,9 +36,9 @@ class DurableMapFile(private val file: File) {
         known = null
         val folder = file.absoluteFile.parentFile ?: throw IOException("no folder")
         if (copy.isEmpty()) {
-            if (folder.exists()) AtomicFileWriter.removeDurablyIfPresent(file)
+            if (folder.exists()) io.removeDurably(file)
         } else {
-            AtomicFileWriter.write(Utf8.encode(JsonObject(copy.mapValues { JsonPrimitive(it.value) }).toString()), file, folder)
+            io.writeAtomically(Utf8.encode(JsonObject(copy.mapValues { JsonPrimitive(it.value) }).toString()), file, folder)
         }
         known = copy
     }

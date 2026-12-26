@@ -6,13 +6,8 @@
     <!-- API 35+: report recordings of the window, so a revealed secure body can hide itself. -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
-    <!-- Which browser opens Apple's sign-in, and whether it has Auth Tabs (AppleSignInTab). -->
+    <!-- Which browsers have Auth Tabs, for Apple's sign-in (AppleSignInTab). -->
     <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <category android:name="android.intent.category.BROWSABLE" />
-            <data android:scheme="https" />
-        </intent>
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
@@ -85,22 +80,15 @@
         </activity>
 
         <!--
-            iCloud (builds with an Apple API token): Apple's sign-in page returns to the container's
-            own scheme, for browsers without Auth Tabs, and an Apple device shows icloud-link as a QR code.
+            iCloud (builds with an Apple API token): an Apple device shows icloud-link as a QR code.
+            Apple's sign-in page returns to an Auth Tab, so its scheme is not claimed here: an intent
+            can come from anybody (docs/spec/05-icloud.md §3.4).
         -->
         <activity-alias
             android:name=".ICloudLinks"
             android:enabled="${hasICloud}"
             android:exported="true"
             android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="${iCloudCallbackHost}"
-                    android:scheme="cloudkit-icloud.com.khm.snippets" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

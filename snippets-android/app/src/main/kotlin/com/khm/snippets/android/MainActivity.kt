@@ -14,7 +14,6 @@ import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.app.BuildVariant
 import com.khm.snippets.android.app.AppleSignInTab
 import com.khm.snippets.android.app.IncomingIntents
-import com.khm.snippets.android.app.IncomingRequest
 import com.khm.snippets.android.app.SnippetsApp
 import com.khm.snippets.android.platform.ScreenCaptureMonitor
 import com.khm.snippets.android.platform.appShortcutFor
@@ -54,9 +53,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun receive(intent: Intent?) {
-        val request = IncomingIntents.read(intent) ?: return
-        // It answers a step that is running, so it does not wait for one to end.
-        if (request is IncomingRequest.ICloudCallback) container.iCloudFlow?.onIntentCallback(request.address) else container.incoming.offer(request)
+        container.incoming.offer(IncomingIntents.read(intent) ?: return)
     }
 
     override fun onStart() {

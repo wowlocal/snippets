@@ -51,6 +51,7 @@ class RealLibrary(
     val root: File = Files.createTempDirectory("library").toFile(),
     val keys: InMemoryVaultKeyStore = InMemoryVaultKeyStore(),
     val policy: VaultProviderPolicy = VaultProviderPolicy.LocalOnly,
+    power: PowerCut = PowerCut(),
 ) : AutoCloseable {
     private val mainThread = Executors.newSingleThreadExecutor { Thread(it, "test-main") }.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + mainThread)
@@ -58,12 +59,15 @@ class RealLibrary(
     val clock = MonotonicClock { now.get() }
     val owner = FakeDeviceAuthenticator()
     val disk = FailingDisk()
+    private val files = power.files(disk)
+    private val vaultFiles = power.vaultFiles()
+    private val keyStore = power.keys(keys)
     val diagnostics = FakeDiagnosticsArchive()
     val locations = StorageLocations(root)
-    val store = LibraryStore(locations, scope, Dispatchers.IO, disk, StoreTiming(saveDelayMillis = 0, lockTimeoutMillis = 250, flushLockTimeoutMillis = 250, flushPauseMillis = 0))
+    val store = LibraryStore(locations, scope, Dispatchers.IO, files, StoreTiming(saveDelayMillis = 0, lockTimeoutMillis = 250, flushLockTimeoutMillis = 250, flushPauseMillis = 0))
     val library = CoreLibraryRepository(store, scope, diagnostics)
     val vault = CoreSecureVault(
-        store, keys, DeviceVaultAuthenticator(owner), owner, clock, scope, mainThread, Dispatchers.IO, policy, diagnostics,
+        store, keyStore, DeviceVaultAuthenticator(owner), owner, clock, scope, mainThread, Dispatchers.IO, policy, diagnostics,
         showLibrary = library::show,
     )
     private val service = CompletableDeferred<EncryptedBackupService>()
@@ -74,7 +78,7 @@ class RealLibrary(
     fun open(): RealLibrary = apply {
         runBlocking {
             store.load { deviceId ->
-                secure = SecureSnippetStore(vault.session, keys, locations, deviceId, policy, libraryIo = disk)
+                secure = SecureSnippetStore(vault.session, keyStore, locations, deviceId, policy, io = vaultFiles, libraryIo = files)
                 VaultRows(secure)
             }
             vault.open(secure)
@@ -84,9 +88,9 @@ class RealLibrary(
     }
 
     /** The process ends here, whatever it was doing, and another one opens the same files. */
-    fun relaunch(): RealLibrary {
+    fun relaunch(power: PowerCut = PowerCut()): RealLibrary {
         scope.cancel()
-        return RealLibrary(root, keys, policy).open()
+        return RealLibrary(root, keys, policy, power).open()
     }
 
     override fun close() {

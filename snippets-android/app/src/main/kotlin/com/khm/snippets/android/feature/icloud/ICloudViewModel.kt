@@ -73,6 +73,11 @@ class ICloudViewModel(
     /** Screens to go on to. */
     val opens: Flow<Route> = navigation.flow
 
+    private val pages = EffectChannel<String>()
+
+    /** Addresses to open in the browser. */
+    val webPages: Flow<String> = pages.flow
+
     val uiState: StateFlow<ICloudUiState> = combine(linking.state, flow.state, sync.status, ::state)
         .stateIn(viewModelScope, SharingStarted.Eagerly, state(linking.state.value, flow.state.value, sync.status.value))
 
@@ -121,6 +126,7 @@ class ICloudViewModel(
             ICloudCardAction.SyncNow -> onSyncNow()
             ICloudCardAction.UnlinkAgain -> flow.unlinkAgain()
             ICloudCardAction.Reset -> flow.unlink()
+            ICloudCardAction.GetBrowser -> pages.send(CHROME_URL)
         }
     }
 
@@ -157,6 +163,8 @@ class ICloudViewModel(
     }
 
     companion object {
+        /** The store's own app takes this address where there is one. */
+        const val CHROME_URL = "https://play.google.com/store/apps/details?id=com.android.chrome"
         private const val KEY_OPENED = "icloud.opened"
 
         fun factory(container: AppContainer, linking: ICloudLinking, flow: ICloudFlow): ViewModelProvider.Factory = viewModelFactory {
