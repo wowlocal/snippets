@@ -421,8 +421,8 @@ class SyncJournal private constructor(
         val entry = entry(remote.id)
         val offered = entry?.offered?.envelope ?: offeredThisRound
         if (sameVersion(offered, remote)) return offered
-        // Nobody has touched it, whatever its clock says now: that was raised above a deletion
-        // this device had before, or made anew because the process died before the sidecar.
+        // Nobody has touched it, whatever its clock says: the library may have made that anew,
+        // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
         var known = confirmed.envelope(remote.id)
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {

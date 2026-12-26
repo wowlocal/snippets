@@ -98,7 +98,8 @@ private fun JournalDraft.desiredState(
     // A live value in the library is what the user wants, also when it is byte for byte
     // an older one: that is what Undo produces. The engine applies protocol replays
     // through the library's own compare-and-swap, never through this path.
-    if (local != null) return restampedIfNeeded(local, previous?.desired, offered?.envelope, confirmed, deviceId, now)
+    // What arrived a moment ago is no new version either, also above a deletion known before.
+    if (local != null) return arrivals[id] ?: restampedIfNeeded(local, previous?.desired, offered?.envelope, confirmed, deviceId, now)
 
     // One deletion is one event: no new clock for every round it waits.
     if (previous != null && previous.desired.deleted) return previous.desired
