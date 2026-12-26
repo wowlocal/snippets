@@ -115,14 +115,16 @@ data class Snippet(
          * a backslash followed by a combining mark is one `Character` and stays.
          */
         fun sanitizedKeyword(rawKeyword: String): String {
-            var keyword = FoundationText.trimWhitespaceAndNewlines(rawKeyword)
-            while (keyword.isNotEmpty() && keyword[0] == '\\' &&
-                FoundationText.nextCharacterBoundary(keyword, 0) == 1
+            val keyword = FoundationText.trimWhitespaceAndNewlines(rawKeyword)
+            var start = 0
+            while (start < keyword.length && keyword[start] == '\\' &&
+                FoundationText.nextCharacterBoundary(keyword, start) == start + 1
             ) {
-                keyword = FoundationText.trimWhitespaceAndNewlines(keyword.substring(1))
+                start += 1
+                while (start < keyword.length && FoundationText.isWhitespaceOrNewline(keyword[start].code)) start += 1
             }
-            val out = StringBuilder(keyword.length)
-            for (piece in FoundationText.splitOnWhitespaceAndNewlines(keyword)) {
+            val out = StringBuilder(keyword.length - start)
+            for (piece in FoundationText.splitOnWhitespaceAndNewlines(keyword.substring(start))) {
                 if (piece.isEmpty()) continue
                 if (out.isNotEmpty()) out.append('-')
                 out.append(piece)

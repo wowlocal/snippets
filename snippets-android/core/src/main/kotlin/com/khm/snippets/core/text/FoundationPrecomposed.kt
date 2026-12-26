@@ -117,6 +117,12 @@ internal object FoundationPrecomposed {
 
     private val SECTIONS = setOf("[decomposition]", "[rank]", "[compose]", "[nonbasestarter]", "[markspace]")
 
+    /**
+     * The canonical combining class of a scalar that has no decomposition of its own; 0 for
+     * one that never moves, and for one Foundation does not know.
+     */
+    fun combiningClass(scalar: Int): Int = tables.rank.valueAt(scalar)
+
     /** The precomposed form of [text]; an unpaired surrogate in [text] is first read as U+FFFD, as Swift does. */
     fun precomposed(text: CharSequence): String {
         val characters = CharArray(text.length) { text[it] }

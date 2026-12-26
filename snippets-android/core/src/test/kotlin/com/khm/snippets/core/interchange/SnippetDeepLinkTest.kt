@@ -375,4 +375,15 @@ class SnippetDeepLinkTest {
         val creation = SnippetDeepLink.snippet("snippets://new?content=" + "%F0%9F%94%91".repeat(100_000))
         assertEquals(100_000, creation.content.codePointCount(0, creation.content.length))
     }
+
+    @Test
+    fun aLinkBeyondTheLimitIsNotALinkOfThisApp() {
+        val prefix = "snippets://new?content="
+        val longest = prefix + "x".repeat(SnippetDeepLink.MAXIMUM_LENGTH - prefix.length)
+        assertTrue(SnippetDeepLink.isCreationLink(longest))
+        assertEquals(SnippetDeepLink.MAXIMUM_LENGTH - prefix.length, SnippetDeepLink.snippet(longest).content.length)
+        assertFalse(SnippetDeepLink.canHandle(longest + "x"))
+        val failure = assertFailsWith<SnippetDeepLink.Failure> { SnippetDeepLink.snippet(longest + "x") }
+        assertEquals(SnippetDeepLink.Error.UNSUPPORTED_URL, failure.error)
+    }
 }

@@ -34,7 +34,7 @@ class PlaceholderResolver(private val dates: DateRenderer) {
     }
 
     private val isAvailableLocale: (String) -> Boolean = { core ->
-        core in availableLocaleCores || availableLocaleCores.any { it.startsWith("$core-") }
+        core in availableLocaleCores || "$core-".let { prefix -> availableLocaleCores.any { it.startsWith(prefix) } }
     }
 
     /** `completionTokensAllResolve()`: every offered token is one the resolver replaces. */

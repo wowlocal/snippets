@@ -55,6 +55,13 @@ object KeywordSuggestions {
     private const val MINIMUM_LENGTH = 2
     private const val MAXIMUM_INITIALS = 5
 
+    /**
+     * Tab completes nothing while a matching keyword goes on for more `Character`s than this
+     * without a `.` or `-`. Not in Swift: finding the shared part of such keywords takes time
+     * in the square of their length, at every keystroke, and nobody types them.
+     */
+    private const val MAXIMUM_COMPLETED_CHARACTERS = 256
+
     /** A first line that opens with a URL: step over the scheme to the host. */
     private val IGNORED_LEADING_WORDS = setOf("http", "https", "www")
 
@@ -119,7 +126,10 @@ object KeywordSuggestions {
 
             var end = candidate.length
             var index = suffixStart
+            var count = 0
             while (index < candidate.length) {
+                count += 1
+                if (count > MAXIMUM_COMPLETED_CHARACTERS) return null
                 val next = FoundationText.nextCharacterBoundary(candidate, index)
                 if (isCompletionBoundary(candidate.substring(index, next))) {
                     end = next

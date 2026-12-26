@@ -118,6 +118,19 @@ object FoundationText {
         return result
     }
 
+    /** [characters], or `null` when there are more than [maximum]: then the rest is not looked at. */
+    internal fun charactersUpTo(text: String, maximum: Int): List<String>? {
+        val result = ArrayList<String>()
+        var index = 0
+        while (index < text.length) {
+            if (result.size == maximum) return null
+            val end = GraphemeBreaker.clusterEnd(text, index)
+            result.add(text.substring(index, end))
+            index = end
+        }
+        return result
+    }
+
     // Equality and order
 
     /**
@@ -125,7 +138,10 @@ object FoundationText {
      * scalar assigned after the runtime's Unicode version (10.0 on Android API 28) is
      * left as it stands, where a newer runtime or Swift would decompose or reorder it.
      */
-    fun nfc(text: String): String = if (isUnaffectedByNormalization(text)) text else Normalizer.normalize(text, Normalizer.Form.NFC)
+    fun nfc(text: String): String = if (isUnaffectedByNormalization(text)) text else LongMarkRuns.normalize(text, Normalizer.Form.NFC)
+
+    /** Normalization Form D, with the data of [nfc]. */
+    fun nfd(text: String): String = LongMarkRuns.normalize(text, Normalizer.Form.NFD)
 
     /**
      * Foundation's `text.precomposedStringWithCanonicalMapping`, exactly as an Apple device

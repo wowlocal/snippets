@@ -141,6 +141,24 @@ object FuzzyMatch {
             this.trace[count] = trace
             count += 1
         }
+
+        /**
+         * [add], unless a state on the same target character, one from [from] on, is at least
+         * as good in everything that can still count: then this alignment can never come out
+         * ahead. A run of one letter would otherwise keep a state for every streak length.
+         *
+         * @param trace called only when the state is kept.
+         */
+        inline fun addUnlessDominated(from: Int, targetIndex: Int, consecutive: Int, score: Int, start: Int, trace: () -> Int) {
+            for (other in from until count) {
+                if (this.consecutive[other] >= consecutive &&
+                    (this.score[other] > score || this.score[other] == score && this.start[other] <= start)
+                ) {
+                    return
+                }
+            }
+            add(targetIndex, consecutive, score, start, trace())
+        }
     }
 
     /** `score(query:target:)`. */
@@ -199,18 +217,23 @@ object FuzzyMatch {
                     prefixCursor += 1
                 }
                 val base = SCORE_CHARACTER + (if (target.wordStarts[index]) SCORE_WORD_START else 0)
-                if (bestGap >= 0) {
-                    val trace = if (includingRanges) workspace.appendTrace(index, previous.trace[bestGap]) else -1
-                    next.add(index, 0, previous.score[bestGap] + base, previous.start[bestGap], trace)
-                }
-                // Every adjacent streak is kept: a lower score now can win later, because
-                // the streak bonus grows with its length.
+                // Every adjacent streak counts: a lower score now can win later, because the
+                // streak bonus grows with its length. The longest comes first, and it usually
+                // has the best score as well.
+                val firstHere = next.count
                 var adjacent = prefixCursor
                 while (adjacent < previous.count && previous.targetIndex[adjacent] == index - 1) {
-                    val streak = previous.consecutive[adjacent] + 1
-                    val trace = if (includingRanges) workspace.appendTrace(index, previous.trace[adjacent]) else -1
-                    next.add(index, streak, previous.score[adjacent] + base + streak * SCORE_STREAK, previous.start[adjacent], trace)
-                    adjacent += 1
+                    val from = adjacent++
+                    val streak = previous.consecutive[from] + 1
+                    next.addUnlessDominated(
+                        firstHere, index, streak, previous.score[from] + base + streak * SCORE_STREAK, previous.start[from],
+                    ) { if (includingRanges) workspace.appendTrace(index, previous.trace[from]) else -1 }
+                }
+                if (bestGap >= 0) {
+                    val from = bestGap
+                    next.addUnlessDominated(firstHere, index, 0, previous.score[from] + base, previous.start[from]) {
+                        if (includingRanges) workspace.appendTrace(index, previous.trace[from]) else -1
+                    }
                 }
             }
             val swap = previous

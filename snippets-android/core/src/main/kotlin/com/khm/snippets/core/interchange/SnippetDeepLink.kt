@@ -30,11 +30,23 @@ import java.util.UUID
  * (Android's `Uri.getQueryParameter` turns `+` into a space, for one). What is accepted
  * follows Foundation's `URL(string:)` and `URLComponents`, as measured from Swift.
  *
- * A link has no size limit, here or in Swift.
+ * A link longer than [MAXIMUM_LENGTH] is not a link this app reads. Swift has no limit.
  */
 object SnippetDeepLink {
 
     const val SCHEME: String = "snippets"
+
+    /**
+     * The longest link that is parsed, in UTF-16 units. Android hands an app a link, and the
+     * clipboard, through a Binder transaction, whose buffer is 1 MB for the whole process, so
+     * none near this length arrives from outside. It is four times that, room for 3 MB of
+     * payload, to bound the work for text that came another way without ever refusing a link
+     * somebody could share.
+     */
+    const val MAXIMUM_LENGTH: Int = 4 * 1024 * 1024
+
+    /** The hosts of this app have five letters; a longer one is not worth mapping to ASCII, which is slow. */
+    private const val MAXIMUM_INTERNATIONAL_HOST_LENGTH = 1_024
 
     private const val SHARE_HOST = "share"
     private const val CREATION_HOST = "new"
@@ -186,9 +198,10 @@ object SnippetDeepLink {
     // `components(separatedBy: ",")`: a comma that carries a combining mark is not a separator.
     private fun splitTags(text: String): List<String> {
         val pieces = ArrayList<String>()
+        val walk = SwiftStrings.BoundaryWalk(text)
         var pieceStart = 0
         for (index in text.indices) {
-            if (text[index] == ',' && SwiftStrings.isCharacterBoundary(text, index + 1)) {
+            if (text[index] == ',' && walk.isBoundary(index + 1)) {
                 pieces.add(text.substring(pieceStart, index))
                 pieceStart = index + 1
             }
@@ -240,10 +253,11 @@ object SnippetDeepLink {
 
     /**
      * `scheme://[userinfo@]host[:port][/path][?query][#fragment]`. `null` for text that
-     * has no scheme or whose authority Foundation refuses (a port that is not digits,
+     * is too long, has no scheme or whose authority Foundation refuses (a port that is not digits,
      * unbalanced brackets). The host comes back lowercased, or `null` when there is none.
      */
     private fun parse(text: String): ParsedUrl? {
+        if (text.length > MAXIMUM_LENGTH) return null
         val colon = text.indexOf(':')
         if (colon <= 0) return null
         val scheme = text.substring(0, colon)
@@ -295,6 +309,7 @@ object SnippetDeepLink {
         val asciiHost = if (isAscii(rawHost)) {
             rawHost
         } else {
+            if (rawHost.length > MAXIMUM_INTERNATIONAL_HOST_LENGTH) return null
             try {
                 IDN.toASCII(rawHost, IDN.ALLOW_UNASSIGNED)
             } catch (_: RuntimeException) {
@@ -325,10 +340,13 @@ object SnippetDeepLink {
         }
         val items = ArrayList<QueryItem>()
         var start = 0
+        // The first `=` at or after `start`. It is looked for again only once an item has
+        // passed it: it may be far behind the end of this item.
+        var equals = query.indexOf('=')
         while (start <= query.length) {
             var end = query.indexOf('&', start)
             if (end < 0) end = query.length
-            val equals = query.indexOf('=', start)
+            if (equals in 0 until start) equals = query.indexOf('=', start)
             if (equals < 0 || equals >= end) {
                 items.add(QueryItem(text(start, end) ?: "", value = null))
             } else {

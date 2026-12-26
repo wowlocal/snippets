@@ -387,6 +387,22 @@ class PlaceholderResolverTest {
         assertTrue(resolvable in 60..150, "resolvable $resolvable")
     }
 
+    /** The longest bodies of every form, in `Character`s of several units, and one more. */
+    @Test
+    fun aBodyIsRefusedForItsLengthOnlyBeyondEveryLimit() {
+        val resolver = PlaceholderResolver(PlaceholderTestSupport.GrammarOnly)
+        val letter = "e\u0301"
+        for (kind in listOf("date", "time", "datetime")) {
+            assertTrue(resolver.isResolvablePlaceholder("{$kind:${"y".repeat(100_000)}}"), "the compact form has no limit")
+            assertFalse(resolver.isResolvablePlaceholder("{$kind:${"y".repeat(100_000)}$letter}"))
+            assertTrue(resolver.isResolvablePlaceholder("{$kind \"${letter.repeat(512)}\"}"))
+            assertFalse(resolver.isResolvablePlaceholder("{$kind \"${letter.repeat(513)}\"}"))
+            val attribute = "format=\"${letter.repeat(512)}\""
+            assertTrue(resolver.isResolvablePlaceholder("{$kind $attribute${" ".repeat(1_024 - 7 - 514)}}"), "1 024 of attribute text")
+            assertFalse(resolver.isResolvablePlaceholder("{$kind $attribute${" ".repeat(1_025 - 7 - 514)}}"))
+        }
+    }
+
     @Test
     fun theFormatReachesTheFormatterScalarForScalar() {
         var seen = ""
