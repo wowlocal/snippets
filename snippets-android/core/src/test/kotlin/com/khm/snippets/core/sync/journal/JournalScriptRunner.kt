@@ -166,7 +166,7 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
             }
             "account" -> before.prepareForAccountChange(current, base, device, now).also { base = SyncBase.EMPTY }
             "library" -> before.prepareForNonDestructiveLibraryRecovery(current, base, device, now).also { base = SyncBase.EMPTY }
-            "rekey" -> before.prepareForTransportRekey(current, base).also { base = SyncBase(recordVersions = base.recordVersions) }
+            "rekey" -> before.prepareForTransportRekey(current, base).withReviewFactsOf(before).also { base = SyncBase(recordVersions = base.recordVersions) }
             "review" -> before.also {
                 reviewed = SyncBase(
                     envelopes = HashMap(current), journalEstablished = true, requiresNonDestructiveLibraryMerge = true,
@@ -187,6 +187,22 @@ internal class JournalScriptRunner(private val pool: List<SyncEnvelope>) {
             else -> error("unknown operation $name")
         }
     }
+
+    /**
+     * A rekey here also keeps what the base had confirmed, as review facts of the entries,
+     * and Swift forgets it. They are taken off, so that the rest of the script stays
+     * comparable; `SyncJournalTest` holds the difference.
+     */
+    private fun SyncJournal.withReviewFactsOf(before: SyncJournal): SyncJournal = SyncJournal(
+        entries.mapValues { (id, entry) ->
+            val old = before.entry(id)
+            SyncJournal.Entry(
+                entry.desired, entry.offered, entry.generation, old?.reviewedLocalAncestor,
+                old?.reviewedLocalSnapshotKnown ?: false, old?.preReviewMergeAncestor, old?.preReviewOffer,
+            )
+        },
+        conflictDependencies, reviewedRecoveryFingerprint, arrivals.values,
+    )
 
     private fun dump(): String {
         val lines = ArrayList<String>()

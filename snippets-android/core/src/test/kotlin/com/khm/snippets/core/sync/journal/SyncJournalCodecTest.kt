@@ -44,7 +44,7 @@ class SyncJournalCodecTest {
     private val plain = PlainConflict()
     private val confirmed = SyncBase.EMPTY.recordingConfirmed(plain.copy, version("copy")).recordingConfirmed(sealed, version("sealed"))
 
-    /** Every key of the format at least once: an entry under review with an offer, an accepted secure copy, an offered plain one. */
+    /** Every key of the format at least once: an entry under review with an offer, an accepted secure copy, an offered plain one, an arrival. */
     private val full: SyncJournal = run {
         val edited = plainEnvelope(id(1), 300, DEVICE_A, "desired")
         val offered = plainEnvelope(id(1), 200, DEVICE_A, "offered")
@@ -58,6 +58,7 @@ class SyncJournalCodecTest {
         val withCarrier = SyncJournal.EMPTY.stageConflictDependency(secure.source).recordConflictCopyEvidence(listOf(sealed))
             .markOffered(listOf(sealed), confirmed)
         SyncJournal(mapOf(id(1) to entry, id(2) to absent), settled.conflictDependencies + withCarrier.conflictDependencies, "a".repeat(64))
+            .expectingArrivals(listOf(plainEnvelope(id(3), 100, DEVICE_B, "just fetched")))
     }
 
     private val document: JsonValue = parseJson(SyncJournalCodec.encode(full))
@@ -82,6 +83,22 @@ class SyncJournalCodecTest {
             SyncJournalCodec.decode(utf8("{\"schemaVersion\":5,\"entries\":{},\"conflictDependencies\":{}}")),
         )
         assertTrue(decoded.entry(id(2))!!.reviewedLocalSnapshotKnown && !decoded.entry(id(2))!!.reviewedLocalExistence)
+    }
+
+    /** Written only while an apply is unfinished, so that a settled journal is the same document as before. */
+    @Test
+    fun arrivalsAreLeftOutWhenThereAreNoneAndCheckedWhenThereAre() {
+        assertTrue("arrivals" !in parseJson(SyncJournalCodec.encode(full.settlingArrivals())).objectOrNull!!.keys)
+        fun with(arrivals: String) = utf8("{\"schemaVersion\":5,\"entries\":{},\"conflictDependencies\":{},\"arrivals\":$arrivals}")
+        val live = plainEnvelope(id(3), 100, DEVICE_B, "just fetched")
+        val deleted = SyncEnvelope.tombstone(id(3), secure = false, hlc = live.hlc, origin = DEVICE_B)
+        fun text(envelope: SyncEnvelope) = Base64Std.encode(envelope.canonicalBytes())
+        assertEquals(SyncJournal(arrivals = listOf(live)), SyncJournalCodec.decode(with("{\"${id(3)}\":\"${text(live)}\"}")))
+        undecodable(with("{}"), "no arrivals")
+        undecodable(with("null"), "null arrivals")
+        undecodable(with("{\"${id(4)}\":\"${text(live)}\"}"), "an arrival under another id")
+        undecodable(with("{\"${id(3)}\":\"${text(deleted)}\"}"), "a deletion does not arrive")
+        undecodable(with("{\"${id(3)}\":\"####\"}"), "not Base64")
     }
 
     /** `syntacticallyValidTruncationsAreUnreadableRatherThanEmpty`, `malformedV2DependencyGraphFailsClosed`. */
@@ -115,12 +132,12 @@ class SyncJournalCodecTest {
     fun everyKeyIsRequiredTypedAndKnown() {
         val optional = setOf(
             "offered", "recordVersion", "reviewedLocalAncestor", "preReviewMergeAncestor", "preReviewOffer",
-            "sourceOffered", "acceptedRecordVersion", "reviewedRecoveryFingerprint",
+            "sourceOffered", "acceptedRecordVersion", "reviewedRecoveryFingerprint", "arrivals",
         )
         var checked = 0
         for (path in objectPaths(document)) {
             undecodable(document.edited(path) { it["futureField"] = JsonValue.of(true) }.bytes(), "${dotted(path)}.futureField")
-            val isMap = path.lastOrNull() in setOf("entries", "conflictDependencies", "requirements")
+            val isMap = path.lastOrNull() in setOf("entries", "conflictDependencies", "requirements", "arrivals")
             for ((key, value) in document.objectAt(path)) {
                 val label = "${dotted(path)}.$key"
                 undecodable(document.edited(path) { it[key] = JsonValue.Null }.bytes(), "$label = null")
@@ -128,7 +145,7 @@ class SyncJournalCodecTest {
                 if (isMap) continue
                 val without = document.edited(path) { it.remove(key) }.bytes()
                 checked += 1
-                if (key !in optional || path.isEmpty() && key != "reviewedRecoveryFingerprint") {
+                if (key !in optional || path.isEmpty() && key !in setOf("reviewedRecoveryFingerprint", "arrivals")) {
                     undecodable(without, "$label removed")
                 } else if (key == "reviewedLocalAncestor") {
                     assertEquals(Kind.INCONSISTENT, undecodable(without, label).kind, "`schemaFourRequiresEveryReviewedExistenceFact`")

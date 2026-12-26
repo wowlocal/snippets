@@ -135,6 +135,38 @@ class SyncRegressionTest {
         assertTrue(backend.held().getValue(id).deleted)
     }
 
+    /** Found by the simulation: B writes on top of A's deletion, whose reply is lost, and then the user of A undoes it. */
+    @Test fun aRestoredTextTheOtherDeviceNeverSawIsKept() = engineTest {
+        val backend = InMemoryTransport()
+        val transport = HookedTransport(backend)
+        val deviceA = valueDevice(a, transport)
+        val deviceB = valueDevice(b, backend)
+        deviceA.library.put(version(a, 100, "first"))
+        deviceA.engine().sync()
+        deviceB.engine().sync()
+        val restored = version(a, 200, "edit on A")
+        deviceA.library.put(restored)
+        deviceA.engine().sync()
+
+        deviceA.library.remove(id)
+        deviceA.engine().noteUserDeletions(setOf(id))
+        transport.loseNextReply()
+        assertFailsWith<ProcessDeath> { deviceA.engine().sync() }
+        deviceB.library.put(version(b, 2_000_000, "edit on B"))
+        repeat(2) { assertIdle(deviceB.engine().sync()) }
+        assertEquals(listOf("edit on B"), bodies(backend.held().values), "an edit beats a deletion")
+
+        deviceA.library.put(restored)
+        repeat(3) {
+            assertIdle(deviceA.relaunched().sync())
+            assertIdle(deviceB.engine().sync())
+        }
+        val expected = listOf("edit on A", "edit on B")
+        assertEquals(expected, bodies(backend.held().values))
+        assertEquals(expected, bodies(deviceA.library.envelopes.values))
+        assertEquals(expected, bodies(deviceB.library.envelopes.values))
+    }
+
     /** Also found by the simulation: the clock of the device that edited is behind. */
     @Test fun takingOverAnEditIsNotAnEdit() = engineTest {
         val backend = InMemoryTransport()

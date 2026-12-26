@@ -400,6 +400,11 @@ class SyncJournal private constructor(
      * with a body the backend never had, and the user then renamed the snippet, the merge
      * found the body unchanged here and took the older one of the backend.
      *
+     * A deletion that was offered and then undone may have arrived all the same, and what is
+     * fetched may have been written after it by someone who never saw the restored text.
+     * Then the offered deletion is the ancestor and the text is kept as a conflict copy.
+     * Swift takes the confirmed value, finds the restored one unchanged, and replaces it.
+     *
      * @param offeredThisRound what this round submitted under the id, in case the journal
      *   has already settled it.
      */
@@ -408,11 +413,13 @@ class SyncJournal private constructor(
         val offered = entry?.offered?.envelope ?: offeredThisRound
         if (sameVersion(offered, remote)) return offered
         arrivals[remote.id]?.let { if (sameVersion(it, entry?.desired)) return it }
-        confirmed.envelope(remote.id)?.let { return it }
-        if (entry == null || !entry.reviewedLocalSnapshotKnown) return null
-        if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
-        entry.preReviewMergeAncestor?.let { return it }
-        return entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
+        var known = confirmed.envelope(remote.id)
+        if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
+            if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
+            known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
+        }
+        val isTakenBack = offered != null && offered.deleted && entry != null && !entry.desired.deleted
+        return if (isTakenBack && !sameVersion(remote, known)) offered else known
     }
 
     // Ordinary intent
