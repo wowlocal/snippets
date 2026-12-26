@@ -9,8 +9,13 @@ import com.khm.snippets.android.ui.model.TagUi
 /** Every event of the editor. [EditorViewModel] implements it; see [com.khm.snippets.android.feature.library.LibraryActions]. */
 @Stable
 interface EditorActions {
-    fun onNameChange(text: String)
-    fun onBodyChange(text: String)
+    fun onNameChange(value: TextFieldValue)
+
+    /**
+     * @param textVersion The [EditorDraft.textVersion] the field was composed with: a keystroke
+     *   that crossed a change from another device was typed over the older text.
+     */
+    fun onBodyChange(value: TextFieldValue, textVersion: Int)
     fun onKeywordChange(value: TextFieldValue)
 
     /** A hardware Tab in the keyword field. True when it completed: then focus does not move. */
@@ -56,8 +61,11 @@ interface EditorActions {
  */
 @Stable
 interface EditorDraft {
-    val name: String
-    val body: String
+    val nameField: TextFieldValue
+    val bodyField: TextFieldValue
+
+    /** Goes up whenever the library's text replaces [bodyField]. */
+    val textVersion: Int
     val keyword: TextFieldValue
     val tagInput: String
 

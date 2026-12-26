@@ -27,6 +27,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import com.khm.snippets.android.data.BodyVersion
+import com.khm.snippets.android.data.BodyBase
+import com.khm.snippets.core.crypto.DeterministicUuid
+import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.model.SnippetTagging
 
 /**
  * [SecureVault] without cryptography: bodies sit in [FakeLibraryStore] in the clear, and the
@@ -125,11 +130,24 @@ class FakeSecureVault(
         }
     }
 
-    override suspend fun updateBody(id: UUID, body: String): VaultResult<Unit> = mutex.withLock {
+    override fun bodyVersion(id: UUID): BodyVersion? = store.read { secure[id]?.let { BodyVersion(it.body) } }
+
+    override suspend fun updateBody(id: UUID, body: String, base: BodyBase?): VaultResult<BodyVersion> = mutex.withLock {
         controls.pause()
         if (!sessionIsOpen()) return VaultResult.Failure(VaultError.Locked)
         val updated = store.mutate {
-            val record = secure[id] ?: return@mutate false
+            val record = secure[id]
+            if (record == null) {
+                if (base == null) return@mutate false
+                val shell = base.shell.copy(updatedAt = store.now())
+                val kept = if (ordinaryIndex(id) >= 0) secureCopy(shell, body) else shell
+                secure[kept.id] = FakeSecureRecord(kept.copy(content = ""), body)
+                return@mutate true
+            }
+            if (base != null && record.body != base.version.contentHash && record.body != body) {
+                val copy = secureCopy(record.shell, record.body)
+                secure[copy.id] = FakeSecureRecord(copy, record.body)
+            }
             if (record.body != body) {
                 secure[id] = record.copy(shell = record.shell.copy(updatedAt = store.now()), body = body)
             }
@@ -137,8 +155,17 @@ class FakeSecureVault(
         }
         if (!updated) return VaultResult.Failure(VaultError.SnippetMissing)
         if (!lockInProgress) extendSession()
-        VaultResult.Success(Unit)
+        VaultResult.Success(BodyVersion(body))
     }
+
+    private fun secureCopy(shell: Snippet, body: String): Snippet = shell.copy(
+        id = DeterministicUuid.make(shell.id, "conflict|$body|${shell.updatedAt}"),
+        name = ConflictCopies.secureConflictName(shell.name, shell.updatedAt),
+        keyword = "",
+        isEnabled = false,
+        isPinned = false,
+        tags = SnippetTagging.normalizedTags(shell.tags + "conflict"),
+    )
 
     override suspend fun makeSecure(id: UUID): VaultResult<Unit> = mutex.withLock {
         controls.pause()

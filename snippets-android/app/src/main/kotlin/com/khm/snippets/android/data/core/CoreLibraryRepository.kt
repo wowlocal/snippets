@@ -99,10 +99,10 @@ class CoreLibraryRepository(
     override suspend fun create(draft: NewSnippet): Outcome<UUID, LibraryError> =
         changing { store.create(draft.name, draft.content, draft.tags, draft.keyword, draft.isEnabled) }
 
-    override suspend fun update(id: UUID, edit: SnippetEdit): Outcome<Unit, LibraryError> {
+    override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> {
         val changes = SnippetChanges(edit.name, edit.keyword, edit.content, edit.tags, edit.isEnabled, edit.isPinned)
-        val result = changing { store.update(id, changes) }
-        // The entry moved into the vault while its editor still had the ordinary body.
+        val result = changing { store.update(id, changes, base) }
+        // Without a base there is nothing to keep the body for. The entry moved into the vault while its editor still had the ordinary body.
         if (edit.content != null && result == Outcome.Failure(LibraryError.NotAvailableForSecure)) {
             return changing { store.update(id, changes.copy(content = null)) }
         }

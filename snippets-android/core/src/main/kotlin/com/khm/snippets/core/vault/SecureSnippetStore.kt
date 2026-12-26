@@ -24,6 +24,8 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
+import com.khm.snippets.core.crypto.DeterministicUuid
+import com.khm.snippets.core.merge.ConflictCopies
 
 /**
  * Owns `Vault/vault.json`: the secure snippets, and the moves in and out of it
@@ -1354,6 +1356,89 @@ class SecureSnippetStore(
             )
         }
     }
+
+    /**
+     * What a body was typed over.
+     *
+     * @param contentHash [VaultRecord.contentHash] of the version the user saw.
+     * @param shell the snippet around it, for a record that is not here any more.
+     */
+    class BodyBase(val contentHash: String, val shell: Snippet) {
+        override fun toString(): String = "BodyBase(redacted)"
+    }
+
+    /**
+     * [setContent] for text that waited on screen while sync could change the vault underneath it.
+     * No body is lost, by the rules of the merge: a version nobody has seen here becomes a secure
+     * conflict copy, and typing for a record that was deleted meanwhile brings it back. If it was
+     * made ordinary, the typing becomes a secure copy beside it. Not in Swift, where such typing
+     * goes over the newer version.
+     *
+     * @return the hash of the stored body, for the next [base].
+     */
+    @Throws(Failure::class, VaultSession.Failure::class, SnippetCrypto.Failure::class)
+    fun setContent(content: String, id: UUID, base: BodyBase): String {
+        val document = requireDocument()
+        val plaintext = Utf8.encode(content)
+        try {
+            keyring(document).use { ring ->
+                val hash = SnippetCrypto.contentHash(plaintext, ring)
+                if (document.record(id) == null) {
+                    addMissing(plaintext, hash, id, base.shell, document, ring)
+                    return hash
+                }
+                val sealed = SnippetCrypto.seal(plaintext, context(id, document), ring)
+                mutateVault { vault ->
+                    // As in [setContent].
+                    if (vault.kid != document.kid || vault.vaultSalt != document.vaultSalt) throw Failure.SetupChanged()
+                    val current = vault.record(id) ?: throw Failure.NoSuchRecord()
+                    val edited = current.copy(sealed = sealed, contentHash = hash, updatedAt = now(), hlc = nextClock())
+                    val records = vault.records.map { if (it.id == id) edited else it }
+                    val copy = if (current.contentHash == base.contentHash || current.contentHash == hash) null else conflictCopy(current, vault, ring)
+                    vault.copy(records = if (copy == null || vault.record(copy.id) != null) records else records + copy)
+                }
+                return hash
+            }
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    private fun conflictCopy(loser: VaultRecord, vault: VaultDocument, ring: SnippetCrypto.Keyring): VaultRecord {
+        val copyId = conflictCopyId(loser.id, loser.contentHash, loser.updatedAt)
+        val (sealed, hash) = resealUnderAnotherId(loser.sealed, vault.kid, loser.id, copyId, ring, loser.contentHash)
+            ?: throw Failure.Transaction("the newer version could not be kept")
+        return asConflictCopy(copyId, loser.shell, hash, sealed)
+    }
+
+    private fun addMissing(plaintext: ByteArray, hash: String, id: UUID, shell: Snippet, document: VaultDocument, ring: SnippetCrypto.Keyring) {
+        runTransaction(::setDocument) { contents ->
+            val vault = contents.vault
+            if (vault == null || vault.kid != document.kid || vault.vaultSalt != document.vaultSalt) throw Failure.SetupChanged()
+            val time = now()
+            val record = if (contents.snippets.any { it.id == id }) {
+                val copyId = conflictCopyId(id, hash, time)
+                asConflictCopy(copyId, shell.copy(updatedAt = time), hash, SnippetCrypto.seal(plaintext, context(copyId, vault), ring))
+            } else {
+                VaultRecord(
+                    id = id, name = shell.name, keyword = shell.normalizedKeyword, tags = SnippetTagging.normalizedTags(shell.tags),
+                    isEnabled = shell.isEnabled, isPinned = shell.isPinned, createdAt = shell.createdAt, updatedAt = time, hlc = nextClock(),
+                    contentHash = hash, sealed = SnippetCrypto.seal(plaintext, context(id, vault), ring),
+                )
+            }
+            contents.change(vault = vault.copy(records = vault.records.filter { it.id != record.id } + record))
+        }
+        notifyChanged()
+    }
+
+    private fun conflictCopyId(id: UUID, hash: String, updatedAt: Double): UUID =
+        DeterministicUuid.make(id, "conflict|$hash|${AppleTime.hlcMillis(updatedAt)}")
+
+    private fun asConflictCopy(id: UUID, loser: Snippet, hash: String, sealed: String) = VaultRecord(
+        id = id, name = ConflictCopies.secureConflictName(loser.name, loser.updatedAt), keyword = "",
+        tags = SnippetTagging.normalizedTags(loser.tags + "conflict"), isEnabled = false, isPinned = false,
+        createdAt = loser.createdAt, updatedAt = loser.updatedAt, hlc = nextClock(), contentHash = hash, sealed = sealed,
+    )
 
     /** Renames, retags, enables, pins. No key required. A `null` argument leaves that field alone. */
     @Throws(Failure::class)

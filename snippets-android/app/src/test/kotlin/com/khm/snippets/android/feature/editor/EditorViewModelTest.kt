@@ -2,35 +2,21 @@ package com.khm.snippets.android.feature.editor
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.SnippetEdit
-import com.khm.snippets.android.data.core.CoreKeywordAdvisor
-import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.data.fake.SeedEntry
 import com.khm.snippets.android.data.valueOrNull
 import com.khm.snippets.android.feature.shared.AppDialog
-import com.khm.snippets.android.feature.shared.RecoveryKeyPresenter
 import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.SnackbarRequest
-import com.khm.snippets.android.feature.shared.SnippetOperations
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.platform.CaptureRisk
-import com.khm.snippets.android.platform.ClipboardService
-import com.khm.snippets.android.platform.PlatformInfo
-import com.khm.snippets.android.testing.FakeClipboard
-import com.khm.snippets.android.testing.FakeTimeFormatter
+import com.khm.snippets.android.testing.EditorHarness
 import com.khm.snippets.android.testing.MainDispatcherRule
-import com.khm.snippets.android.testing.RecordingScheduler
 import com.khm.snippets.android.testing.id
-import com.khm.snippets.android.testing.monotonicClock
-import com.khm.snippets.android.testing.resolver
 import com.khm.snippets.android.testing.seed
 import com.khm.snippets.android.testing.snippet
 import com.khm.snippets.android.ui.components.SnippetsHaptic
@@ -38,10 +24,7 @@ import com.khm.snippets.android.ui.model.LockReason
 import com.khm.snippets.android.ui.model.ProtectedCause
 import com.khm.snippets.android.ui.model.SecurePanelState
 import com.khm.snippets.android.ui.model.TextHighlight
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -54,52 +37,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
+import com.khm.snippets.android.testing.onBodyChange
+import com.khm.snippets.android.testing.onNameChange
 
 class EditorViewModelTest {
     @get:Rule val main = MainDispatcherRule()
 
-    private class Harness(val scope: TestScope, sdk: Int) {
-        val clock = scope.testScheduler.monotonicClock()
-        val fakes = FakeBackends(scope.backgroundScope, clock)
-        val clipboard = FakeClipboard()
-        val service = ClipboardService(clipboard, clock, scope.backgroundScope, RecordingScheduler(), PlatformInfo(sdk))
-        val presenter = RecoveryKeyPresenter()
-        val operations = SnippetOperations(fakes.library, fakes.vault, resolver(), service, presenter, scope.backgroundScope)
-        val capture = MutableStateFlow(CaptureRisk.None)
-        val store = ViewModelStore()
-        val effects = mutableListOf<EditorEffect>()
-
-        fun editor(id: UUID): EditorViewModel {
-            val factory = viewModelFactory {
-                initializer {
-                    EditorViewModel(
-                        id = id,
-                        library = fakes.library,
-                        vault = fakes.vault,
-                        resolver = resolver(),
-                        advisor = CoreKeywordAdvisor(),
-                        operations = operations,
-                        clipboard = service,
-                        time = FakeTimeFormatter(),
-                        captureRisk = capture,
-                        appScope = scope,
-                        clipboardStandIn = "[Clipboard content]",
-                        isPlainTextLibrary = { false },
-                    )
-                }
-            }
-            val viewModel = ViewModelProvider(store, factory)[EditorViewModel::class.java]
-            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { viewModel.effects.collect { effects += it } }
-            scope.runCurrent()
-            return viewModel
-        }
-
-        fun stored(id: UUID) = fakes.library.snapshot.value.entry(id)?.snippet
-        fun secureBody(id: UUID) = fakes.store.read { secure[id]?.body }
-    }
-
-    private fun TestScope.harness(vararg entries: SeedEntry, sdk: Int = 35): Harness =
-        Harness(this, sdk).also { it.fakes.seed(entries.toList()) }
+    private fun TestScope.harness(vararg entries: SeedEntry, sdk: Int = 35): EditorHarness =
+        EditorHarness(this, sdk).also { it.fakes.seed(entries.toList()) }
 
     private val ordinary = seed(snippet(1, name = "Mail", keyword = "mail", content = "hello", tags = listOf("work")))
     private val secure = seed(snippet(2, name = "Token", keyword = "tok"), secureBody = "s3cret")
@@ -207,17 +152,18 @@ class EditorViewModelTest {
     }
 
     @Test
-    fun aRemoteChangeSkipsTheFocusedFieldUntilItBlurs() = runTest {
+    fun aRemoteChangeGoesIntoTheFocusedFieldToo() = runTest {
         val h = harness(ordinary)
         val editor = h.editor(id(1))
         editor.onFieldFocusChanged(EditorField.Name, true)
         h.fakes.library.update(id(1), SnippetEdit(name = "Remote", content = "Remote body"))
         runCurrent()
-        assertEquals("Mail", editor.name)
+        assertEquals("Remote", editor.name)
         assertEquals("Remote body", editor.body)
         editor.onFieldFocusChanged(EditorField.Name, false)
         runCurrent()
         assertEquals("Remote", editor.name)
+        assertEquals("Remote", h.stored(id(1))!!.name)
     }
 
     @Test

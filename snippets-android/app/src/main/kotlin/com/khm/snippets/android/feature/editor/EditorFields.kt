@@ -177,7 +177,7 @@ private fun WindowLayout.formMargin(isTwoPane: Boolean): Dp = if (isTwoPane) Dim
 @Composable
 private fun NameField(state: EditorUiState, draft: EditorDraft, actions: EditorActions, focus: EditorFocus) {
     LabeledField(
-        value = draft.name,
+        value = draft.nameField,
         onValueChange = actions::onNameChange,
         caption = stringResource(R.string.editor_name_caption),
         modifier = Modifier
@@ -213,9 +213,10 @@ private fun BodyField(state: EditorUiState, draft: EditorDraft, actions: EditorA
     }
     val tint = MaterialTheme.colorScheme.primary
     val transformation = remember(state.bodyPlaceholders, tint) { PlaceholderTint(state.bodyPlaceholders, tint) }
+    val textVersion = draft.textVersion
     LabeledField(
-        value = draft.body,
-        onValueChange = actions::onBodyChange,
+        value = draft.bodyField,
+        onValueChange = { actions.onBodyChange(it, textVersion) },
         caption = stringResource(R.string.editor_body_caption),
         modifier = Modifier
             .focusRequester(focus.body)

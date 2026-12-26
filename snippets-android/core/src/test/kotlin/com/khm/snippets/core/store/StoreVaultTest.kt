@@ -312,4 +312,20 @@ class StoreVaultTest {
             restarted.close()
         }
     }
+
+    /** Typed into the open editor while another device made the snippet secure. */
+    @Test fun typingForASnippetThatWentIntoTheVaultIsKeptAsACopy() = appTest("typed-secure") { app ->
+        val id = app.store.create(name = "Mail", content = "seen").value()
+        val base = app.store.snippet(id)!!
+        app.unlock()
+        app.promote(id).value()
+        app.store.update(id, SnippetChanges(name = "Renamed", content = "typed"), base).value()
+        assertEquals("Renamed", app.rows.single().name)
+        assertEquals("seen", app.vault.content(id))
+        val copy = app.store.ordinary.single()
+        assertEquals(listOf("typed", "", false, listOf("conflict")), listOf(copy.content, copy.keyword, copy.isEnabled, copy.tags))
+
+        app.store.update(id, SnippetChanges(name = "Again"), base).value()
+        assertEquals(1, app.store.ordinary.size, "without a body there is nothing to keep")
+    }
 }

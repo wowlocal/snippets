@@ -411,7 +411,8 @@ Content: Name → (Next) body. Details: Keyword → (Next) Tags → (Done). Two-
 | Secure body | Saved 300 ms after the last keystroke and on blur, on leaving the screen and when the vault locks |
 | Failure | A banner pinned under the tab row (compact) or top bar (two-pane): `errorContainer`, `error` icon, `Couldn’t save: %s` or `Secure edit wasn’t saved: %s`; assertive announcement; the footer shows the same text in `error`. It clears on the next successful save. Tag `editor.save-error` |
 | Failure seen from the library *(Android)* | The same banner under the search bar and tag row, `Couldn’t save: %s`, tag `library.save-error`, for as long as accepted changes are not on disk |
-| Remote change to the open entry | Applied field by field; a field with focus keeps its caret; a field being edited is not overwritten until it loses focus |
+| Remote change to the open entry | Applied field by field, also to the field with focus, which keeps its caret (as iOS does). A field with typing that is not saved yet keeps it: the typing wins, and another version of the body is kept as a conflict copy (`(conflict …)`, disabled, no keyword, tag `conflict`). A revealed secure body locks instead, after its unsaved typing was saved the same way; without typing nothing is written |
+| Typing when the entry is deleted elsewhere | The typing brings it back: an edit beats a delete |
 | Entry deleted elsewhere while open | Compact: pop to `library`. Two-pane: detail shows `editor.empty`. Snackbar `“%s” was deleted on another device.` *(Android)* |
 | Leaving | Flush; lock a revealed secure body; discard a blank draft. Back is never intercepted |
 | Undo | Text fields support Ctrl+Z / Ctrl+Shift+Z through the platform text undo |

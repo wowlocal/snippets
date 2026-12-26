@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
+import com.khm.snippets.core.merge.LocalMerge
 
 /**
  * [LibraryRepository] over [FakeLibraryStore]: the store rules of the porting brief (blank
@@ -70,15 +71,22 @@ class FakeLibraryRepository(
         }
     }
 
-    override suspend fun update(id: UUID, edit: SnippetEdit): Outcome<Unit, LibraryError> = write {
+    override suspend fun update(id: UUID, edit: SnippetEdit, base: Snippet?): Outcome<Unit, LibraryError> = write {
         val found = store.mutate {
             val index = ordinaryIndex(id)
             when {
                 index >= 0 -> {
-                    ordinary[index] = ordinary[index].edited(edit, withContent = true)
+                    val (merged, copy) = if (base == null) null to null else LocalMerge.mergeEdit(base, base.edited(edit, withContent = true), ordinary[index])
+                    ordinary[index] = merged?.copy(updatedAt = store.now()) ?: ordinary[index].edited(edit, withContent = true)
+                    if (copy != null) ordinary += copy
+                    true
+                }
+                id !in secure && base != null -> {
+                    ordinary.add(0, base.edited(edit, withContent = true))
                     true
                 }
                 id in secure -> {
+                    if (base != null && edit.content != null) ordinary += LocalMerge.conflictCopy(id, base.edited(edit, withContent = true))
                     val record = secure.getValue(id)
                     secure[id] = record.copy(shell = record.shell.edited(edit, withContent = false))
                     true

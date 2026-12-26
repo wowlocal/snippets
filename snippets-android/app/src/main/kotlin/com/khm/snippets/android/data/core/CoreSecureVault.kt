@@ -45,6 +45,8 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
+import com.khm.snippets.android.data.BodyVersion
+import com.khm.snippets.android.data.BodyBase
 
 /**
  * [SecureVault] over `core.vault`: the session, the vault file and the moves between the two
@@ -229,15 +231,25 @@ class CoreSecureVault(
         }
     }
 
+    override fun bodyVersion(id: UUID): BodyVersion? {
+        if (!opened.isCompleted) return null
+        return opened.getCompleted().record(id)?.let { BodyVersion(it.contentHash) }
+    }
+
     /** Never waits for a prompt: [lock] waits for it. */
-    override suspend fun updateBody(id: UUID, body: String): VaultResult<Unit> {
+    override suspend fun updateBody(id: UUID, body: String, base: BodyBase?): VaultResult<BodyVersion> {
         val secureStore = opened.await()
         return bodies.withLock {
             withContext(io) {
                 if (!session.isUnlocked || isOneUse) return@withContext VaultResult.Failure(VaultError.Locked)
                 try {
-                    secureStore.setContent(body, id)
-                    VaultResult.Success(Unit)
+                    val hash = if (base != null) {
+                        secureStore.setContent(body, id, SecureSnippetStore.BodyBase(base.version.contentHash, base.shell))
+                    } else {
+                        secureStore.setContent(body, id)
+                        secureStore.record(id)?.contentHash ?: return@withContext VaultResult.Failure(VaultError.SnippetMissing)
+                    }
+                    VaultResult.Success(BodyVersion(hash))
                 } catch (_: VaultSession.Failure.Locked) {
                     VaultResult.Failure(VaultError.Locked)
                 } catch (failure: Exception) {

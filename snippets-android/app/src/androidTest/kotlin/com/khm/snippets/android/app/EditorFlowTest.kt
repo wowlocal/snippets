@@ -59,6 +59,27 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.FOOTER).assertIsDisplayed()
     }
 
+    /** Another device changes the body while the keyboard is composing a word in it. */
+    @Test
+    fun aRemoteChangeGoesIntoTheFocusedBodyAndTheNextKeyKeepsIt() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val body = rule.onNodeWithTag(EditorTags.BODY)
+        body.performClick()
+        body.performTextReplacement("one two")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "one two" }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            app.container.fakes.store.mutate {
+                val index = ordinaryIndex(DemoLibrary.id(Demo.QUICK_REPLY))
+                ordinary[index] = ordinary[index].copy(content = "zero one two")
+            }
+        }
+        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("zero one two")).fetchSemanticsNodes().isNotEmpty() }
+        instrumentation.sendStringSync("!")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "zero one two!" }
+    }
+
     @Test
     fun keywordSpaceCompletesTheNextPartAndWarnsOfDuplicates() {
         app.start()

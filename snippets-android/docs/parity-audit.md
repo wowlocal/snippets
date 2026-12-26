@@ -17,9 +17,9 @@ Paths are relative to `snippets-android/`. `app:` stands for
 
 | Status | P0 | P1 | P2 | N/A | All |
 |---|---|---|---|---|---|
-| Done and tested | 125 | 33 | 1 | 0 | 159 |
+| Done and tested | 125 | 34 | 1 | 0 | 160 |
 | Done, not tested | 8 | 6 | 2 | 0 | 16 |
-| Partly done | 3 | 6 | 0 | 0 | 9 |
+| Partly done | 3 | 5 | 0 | 0 | 8 |
 | Missing | 0 | 0 | 0 | 0 | 0 |
 | Wrong | 0 | 0 | 0 | 0 | 0 |
 | In progress elsewhere | 0 | 12 | 0 | 0 | 12 |
@@ -38,7 +38,7 @@ Ordered by importance to a user. "Traced" means that the whole path was followed
 
 | # | Item | Pri | Status | What is wrong or missing | Evidence | Smallest sensible fix | Certainty |
 |---|---|---|---|---|---|---|---|
-| 1 | 74 | P1 | partly | **Another device's edit can be lost.** While Name, Snippet or Keyword has the focus, a remote change to that field is ignored and nothing says so. The next keystroke saves the whole old text over it, and sync then sends that. iOS updates the focused field in place and keeps the caret. The spec (`design/screens-library-editor.md:414`) records that a focused field waits, not that the other text is lost. | `app:feature/editor/EditorViewModel.kt` `applyRemote`, line 446; `onBodyChange`, line 200; `core/src/main/kotlin/com/khm/snippets/core/store/LibraryStore.kt:342`; `snippets-ios/PhoneSnippetEditorViewController.swift:194` | Apply a remote change to a focused field that has no unsaved edit, and move the selection with it (name and body need `TextFieldValue`). Test: focus, remote change, type. | traced |
+| 1 | 74 | P1 | closed | **Closed.** A remote change goes into the focused field, with the cursor mapped as on iOS; unsaved typing wins and another body stays as a conflict copy, also in the vault; a revealed body locks without writing. `EditorRemoteChangeTest`, `StoreSyncTest`, `StoreVaultTest`, `SecureSnippetStoreTest`. *The finding was:* **Another device's edit can be lost.** While Name, Snippet or Keyword has the focus, a remote change to that field is ignored and nothing says so. The next keystroke saves the whole old text over it, and sync then sends that. iOS updates the focused field in place and keeps the caret. The spec (`design/screens-library-editor.md:414`) records that a focused field waits, not that the other text is lost. | `app:feature/editor/EditorViewModel.kt` `applyRemote`, line 446; `onBodyChange`, line 200; `core/src/main/kotlin/com/khm/snippets/core/store/LibraryStore.kt:342`; `snippets-ios/PhoneSnippetEditorViewController.swift:194` | Apply a remote change to a focused field that has no unsaved edit, and move the selection with it (name and body need `TextFieldValue`). Test: focus, remote change, type. | traced |
 | 2 | 173 | P1 | partly | **Nobody can finish linking iCloud yet.** The Android side is built, but the link code comes from an "Add an Android Phone" screen that the iPhone and Mac apps do not have. No local branch has it either. It has never run against real iCloud. A build without an Apple API token offers no iCloud (D45). | `app:feature/icloud/ICloudScreen.kt:76`; `app:data/core/CoreICloudLinking.kt:64`; `docs/PLAN.md:63`; `docs/spec/05-icloud.md:611` | Run experiments E1-E6, then build S1-S5 in the Apple apps. | traced; real iCloud not tried |
 | 3 | extra (87, 88, 188) | P0 | possible fault | **`{clipboard}` in a secure snippet may become empty text.** The clipboard is read right after the system prompt succeeds. Android answers only the app whose window has the focus, and an unanswered read counts as an empty clipboard. Only New from Clipboard waits for the focus. | `app:feature/shared/SnippetOperations.kt:112`, `:141`, `:217`; `app:platform/SnippetClipboard.kt:47`; the wait: `app:feature/incoming/IncomingViewModel.kt:281` | Try it on a device first. If it happens, wait for `windowFocus` before resolving, also in `ProcessTextActivity`. | not reproduced |
 | 4 | 34 | P0 | partly | Scrolling the results does not hide the keyboard, so it keeps covering half of them. The spec asks for it (`design/screens-library-editor.md:144`), and iOS does it. | `app:feature/library/LibraryList.kt:71`; `snippets-ios/PhoneLibraryViewController.swift:398` | Hide the keyboard when a drag of the list starts; add a flow test. | traced |
@@ -148,9 +148,9 @@ shortcuts, the text-selection action, an Appearance pane and the open-source not
 
 ## All items by status
 
-- **Done and tested** (159): 1, 2, 4-17, 19-32, 35-39, 41-50, 52-55, 57-73, 75, 76, 78-84, 86-90, 92, 94, 95, 98-102, 104, 106-119, 121-129, 131, 133-138, 141-160, 162-172, 187-190, 193-196, 198
+- **Done and tested** (160): 1, 2, 4-17, 19-32, 35-39, 41-50, 52-55, 57-76, 78-84, 86-90, 92, 94, 95, 98-102, 104, 106-119, 121-129, 131, 133-138, 141-160, 162-172, 187-190, 193-196, 198
 - **Done, not tested** (16): 3, 18, 40, 51, 56, 77, 91, 93, 97, 105, 120, 130, 139, 140, 191, 197
-- **Partly done** (9): 34, 74, 85, 96, 132, 173, 192, 199, 200
+- **Partly done** (8): 34, 85, 96, 132, 173, 192, 199, 200
 - **Missing** (0): none
 - **Wrong** (0): none
 - **In progress elsewhere** (12): 174-185
