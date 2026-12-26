@@ -122,7 +122,8 @@ class BiometricPromptEndToEndTest {
         val next = prompt(AuthReason.MakeOrdinary)
         awaitText("Make this secure snippet ordinary")
         enterPin("9999")
-        Thread.sleep(500)
+        // What is typed before the prompt has refused the wrong PIN is lost.
+        awaitText("Wrong PIN")
         // A wrong PIN is the prompt's own business: it stays.
         assertTrue(next.isActive)
         enterPin(TEST_PIN)
