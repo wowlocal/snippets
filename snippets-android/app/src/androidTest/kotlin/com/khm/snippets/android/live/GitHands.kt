@@ -1,12 +1,15 @@
 package com.khm.snippets.android.live
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.feature.git.GitTags
@@ -48,15 +51,19 @@ internal fun LiveApp.fill(tag: String, text: String) {
     rule.onNode(hasTestTag(tag)).performScrollTo().performTextReplacement(text)
 }
 
+/**
+ * Presses the control itself, not a place on the screen: after typing, the keyboard comes when it
+ * likes and moves the button away under a tap.
+ */
 internal fun LiveApp.press(tag: String) {
-    waitFor(tag)
+    waitFor(hasTestTag(tag) and isEnabled())
     val node = rule.onNode(hasTestTag(tag), useUnmergedTree = true)
     try {
         node.performScrollTo()
     } catch (_: AssertionError) {
         // Not in a scrolling container.
     }
-    node.performClick()
+    node.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
 }
 
 internal fun LiveApp.connect(repository: GitHost.Repository, token: String = repository.token) {

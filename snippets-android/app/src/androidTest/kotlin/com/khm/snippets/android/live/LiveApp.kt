@@ -3,6 +3,7 @@ package com.khm.snippets.android.live
 import android.content.Intent
 import android.os.StrictMode
 import android.os.strictmode.Violation
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -137,8 +138,15 @@ internal class LiveApp(
 
     fun waitFor(tag: String) = waitFor(hasTestTag(tag))
 
-    fun waitFor(matcher: SemanticsMatcher) =
+    fun waitFor(matcher: SemanticsMatcher) = try {
         rule.waitUntil(TIMEOUT) { rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    } catch (timeout: ComposeTimeoutException) {
+        throw AssertionError("${matcher.description} did not appear. On screen: ${tagsOnScreen()}", timeout)
+    }
+
+    /** Tags and places only: a text could be a code or a secret. */
+    private fun tagsOnScreen(): String = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true)
+        .fetchSemanticsNodes().joinToString { "${it.config[SemanticsProperties.TestTag]} ${it.boundsInWindow}" }
 
     fun waitForText(tag: String, text: String) = waitFor(hasTestTag(tag) and hasText(text))
 
