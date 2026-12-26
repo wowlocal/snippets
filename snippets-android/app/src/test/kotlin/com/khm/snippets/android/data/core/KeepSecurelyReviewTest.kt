@@ -1,6 +1,7 @@
 package com.khm.snippets.android.data.core
 
 import com.khm.snippets.android.data.BodyBase
+import com.khm.snippets.android.data.LibraryError
 import com.khm.snippets.android.data.NewSnippet
 import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.data.SnippetEdit
@@ -24,7 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Typing for snippets that are secured underneath it, over the real store and vault, while everything else holds their locks. */
-class KeepSecurelyStressTest {
+class KeepSecurelyReviewTest {
     @Test
     fun typingForSecuredSnippetsNeverWaitsForAnotherLockForEver() = realLibraryTest { h ->
         val pending = h.vault.prepareVaultSetup().value()!!
@@ -74,6 +75,28 @@ class KeepSecurelyStressTest {
         assertEquals("lost", emptyList<String>(), typed.filter { it !in secure && it !in ordinary })
         assertEquals("twice", (secure + ordinary).size, (secure + ordinary).toSet().size)
         assertTrue("both ways were taken: ${typed.count { it in secure }} secure, ${typed.count { it in ordinary }} ordinary", typed.any { it in secure } && typed.any { it in ordinary })
+    }
+
+    /** The disk refuses the vault: the text must not go into the ordinary library instead. */
+    @Test
+    fun anOpenVaultThatCannotWriteRefusesTheTypingAndPutsNothingInTheClear() = realLibraryTest { h ->
+        val pending = h.vault.prepareVaultSetup().value()!!
+        h.vault.commitVaultSetup(pending).value()
+        h.vault.unlock("Mail").value()
+        val id = h.library.create(NewSnippet(name = "Mail", content = "seen")).value()
+        val seen = h.library.snapshot.value.entry(id)!!.snippet
+        assertTrue(h.securedElsewhere(id))
+        val folder = h.locations.vaultFile.parentFile!!
+        folder.setWritable(false)
+        try {
+            assertTrue((h.library.update(id, SnippetEdit(content = "typed"), seen) as Outcome.Failure).error is LibraryError.VaultRefused)
+            assertTrue(h.store.state.value.ordinary.isEmpty())
+        } finally {
+            folder.setWritable(true)
+        }
+        h.library.update(id, SnippetEdit(content = "typed"), seen).value()
+        assertTrue(h.store.state.value.ordinary.isEmpty())
+        assertEquals(setOf("seen", "typed"), h.secure.document!!.records.map { h.vault.reveal(it.id).value() }.toSet())
     }
 
     /** Needs the key, which the lock may take away at any moment. */
