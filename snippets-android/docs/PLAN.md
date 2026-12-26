@@ -56,13 +56,13 @@ Orchestrator's running plan. Updated as waves finish.
 | `wire`, `sync.transport`, `sync.testing`, `state`, `sync.base`, `library`, `merge`, `search`, `placeholders`, `assist`, `interchange`, `settings` | done, independent review running |
 | `vault`, `backup` | done; on `LibraryTransaction` |
 | `projection`, `sync.journal`, `git` (formats, transport) | done; checked against the real Swift code |
-| `sync.engine` | done; compared with the real Swift engine; five review findings being fixed (`android/engine-fixes`) |
+| `sync.engine` | done; compared with the real Swift engine; review findings fixed, being verified |
 | `git` (SSH connector, setup) | done, with screens; HTTPS and SSH setup tested on the emulator against local servers |
 | `store` | done, wired to the app |
-| `sync.app` (bridge, coordinator, provider selection) | core done; nine review findings being fixed (`android/coordinator`), then wired to the app |
+| `sync.app` (bridge, coordinator, provider selection) | core done, review findings fixed and being verified; being wired to the app (`android/coordinator`) |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
 | `cloud` (Snippets Cloud) | last |
-| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, independent review running; missing: the coordinator behind them |
+| `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings being fixed (`android/sync-ui-fixes`); missing: the coordinator behind them |
 
 ## To tell the user at the end
 
@@ -116,6 +116,10 @@ Orchestrator's running plan. Updated as waves finish.
   once the snippet is ordinary again (Swift saves in the same order; read, not reproduced there).
 - A library file that is missing at launch probably counts as deletions in Swift (read; the Kotlin port of the
   same behaviour deleted four snippets from the backend without a review). Android will stop and ask.
+- Under investigation: a Swift device in a mixed shared-library run stopped with "an incoming secure conflict
+  snapshot was malformed" after one device made a secure snippet ordinary while two others edited it.
+- Needs a rule shared by Swift, Linux and Kotlin: a deleted secure record of another vault stops a device
+  that has a different vault for good.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
   Kotlin): when a push gets no answer and the repository still looks unchanged, create, New
   Recovery Code and Replace Keys delete the new keys. The push can still land later, and then no
