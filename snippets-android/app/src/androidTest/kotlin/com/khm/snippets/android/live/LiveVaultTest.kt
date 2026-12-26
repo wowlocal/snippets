@@ -11,6 +11,7 @@ import com.khm.snippets.android.data.VaultOwner
 import com.khm.snippets.android.data.VaultState
 import com.khm.snippets.android.data.VaultUnavailableCause
 import com.khm.snippets.android.feature.editor.EditorTags
+import com.khm.snippets.android.platform.security.AuthenticationBinding
 import com.khm.snippets.android.platform.security.ScreenLock
 import com.khm.snippets.android.platform.security.SystemPrompt
 import com.khm.snippets.android.platform.security.shell
@@ -134,7 +135,7 @@ class LiveVaultTest {
         secureSnippet("sk-kept")
         app.activity.moveToState(Lifecycle.State.CREATED)
         app.waitUntil("locked") { app.container.vault.state.value is VaultState.Locked }
-        // Android deletes the Keystore key together with the screen lock.
+        // From Android 11 on this deletes the Keystore key too.
         screenLock.clear()
         app.activity.moveToState(Lifecycle.State.RESUMED)
         app.waitUntil("noticed") { app.container.vault.state.value == VaultState.Unavailable(VaultUnavailableCause.NoScreenLock) }
@@ -143,14 +144,22 @@ class LiveVaultTest {
         app.activity.moveToState(Lifecycle.State.CREATED)
         screenLock.set()
         app.activity.moveToState(Lifecycle.State.RESUMED)
-        app.waitUntil("the key is gone") { app.container.vault.state.value == VaultState.KeyMissing(VaultOwner.Device) }
-        app.waitFor(TestTags.SECURE_UNAVAILABLE_ACTION)
+        // Before Android 11 the key is not bound to the screen lock, and opens again behind the new one.
+        val isBound = AuthenticationBinding.forSdk() == AuthenticationBinding.Keystore
+        if (isBound) {
+            app.waitUntil("the key is gone") { app.container.vault.state.value == VaultState.KeyMissing(VaultOwner.Device) }
+            app.waitFor(TestTags.SECURE_UNAVAILABLE_ACTION)
+        } else {
+            app.waitUntil("the key is back") { app.container.vault.state.value is VaultState.Locked }
+        }
         // The entry is still there, and its name can still be changed.
         app.type(EditorTags.NAME, "Renamed")
         app.waitUntil("renamed") { app.entries().single().snippet.name == "Renamed" }
 
-        val restored = runBlocking { app.container.vault.restoreKey(RecoveryKey.grouped(recoveryKey)) }
-        assertEquals(com.khm.snippets.android.data.VaultResult.Success(Unit), restored)
+        if (isBound) {
+            val restored = runBlocking { app.container.vault.restoreKey(RecoveryKey.grouped(recoveryKey)) }
+            assertEquals(com.khm.snippets.android.data.VaultResult.Success(Unit), restored)
+        }
         app.tap(TestTags.SECURE_REVEAL)
         prompt.approve("Reveal “Renamed”")
         app.waitFor(TestTags.SECURE_BODY)

@@ -1,6 +1,7 @@
 package com.khm.snippets.android.platform
 
 import android.content.Intent
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.MainActivity
 import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.app.AppContainer
+import com.khm.snippets.android.platform.security.AuthenticationBinding
 import com.khm.snippets.android.platform.security.KeystoreKeys
 import com.khm.snippets.android.platform.security.ScreenLock
 import com.khm.snippets.android.platform.security.TEST_PIN
@@ -92,7 +94,10 @@ class BiometricPromptEndToEndTest {
         readWindows()
         container.vaultKeys.store(key, KID)
         Thread.sleep((KeystoreKeys.AUTHENTICATION_VALIDITY_SECONDS + 2) * 1_000L)
-        assertThrows(VaultKeyStoreException.AuthenticationRequired::class.java) { container.vaultKeys.load(KID) }
+        // Before Android 11 the key is not bound to the prompt.
+        if (AuthenticationBinding.forSdk() == AuthenticationBinding.Keystore) {
+            assertThrows(VaultKeyStoreException.AuthenticationRequired::class.java) { container.vaultKeys.load(KID) }
+        }
         val pending = prompt(AuthReason.RevealSnippet("Atlas API token"))
         awaitText("Reveal “Atlas API token”")
         awaitText("Locks after 5 minutes without use, or when you leave")
@@ -130,6 +135,10 @@ class BiometricPromptEndToEndTest {
         val pending = prompt(AuthReason.MakeSecure)
         awaitText("Make this snippet secure")
         pending.cancel()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            // There the screen-lock step is an activity of the system, which no app can close: the owner answers it, to no effect.
+            enterPin(TEST_PIN)
+        }
         val deadline = System.currentTimeMillis() + TIMEOUT_MILLIS
         while (instrumentation.uiAutomation.windows.mapNotNull { it.root }.any { it.contains("Make this snippet secure") }) {
             check(System.currentTimeMillis() < deadline) { "the prompt is still up" }

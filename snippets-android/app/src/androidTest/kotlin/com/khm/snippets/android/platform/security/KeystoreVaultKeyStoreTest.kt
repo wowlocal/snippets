@@ -2,6 +2,7 @@ package com.khm.snippets.android.platform.security
 
 import android.app.KeyguardManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
@@ -33,7 +34,7 @@ class KeystoreVaultKeyStoreTest {
     private val key = ByteArray(32) { (it * 7).toByte() }
     private val other = ByteArray(32) { (it * 3 + 1).toByte() }
 
-    private fun store(binding: AuthenticationBinding = AuthenticationBinding.Keystore) = KeystoreVaultKeyStore(
+    private fun store(binding: AuthenticationBinding = AuthenticationBinding.forSdk()) = KeystoreVaultKeyStore(
         folder, { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }, diagnostics, binding, keys,
     )
 
@@ -47,6 +48,7 @@ class KeystoreVaultKeyStoreTest {
     private fun outliveTheAuthentication() = Thread.sleep((KeystoreKeys.AUTHENTICATION_VALIDITY_SECONDS + 2) * 1_000L)
 
     @Test
+    @SdkSuppress(minSdkVersion = 30)
     fun storingNeedsNoAuthenticationAndReadingDoes() {
         outliveTheAuthentication()
         store().store(key, KID)
@@ -60,7 +62,32 @@ class KeystoreVaultKeyStoreTest {
         assertEquals(KeyPresence.PRESENT, store().presence(KID))
     }
 
+    /** API 28-29: the prompt of the vault session is the only gate, and the file says so for the upgrade. */
     @Test
+    @SdkSuppress(maxSdkVersion = 29)
+    fun beforeAndroid11TheKeyIsNotBoundToAnAuthentication() {
+        store().store(key, KID)
+        outliveTheAuthentication()
+        assertArrayEquals(key, store().load(KID))
+        assertEquals(KeystoreVaultKeyStore.VERSION_APP_GATE, folder.listFiles()!!.single().readBytes().first().toInt())
+    }
+
+    /** And so it outlives the screen lock, without which nothing is stored and the session opens nothing. */
+    @Test
+    @SdkSuppress(maxSdkVersion = 29)
+    fun beforeAndroid11TheKeyOutlivesTheScreenLock() {
+        store().store(key, KID)
+        screenLock.clear()
+        assertEquals(KeyStorageAvailability.NO_DEVICE_CREDENTIAL, store().availability())
+        assertThrows(VaultKeyStoreException.Unavailable::class.java) { store().store(other, KID) }
+        screenLock.set()
+        assertEquals(KeyStorageAvailability.AVAILABLE, store().availability())
+        assertEquals(KeyPresence.PRESENT, store().presence(KID))
+        assertArrayEquals(key, store().load(KID))
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 30)
     fun removingTheScreenLockMakesTheKeyAbsentForGood() {
         store().store(key, KID)
         screenLock.clear()
@@ -159,6 +186,7 @@ class KeystoreVaultKeyStoreTest {
 
     /** What API 28-29 write, and the upgrade to API 30 that binds it. */
     @Test
+    @SdkSuppress(minSdkVersion = 30)
     fun anUnboundKeyIsBoundWhenItIsFirstOpenedAfterAnUpgrade() {
         val old = store(AuthenticationBinding.AppGate)
         old.store(key, KID)
