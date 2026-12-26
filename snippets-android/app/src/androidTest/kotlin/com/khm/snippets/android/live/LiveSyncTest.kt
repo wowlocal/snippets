@@ -1,5 +1,6 @@
 package com.khm.snippets.android.live
 
+import android.net.ConnectivityManager
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -209,13 +210,19 @@ class LiveSyncTest {
             app.activity.moveToState(Lifecycle.State.RESUMED)
             app.sync()
             shell("cmd connectivity airplane-mode enable")
-            app.write("Later", "written in a tunnel")
-            before = repository.commits()
-            app.activity.moveToState(Lifecycle.State.CREATED)
-            app.waitUntil("it waits for the network") { states(WorkManagerSyncSchedule.PUSH) == listOf(WorkInfo.State.ENQUEUED) }
-            Thread.sleep(QUIET_MILLIS)
-            assertEquals(before, repository.commits())
-            shell("cmd connectivity airplane-mode disable")
+            try {
+                // The command returns before the last network has gone; on API 28 that takes a moment.
+                val connectivity = instrumentation.targetContext.getSystemService(ConnectivityManager::class.java)
+                app.waitUntil("there is no network") { connectivity.activeNetwork == null }
+                app.write("Later", "written in a tunnel")
+                before = repository.commits()
+                app.activity.moveToState(Lifecycle.State.CREATED)
+                app.waitUntil("it waits for the network") { states(WorkManagerSyncSchedule.PUSH) == listOf(WorkInfo.State.ENQUEUED) }
+                Thread.sleep(QUIET_MILLIS)
+                assertEquals(before, repository.commits())
+            } finally {
+                shell("cmd connectivity airplane-mode disable")
+            }
             app.waitUntil("pushed when there was one", NETWORK_MILLIS) { repository.commits() > before }
 
             app.activity.moveToState(Lifecycle.State.RESUMED)
