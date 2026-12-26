@@ -81,11 +81,16 @@ class ProjectionSidecarTest {
     @Test fun onlyAVerifiedPlainIdentityIsRetained() {
         val (_, copy) = mintedConflict()
         val forged = plainEnvelope(id(9), 500, DEVICE_A, "ordinary", x = mapOf(provenanceKey to copy.x.getValue(provenanceKey)))
-        val secure = copy.copy(secure = true)
         val widened = sidecar(copy).replacedBy(emptyMap()).envelopes.getValue(copy.id).withExtension("future", JsonValue.of(true))
-        for (previous in listOf(forged, secure, widened)) {
+        for (previous in listOf(forged, widened)) {
             assertEquals(ProjectionSidecar.EMPTY, sidecar(previous).replacedBy(emptyMap()))
         }
+    }
+
+    /** A demotion leaves the secure envelope here, and the user may delete the copy before the next projection. */
+    @Test fun aSecureCopyLeavesTheSameIdentity() {
+        val (_, copy) = mintedConflict()
+        assertEquals(sidecar(copy).replacedBy(emptyMap()), sidecar(copy.copy(secure = true)).replacedBy(emptyMap()))
     }
 
     @Test fun retainedIdentitiesAreBoundedNewestFirst() {

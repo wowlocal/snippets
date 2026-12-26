@@ -4,6 +4,10 @@ import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.projection.SecureConflict
 import com.khm.snippets.core.projection.TestVault
+import com.khm.snippets.core.state.Halt
+import com.khm.snippets.core.state.HaltReason
+import com.khm.snippets.core.state.RecoveryContext
+import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.PlainConflict
 import com.khm.snippets.core.sync.testing.InMemoryTransport
@@ -13,6 +17,7 @@ import org.junit.Test
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -377,5 +382,60 @@ class SyncRegressionTest {
         repeat(3) { assertIdle(engine.sync(bypassingBackoff = true)) }
         assertEquals(listOf("kept"), bodies(device.library.envelopes.values))
         assertEquals(listOf("kept"), bodies(backend.held().values))
+    }
+
+    /** Out of the vault, deleted and taken back, all between two rounds. Without its provenance it would stop every other device. */
+    @Test fun aDemotedCopyThatIsDeletedAndRestoredKeepsItsProvenance() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val deviceA = fileDevice(a, backend, TestVault.SHARED)
+        val deviceB = fileDevice(b, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.survivor)))
+        val engineA = deviceA.engine(followUpRounds = 2)
+        val engineB = deviceB.engine(followUpRounds = 2)
+        repeat(3) {
+            assertIdle(engineA.sync())
+            assertIdle(engineB.sync())
+        }
+        val copy = conflict.variant.copyId
+        deviceA.library.demote(copy)
+        val deleted = deviceA.library.delete(copy)
+        engineA.noteUserDeletions(setOf(copy))
+        assertIdle(engineA.sync())
+        engineA.cancelUserDeletions(setOf(copy))
+        deviceA.library.restore(deleted)
+        repeat(2) { assertIdle(engineA.sync()) }
+        repeat(2) { assertIdle(engineB.sync()) }
+        val published = backend.held().getValue(copy)
+        assertFalse(published.deleted || published.secure)
+        assertTrue(ConflictCopies.hasValidConflictCopyIdentity(published))
+        assertEquals(deviceA.library.bodies(), deviceB.library.bodies())
+    }
+
+    /** A restored library brings back a record that still carries a losing version. It has to be sealed before the review. */
+    @Test fun aRecoveredLibraryWithAnUnsealedConflictIsReviewed() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = SecureConflict()
+        val device = fileDevice(a, backend, TestVault.SHARED)
+        backend.seed(listOf(seal(conflict.survivor)))
+        assertIdle(device.engine().sync())
+        val carrying = device.library.delete(conflict.survivor.id)
+        assertTrue(conflict.carrierKey in carrying.record!!.x, "it still carries the losing version")
+        device.library.restore(carrying)
+        val engine = device.engine(followUpRounds = 2)
+        repeat(3) { assertIdle(engine.sync()) }
+        val bodies = device.library.bodies()
+        assertEquals(2, bodies.size)
+        engine.close()
+
+        device.marker.write()
+        device.halt = Halt(HaltReason.LOCAL_LIBRARY_QUARANTINED, testDetail, 1.0, RecoveryContext.LocalLibraryQuarantine)
+        device.library.delete(conflict.survivor.id)
+        device.library.restore(carrying)
+        val recovered = device.relaunched(followUpRounds = 2)
+        assertIdle(recovered.performRecovery(SyncRecoveryAction.CHECK_AGAIN))
+        repeat(4) { assertIdle(recovered.sync()) }
+        assertEquals(bodies, device.library.bodies())
+        assertTrue(device.journal.isEmpty)
     }
 }

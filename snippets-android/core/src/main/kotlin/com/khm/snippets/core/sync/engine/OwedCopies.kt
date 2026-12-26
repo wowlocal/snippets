@@ -73,6 +73,25 @@ internal class OwedCopies(private val context: EngineContext) {
     }
 
     /**
+     * Finishes the copies that the reviewed library, or what it has become since, still carries
+     * sealed inside a record. The review itself refuses such a record, and before this nothing
+     * after it was ever reached: a device whose restored library held one stopped in every
+     * round. (Swift does.)
+     */
+    suspend fun finishBeforeReview(): ApplyOutcome {
+        val reading = context.readLibrary()
+        val staged = context.computeGraph {
+            with(context) {
+                journal.reconcileDependencies(base.envelopes, base, emptySet(), library.supportsSecureConflictMaterialization)
+                    .graphReconciledWith(reading)
+            }
+        }
+        if (staged.carrierSourcesAwaitingMaterialization.isEmpty()) return ApplyOutcome.NOTHING
+        context.store.persist(staged)
+        return finishBeforeReset(inferAbsences = false)
+    }
+
+    /**
      * Both of the above before the transport's private state is thrown away
      * (`recoverConflictPrerequisitesBeforeSchedulerReset`): the old backend may be the only
      * place that would send a carrier again.

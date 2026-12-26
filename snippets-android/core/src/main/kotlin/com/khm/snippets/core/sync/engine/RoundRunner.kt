@@ -125,8 +125,10 @@ internal class RoundRunner(
      * intent and starts over with an empty base. Repeating it after a crash is the same again.
      */
     private suspend fun mergeRecoveredLibrary(scope: RoundScope, round: RoundOutcome): Boolean {
+        val isReviewed = context.base.nonDestructiveMergeMode == SyncBase.NonDestructiveMergeMode.REVIEWED_LOCAL_SNAPSHOT
+        if (isReviewed && !round.accept(owedCopies.finishBeforeReview())) return false
         val reading = context.readLibrary()
-        if (context.base.nonDestructiveMergeMode == SyncBase.NonDestructiveMergeMode.REVIEWED_LOCAL_SNAPSHOT) {
+        if (isReviewed) {
             // A deletion made since the review has to be on disk before anything below can
             // bring an older live version back from the journal.
             store.persist(

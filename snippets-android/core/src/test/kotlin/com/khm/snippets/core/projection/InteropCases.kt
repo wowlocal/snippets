@@ -197,7 +197,9 @@ internal object InteropCases {
      * - an empty receipts object, which Swift writes into the vault when it authenticated
      *   an unstamped record and Kotlin does not;
      * - the order of `snippets.json`, which means nothing and which `SnippetStore`
-     *   changes when it reloads the file.
+     *   changes when it reloads the file;
+     * - what the sidecar remembers of a secure conflict copy that is gone, which Swift does
+     *   not (`ProjectionSidecar.replacedBy`).
      */
     fun comparable(request: JsonObject, answer: JsonObject): JsonObject {
         val members = LinkedHashMap(answer)
@@ -212,10 +214,18 @@ internal object InteropCases {
                     record.copy(sealed = "opens to ${hex(body)}")
                 })))
             }
+            "sidecar" -> members["envelopes"] = withoutSecureIdentities(
+                answer.envelopes("envelopes"), request.knowledge("previous").values.filter { it.secure }.mapTo(HashSet()) { it.id },
+            )
             "applyBatch" -> {
                 members.remove("ownEvidence")?.let { checkOwnEvidence(request, answer.envelopes("ownEvidence")) }
                 val after = answer.getValue("after") as JsonObject
                 members["after"] = after(after, "library" to library(after.snippets().sortedWith(compareBy(ConflictCopies.idOrder) { it.id })))
+                if (after["sidecar"] is JsonArray) {
+                    val secure = request.knowledge("agreed").values.filter { it.secure }.map { it.id } + request.vault()?.records.orEmpty().map { it.id }
+                    members["after"] =
+                        after(members.getValue("after") as JsonObject, "sidecar" to withoutSecureIdentities(after.envelopes("sidecar"), secure.toSet()))
+                }
                 val vault = after.vault()
                 val receipts = vault?.x?.get(VaultDocument.LOCAL_CONFLICT_INSTALL_RECEIPTS_KEY)
                 if (vault != null && receipts?.objectOrNull?.isEmpty() == true) {
@@ -226,6 +236,9 @@ internal object InteropCases {
         }
         return JsonObject(members)
     }
+
+    private fun withoutSecureIdentities(sidecar: List<SyncEnvelope>, secure: Set<UUID>): JsonElement =
+        element(sidecar.filterNot { it.deleted && it.id in secure })
 
     private fun after(after: JsonObject, change: Pair<String, Any?>) = JsonObject(after + obj(change))
 
