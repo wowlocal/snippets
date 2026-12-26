@@ -166,6 +166,10 @@ Orchestrator's running plan. Updated as waves finish.
 - Engine: putting back an older library replaces an unsent text of the same record, which is then only in
   the damaged file that is kept (Swift too). A deletion is undone when the process died before a version
   merged with a change made here was recorded (`theDeletionOfAMergedVersionStays`). Nothing is lost then.
+- Engine: a deletion can also be undone after a change of the transport key, when a version had arrived
+  that the base does not have yet and the process dies in the first round under the new key, between
+  writing the sidecar and the journal: the reading that proves the deletion is then in neither. The
+  snippet comes back; nothing is lost (`LettingGoReviewTest.anArrivalUnderAnotherKeyCostsNoText`).
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
   The engine stops at that, so every real transport has to mark each page.
 - Tests with a wall-clock limit fail when the Mac is overloaded (three did at load 167 and passed on

@@ -49,6 +49,12 @@ internal class FileLibrary(
     override var sidecar: ProjectionSidecar? = null
         private set
 
+    /** What another build of the app left. */
+    fun open(files: LibrarySnapshot, sidecar: ProjectionSidecar) {
+        this.files = files
+        this.sidecar = sidecar
+    }
+
     override var isUnlocked = true
     private val key: VaultKey get() = vault?.open?.takeIf { isUnlocked } ?: VaultKey.Locked
     private val clock = HlcGenerator(deviceId) { AppleTime.hlcMillis(now()) }

@@ -322,6 +322,32 @@ class SyncConflictDependencyTest {
         }
     }
 
+    /** Its deletion is confirmed, and still goes out once more in its place behind the copy, as after every lost receipt. */
+    @Test
+    fun anEdgeWaitsForTheDeletionOfItsSourceWhileTheBaseHasIt() {
+        val (journal, published) = publish(stagedPlain().reconciled(libraryOf(plain.copy), established, 1.0), established, plain.copy, "C0")
+        val tombstone = plain.source.tombstoned(Hlc.of(900, 0, DEVICE_B), DEVICE_B)
+        val base = published.confirming(tombstone, "S1")
+        val read = journal.reconcileDependencies(libraryOf(plain.copy), base).reconciled(libraryOf(plain.copy), base, 2.0)
+        assertNull(read.entry(plain.source.id))
+        assertNotNull(read.dependency(plain.source.id))
+        assertEquals(listOf(tombstone), read.pending(base))
+    }
+
+    /** The vault keeps the receipt of a copy that was made ordinary, and then the library file is lost. */
+    @Test
+    fun anInstallReceiptProvesNothingAboutARecoveredLibrary() {
+        val receipt = mapOf(sealed.id to sealed.envelopeHash())
+        fun SyncJournal.absence() = reconcileInstalledConflictPrerequisiteAbsence(emptyMap(), receipt, SyncBase.EMPTY, DEVICE_B, time(2.0))
+        val staged = stagedSecure()
+        assertTrue(staged.absence().entry(sealed.id)!!.desired.deleted, "otherwise it is the proof of a deletion")
+        assertTrue(staged.conflictPrerequisiteRecovery({ true }, receipt).evidence.isEmpty())
+
+        val recovered = restarted(staged.prepareForNonDestructiveLibraryRecovery(emptyMap(), SyncBase.EMPTY, DEVICE_B, time(1.0)))
+        assertNull(recovered.absence().entry(sealed.id))
+        assertEquals(listOf(sealed), recovered.conflictPrerequisiteRecovery({ true }, receipt).evidence)
+    }
+
     @Test
     fun aCrashAfterStagingInventsNoDeletion() {
         // The edge is durable, the merged records never reached the library.

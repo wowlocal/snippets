@@ -1,10 +1,19 @@
 package com.khm.snippets.core.sync.engine
 
+import com.khm.snippets.core.codec.SnippetLibraryCodec
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.projection.SecureConflict
 import com.khm.snippets.core.projection.TestVault
+import com.khm.snippets.core.sync.base.SyncBaseCodec
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
+import com.khm.snippets.core.vault.VaultFile
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.Base64
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,6 +119,42 @@ class JournalOfThePushedVersionTest {
             journals[stage] = String(device.disk.bytes(device.provider.journalFile)!!)
         }
         return journals
+    }
+
+    /**
+     * Everything a device and its backend have at each stage, for `fixtures/journal/pushed-states.json`. That file
+     * was written by the pushed version itself, commit 8cd46736, with this class copied into its tests.
+     * [StatesOfThePushedVersionTest] goes on from there.
+     */
+    internal fun states(): String {
+        val states = LinkedHashMap<String, JsonElement>()
+        for (stage in Stage.entries) engineTest {
+            val (device, backend) = updatedAt(stage)
+            val root = device.storage.syncStateFile.parentFile.parentFile
+            states[stage.name] = JsonObject(
+                linkedMapOf(
+                    "disk" to JsonObject(
+                        device.disk.files().sortedBy { it.path }
+                            .associate { it.relativeTo(root).invariantSeparatorsPath to JsonPrimitive(Base64.getEncoder().encodeToString(device.disk.bytes(it)!!)) },
+                    ),
+                    "snippets" to JsonPrimitive(String(SnippetLibraryCodec.encode(device.library.files.snippets))),
+                    "vault" to JsonPrimitive(String(VaultFile.encode(device.library.files.vault!!))),
+                    "sidecar" to JsonPrimitive(String(SyncBaseCodec.encode(device.library.sidecar!!.base))),
+                    "backend" to JsonArray(
+                        backend.snapshot.map {
+                            JsonObject(
+                                linkedMapOf(
+                                    "id" to JsonPrimitive(it.id.toString()), "rev" to JsonPrimitive(it.rev), "deleted" to JsonPrimitive(it.deleted),
+                                    "blob" to JsonPrimitive(Base64.getEncoder().encodeToString(it.blob)),
+                                    "version" to JsonPrimitive(String(it.recordVersion!!.data)),
+                                ),
+                            )
+                        },
+                    ),
+                ),
+            )
+        }
+        return Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), JsonObject(states))
     }
 
     @Test fun aConflictBegunByThePushedVersionIsFinished() {

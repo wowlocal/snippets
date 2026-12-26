@@ -1,11 +1,16 @@
 package com.khm.snippets.core.sync.engine
 
+import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.model.Snippet
+import com.khm.snippets.core.projection.SecureConflict
+import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.Halt
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.RecoveryContext
 import com.khm.snippets.core.state.SyncRecoveryAction
+import com.khm.snippets.core.sync.journal.SyncJournal
+import com.khm.snippets.core.sync.journal.SyncJournalCodec
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import java.util.UUID
@@ -127,6 +132,42 @@ class RecoveredLibraryTest {
         recover(device, older)
         assertEquals(setOf("old", "later", "theirs"), texts(device))
         assertEquals(setOf("old", "later", "theirs"), texts(backend))
+    }
+
+    /**
+     * A snippet still carries the sealed losing version of a conflict, and only the journal has it: it
+     * was made ordinary, and the library file is lost. It comes back with the copy of that version, also
+     * when the journal has nothing of the conflict but the snippet. The library refuses it otherwise, and
+     * sync stops for good.
+     */
+    @Test fun aSnippetWithASealedLosingVersionComesBackWithItsCopy() = engineTest {
+        for (hasEdge in listOf(true, false)) {
+            val backend = InMemoryTransport()
+            val conflict = SecureConflict()
+            val device = fileDevice(a, backend, TestVault.SHARED)
+            backend.seed(listOf(seal(conflict.survivor)))
+            val offline = HookedTransport(backend).apply { beforeSubmit = { _, _ -> throw SyncTransportFailure.Unreachable("offline") } }
+            val engine = device.engine(0, offline)
+            engine.sync()
+            val source = conflict.survivor.id
+            val copy = conflict.variant.copyId
+            val expected = setOf(device.library.body(source), device.library.body(copy))
+            device.library.demote(source)
+            engine.sync(bypassingBackoff = true)
+            if (!hasEdge) {
+                device.library.delete(copy)
+                val alone = SyncJournal(mapOf(source to device.journal.entry(source)!!))
+                device.disk.put(device.provider.journalFile, SyncJournalCodec.encode(alone))
+            }
+            assertTrue(ConflictCopies.hasUnresolvedContentConflict(device.journal.entry(source)!!.desired), "there is nothing to test")
+            assertEquals(hasEdge, device.journal.dependency(source) != null)
+
+            recover(device, emptyList())
+            // Without a known ancestor the backend's version of the source stays as well, with the same text.
+            assertTrue(device.library.liveIds.containsAll(setOf(source, copy)), "edge $hasEdge")
+            assertEquals(expected, device.library.liveIds.mapTo(HashSet()) { device.library.body(it) }, "edge $hasEdge")
+            assertEquals(device.library.liveIds, backend.held().values.filter { !it.deleted }.mapTo(HashSet()) { it.id }, "edge $hasEdge")
+        }
     }
 
     /** Once it is there again, a copy that goes is a deletion like any other. */
