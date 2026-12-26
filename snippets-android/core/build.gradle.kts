@@ -48,8 +48,9 @@ tasks.withType<Test>().configureEach {
     // Long runs of the sync simulations: -Pengine.simulations=20000 -Pengine.threads=8.
     systemProperties(providers.gradlePropertiesPrefixedBy("engine.").get())
     // The Git push of 25 MB needs 200 to 300 MB of it for a moment, beside whatever the suites
-    // before it left; Gradle's default of 512 MB left little room.
-    maxHeapSize = "1g"
+    // before it left, and so does a library of 10,000 records: with two processes, each running
+    // half of the suites, 1 GB was not always enough.
+    maxHeapSize = "2g"
     // A failure on a build machine has to say what it was: the reports stay there.
     testLogging {
         exceptionFormat = TestExceptionFormat.FULL
