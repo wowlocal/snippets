@@ -1,5 +1,7 @@
 package com.khm.snippets.android.feature.editor
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.khm.snippets.android.R
 import com.khm.snippets.android.data.KeywordAdvice
 import com.khm.snippets.android.feature.shared.UiText
@@ -99,5 +101,32 @@ class EditorInputTest {
         assertEquals("body", EditorInput.title("", "body", isSecure = false))
         assertEquals("", EditorInput.title("", "body", isSecure = true))
         assertEquals("", EditorInput.title("", "", isSecure = false))
+    }
+
+    private fun moved(from: String, selection: TextRange, to: String) = EditorInput.replaced(TextFieldValue(from, selection), to).selection
+
+    /** `SecureUIKit.swift`, `selection(_:mappedFrom:to:)`. */
+    @Test
+    fun aReplacedTextKeepsTheCursorsPlace() {
+        assertEquals("before the change", TextRange(2), moved("hello world", TextRange(2), "hello big world"))
+        assertEquals("after the change", TextRange(12), moved("hello world", TextRange(8), "hello big world"))
+        assertEquals("in what was removed", TextRange(6), moved("hello big world", TextRange(8), "hello world"))
+        assertEquals("a selection around it", TextRange(1, 14), moved("hello world", TextRange(1, 10), "hello big world"))
+        assertEquals("its direction", TextRange(14, 1), moved("hello world", TextRange(10, 1), "hello big world"))
+        assertEquals("nothing left", TextRange(0), moved("hello", TextRange(5), ""))
+    }
+
+    @Test
+    fun aReplacedTextNeverSplitsACharacter() {
+        assertEquals("an accent joins the letter", TextRange(2), moved("e", TextRange(1), "e\u0301"))
+        // The surrogates share their first half: the common prefix ends inside a character.
+        assertEquals(TextRange(2), moved("\uD83D\uDC68", TextRange(1), "\uD83D\uDC69"))
+    }
+
+    @Test
+    fun aReplacedTextEndsTheCompositionAndTheSameTextDoesNot() {
+        val typing = TextFieldValue("hell", TextRange(4), TextRange(0, 4))
+        assertEquals(typing, EditorInput.replaced(typing, "hell"))
+        assertNull(EditorInput.replaced(typing, "hello").composition)
     }
 }

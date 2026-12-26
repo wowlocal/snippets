@@ -1,7 +1,11 @@
 package com.khm.snippets.android.ui.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,17 +30,23 @@ class SnippetRowSwipeTest {
 
     private val clicks = ArrayList<String>()
     private val actions = ArrayList<SnippetRowAction>()
+    private val felt = ArrayList<HapticFeedbackType>()
+    private val haptics = object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
+    }
 
     private fun setRow(layout: SnippetRowLayout = SnippetRowLayout.SinglePane, isPinned: Boolean = false) {
         rule.setThemedContent {
-            Column {
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) { Column {
                 SnippetListItem(
                     row = sampleRow(isPinned = isPinned),
                     onClick = { clicks += "click" },
                     onAction = { actions += it },
                     layout = layout,
                 )
-            }
+            } }
         }
     }
 
@@ -166,5 +176,24 @@ class SnippetRowSwipeTest {
         row.performTouchInput { swipeLeft() }
         rule.waitForIdle()
         assertEquals(listOf("edit", "pin"), events)
+    }
+
+    @Test
+    fun theHandFeelsWhenASwipeArmsAndWhenItFallsBack() {
+        setRow()
+        val armed = hapticFeedbackTypeOf(SnippetsHaptic.SwipeArmed)
+        val disarmed = hapticFeedbackTypeOf(SnippetsHaptic.SwipeDisarmed)
+        row.performTouchInput {
+            down(centerLeft + Offset(8f, 0f))
+            repeat(12) { moveBy(Offset(width * 0.05f, 0f), delayMillis = 32) }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(armed), felt)
+        row.performTouchInput { repeat(10) { moveBy(Offset(-width * 0.05f, 0f), delayMillis = 32) } }
+        rule.waitForIdle()
+        assertEquals(listOf(armed, disarmed), felt)
+        row.performTouchInput { up() }
+        rule.waitForIdle()
+        assertTrue("the way back is not a second one", actions.isEmpty() && felt.size == 2)
     }
 }

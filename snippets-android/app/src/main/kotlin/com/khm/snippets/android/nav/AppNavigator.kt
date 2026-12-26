@@ -21,6 +21,15 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
     /** The snippet shown in the editor, which in two panes is the selected row. */
     val selectedSnippetId: String? get() = (backStack.lastOrNull() as? EditorRoute)?.id
 
+    val isInSettings: Boolean get() = SettingsRoute in backStack
+
+    /** The library is on screen: alone, or beside the editor in two panes. */
+    fun showsLibrary(isTwoPane: Boolean): Boolean = when (backStack.lastOrNull()) {
+        LibraryRoute -> true
+        is EditorRoute -> isTwoPane
+        else -> false
+    }
+
     /** Opens [id] in the editor. An editor already on top is replaced, never stacked. */
     fun openEditor(id: String, focusBody: Boolean = false) {
         val route = EditorRoute(id, focusBody)

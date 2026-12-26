@@ -1,6 +1,7 @@
 package com.khm.snippets.android.feature.icloud
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -23,14 +24,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.withResumed
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.data.ICloudError
@@ -43,6 +49,7 @@ import com.khm.snippets.android.nav.SettingsSyncICloudRoute
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.SecureWindowEffect
+import com.khm.snippets.android.platform.openWebPage
 import com.khm.snippets.android.ui.components.ButtonLevel
 import com.khm.snippets.android.ui.components.CodeField
 import com.khm.snippets.android.ui.components.ConfirmDialog
@@ -51,11 +58,11 @@ import com.khm.snippets.android.ui.components.FullScreenDialogScaffold
 import com.khm.snippets.android.ui.components.ProblemCard
 import com.khm.snippets.android.ui.components.ProgressSteps
 import com.khm.snippets.android.ui.components.SectionHeader
-import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.SnippetsButton
 import com.khm.snippets.android.ui.components.SnippetsHaptic
+import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.components.rememberClipboardPaste
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.icons.Glyph
@@ -68,8 +75,6 @@ import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.core.crypto.RecoveryKey
-import androidx.compose.ui.platform.LocalContext
-import com.khm.snippets.android.platform.openWebPage
 
 /** `settings/sync/icloud`. In a build without an Apple API token there is no such screen: back to `settings/sync`. */
 @Composable
@@ -242,6 +247,8 @@ private fun Linked(linked: ICloudLinkedUi, state: ICloudUiState, actions: ICloud
 private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
     modifier = Modifier
         .bringIntoViewWhen(state.flow.isBlocking, state.flow.outcome, state.flow.problem)
+        .focusAfterBrowser(state.flow.isBrowserOpen)
+        .testTag(ICloudTags.STATUS_AREA)
         .fillMaxWidth()
         .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
     verticalArrangement = Arrangement.spacedBy(Spacing.s),
@@ -280,6 +287,19 @@ private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
             onTertiaryAction = { card.actions.getOrNull(2)?.let(actions::onCardAction) },
         )
     }
+}
+
+/** Coming back from Apple's page (§10): a screen reader goes on at the status, not at the top of the screen. */
+@Composable
+private fun Modifier.focusAfterBrowser(isBrowserOpen: Boolean): Modifier {
+    val focus = remember { FocusRequester() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var wasOpen by remember { mutableStateOf(isBrowserOpen) }
+    LaunchedEffect(isBrowserOpen) {
+        if (wasOpen && !isBrowserOpen) lifecycle.withResumed { focus.requestFocus() }
+        wasOpen = isBrowserOpen
+    }
+    return focusRequester(focus).focusable()
 }
 
 @Composable

@@ -7,6 +7,7 @@ import com.khm.snippets.android.testing.id
 import com.khm.snippets.android.testing.snippet
 import com.khm.snippets.core.model.Snippet
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -107,5 +108,21 @@ class CoreLibraryQueryEngineTest {
             listOf(snippet(1, name = "note a"), snippet(2, name = "note b", pinned = true), snippet(3, name = "note c")),
         )
         assertEquals(listOf(id(2), id(3), id(1)), engine.search(library, LibraryQuery("note")).rows.map { it.entry.id })
+    }
+
+    @Test
+    fun theSearchRunsOnItsOwnDispatcher() = runTest {
+        java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "search") }.asCoroutineDispatcher().use { own ->
+            var ran = 0
+            val counting = object : kotlinx.coroutines.CoroutineDispatcher() {
+                override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                    ran += 1
+                    own.dispatch(context, block)
+                }
+            }
+            val result = CoreLibraryQueryEngine(counting).search(snapshot(listOf(snippet(1))), LibraryQuery("entry"))
+            assertEquals(1, result.rows.size)
+            assertEquals(1, ran)
+        }
     }
 }

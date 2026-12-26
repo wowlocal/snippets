@@ -1,6 +1,8 @@
 package com.khm.snippets.android.feature.editor
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +96,11 @@ fun EditorDestination(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
+    val activity = LocalActivity.current
+    DisposableEffect(viewModel, activity) {
+        // A rotation is not leaving the screen.
+        onDispose { if (activity?.isChangingConfigurations != true) viewModel.onLeftScreen() }
+    }
 
     // A new entry opens with the body focused and the keyboard up, once (§2.2).
     var initialFocusDone by rememberSaveable { mutableStateOf(false) }

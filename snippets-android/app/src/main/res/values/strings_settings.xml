@@ -116,7 +116,7 @@
     <string name="diagnostics_logs_detail">%1$s. Kept for up to 14 days.</string>
     <string name="diagnostics_unavailable">The diagnostics folder is unavailable.</string>
     <string name="diagnostics_export">Export Diagnostic Logs</string>
-    <string name="diagnostics_privacy">Plaintext JSON Lines. Operation counts and durations, sync states and failure codes, Git round and key-replacement outcomes, sign-in stages and HTTP status codes, authentication and copy outcomes, text-action outcomes, and secure-snippet keywords may be included; bodies, clipboard contents, selected text, names, tags, IDs, paths, repository addresses, account keys, account IDs, tokens, recovery codes, keys and ciphertext are excluded.</string>
+    <string name="diagnostics_privacy">Plaintext JSON Lines. Operation counts and durations, sync states and failure codes, authentication and copy outcomes, text-action outcomes, and secure-snippet keywords may be included; bodies, clipboard contents, selected text, names, tags, IDs, paths, repository addresses, account keys, account IDs, tokens, recovery codes, keys and ciphertext are excluded.</string>
     <string name="diagnostics_export_title">Export Diagnostic Logs?</string>
     <string name="diagnostics_export_read">Read the file before you send it to anyone.</string>
     <string name="diagnostics_export_confirm">Export</string>

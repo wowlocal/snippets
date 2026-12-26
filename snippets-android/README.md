@@ -12,6 +12,9 @@ old Android build in the repository root. The plan is in `docs/PLAN.md`.
 - `:app` (`app/`): Android app, Compose + Material 3, namespace `com.khm.snippets.android`.
   Debug builds install as `com.khm.snippets.android.debug`, next to the old app.
   minSdk 28, compileSdk and targetSdk 36.
+- `:baselineprofile` (`baselineprofile/`): records which code the app needs early, on a device.
+  The result is committed in `app/src/release/generated/baselineProfiles/` and goes into every
+  release build.
 
 Versions are in `gradle/libs.versions.toml`. Some libraries are held one release back
 because their newer releases require compileSdk 37; the catalog says which.
@@ -64,6 +67,16 @@ The Git tests need a server on this machine, reached from the emulator through `
 ```sh
 ANDROID_SERIAL=emulator-5556 tools/git-host/run.sh ./gradlew :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=com.khm.snippets.android.live.LiveGitTest
+```
+
+`scripts/seed-demo.sh` opens the installed debug app with the fictional library of the
+screenshots; with `--install` it builds and installs the app first.
+
+Record the baseline profile again when the start, the library, the editor or Settings changed a
+lot. It takes about ten minutes and uses the emulator:
+
+```sh
+ANDROID_SERIAL=emulator-5556 ./gradlew :app:generateBaselineProfile
 ```
 
 `connectedDebugAndroidTest` uninstalls the debug app when it finishes, which also deletes

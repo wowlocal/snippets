@@ -93,6 +93,16 @@ class ProcessTextActivity : FragmentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        container.windowFocus.changed(this, hasFocus)
+    }
+
+    override fun onDestroy() {
+        container.windowFocus.changed(this, hasFocus = false)
+        super.onDestroy()
+    }
+
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations && !container.authenticator.isPromptAnActivity) finish()

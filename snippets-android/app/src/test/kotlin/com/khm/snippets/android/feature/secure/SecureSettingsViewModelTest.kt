@@ -81,6 +81,14 @@ class SecureSettingsViewModelTest {
         }
         assertEquals(uiText(R.string.vault_status_no_screen_lock), rows(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock)).status)
         assertTrue(!rows(VaultState.Unavailable(VaultUnavailableCause.Unreadable)).showRemove)
+        rows(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, VaultOwner.GitLibrary), git).run {
+            assertEquals(uiText(R.string.vault_key_storage_git), keyStorage)
+            assertTrue("its recovery code is in Sync", showGitRecovery && !showRestore && showRemove)
+        }
+        rows(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, VaultOwner.ICloudLibrary), iCloud).run {
+            assertEquals(uiText(R.string.vault_key_storage_icloud), keyStorage)
+            assertTrue(!showGitRecovery && showRestore)
+        }
     }
 
     @Test

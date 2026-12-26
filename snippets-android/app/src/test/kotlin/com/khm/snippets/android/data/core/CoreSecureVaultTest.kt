@@ -28,6 +28,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
+import com.khm.snippets.android.data.BodyBase
+import com.khm.snippets.android.data.Outcome
 
 /** [CoreSecureVault] and [CoreLibraryBackup] over the real vault, real files and real cryptography. */
 class CoreSecureVaultTest {
@@ -278,5 +280,37 @@ class CoreSecureVaultTest {
             val opened = (other.backup.open(file.data, "password one".toCharArray()) as BackupResult.Success).value
             assertEquals(BackupResult.Failure(BackupError.DifferentVault), other.backup.restore(opened))
         }
+    }
+
+    /** Typed here and changed by sync at the same time, over real files and real cryptography. */
+    @Test
+    fun aBodySyncBroughtIsKeptBesideTheTyping() = realLibraryTest { h ->
+        val id = h.secureSnippet("first")
+        val base = BodyBase(h.vault.bodyVersion(id)!!, h.library.snapshot.value.entry(id)!!.snippet)
+        h.vault.updateBody(id, "from the Mac").value()
+        val version = h.vault.updateBody(id, "typed here", base).value()
+        assertEquals(version, h.vault.bodyVersion(id))
+        // The store follows the vault a moment later.
+        val copy = h.library.snapshot.first { it.entries.size == 2 }.entries.single { it.id != id }
+        assertTrue(copy.isSecure)
+        assertEquals("from the Mac", h.vault.reveal(copy.id).value())
+        assertEquals("typed here", h.vault.reveal(id).value())
+        assertFalse("from the Mac" in h.diskText() || "typed here" in h.diskText())
+
+        h.vault.updateBody(id, "typed here, more", BodyBase(version, base.shell)).value()
+        assertEquals(2, h.library.snapshot.value.entries.size)
+    }
+
+    @Test
+    fun aSecureEntryIsPinnedLikeAnyOtherAndNeverDuplicated() = realLibraryTest { h ->
+        h.setUp()
+        val id = h.secureSnippet()
+        h.library.setPinned(id, true).value()
+        assertTrue(h.library.snapshot.value.entry(id)!!.snippet.isPinned)
+        assertTrue(h.library.snapshot.value.entry(id)!!.isSecure)
+        assertTrue(h.library.duplicate(id) is Outcome.Failure)
+        assertEquals(1, h.library.snapshot.value.entries.size)
+        assertEquals("s3cret", h.vault.reveal(id).value())
+        assertFalse(h.diskText().contains("s3cret"))
     }
 }

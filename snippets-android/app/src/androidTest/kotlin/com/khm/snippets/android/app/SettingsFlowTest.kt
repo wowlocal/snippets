@@ -1,11 +1,13 @@
 package com.khm.snippets.android.app
 
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -33,6 +36,7 @@ import com.khm.snippets.android.feature.settings.OpenSourceNotices
 import com.khm.snippets.android.feature.settings.SettingsPane
 import com.khm.snippets.android.feature.settings.SettingsTags
 import com.khm.snippets.android.feature.sync.SyncTags
+import com.khm.snippets.android.feature.transfer.TransferTags
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.platform.AuthReason
 import com.khm.snippets.android.ui.components.TestTags
@@ -106,6 +110,8 @@ class SettingsFlowTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         app.waitFor(LibraryTags.SCREEN)
         app.waitUntilGone(SettingsTags.SCREEN)
+        rule.waitForIdle()
+        rule.onAllNodesWithTag(SyncTags.SCREEN).assertCountEquals(0)
     }
 
     @Test
@@ -290,5 +296,36 @@ class SettingsFlowTest {
         }
         rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().forEach(::visit)
         assertTrue("cut on $where: $cut", cut.isEmpty())
+    }
+
+    @Test
+    fun theBackupPaneStartsEveryTransferInPlace() {
+        app.start()
+        openPane(SettingsPane.Backup)
+        app.waitFor(SettingsTags.BACKUP)
+        node(SettingsTags.BACKUP_FOOTER).assertTextEquals("Exports for sharing are readable JSON. Use an encrypted backup for safekeeping.")
+        IntentTrap().use { trap ->
+            row("import").performClick()
+            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.action == Intent.ACTION_OPEN_DOCUMENT }
+            row("export").performClick()
+            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.action == Intent.ACTION_CREATE_DOCUMENT }
+        }
+        row("encrypted-backup").performClick()
+        app.waitFor(TransferTags.NEW_PASSWORD_SCREEN)
+        node(SettingsTags.BACKUP).assertExists()
+    }
+
+    @Test
+    fun lockNowLocksAndSaysSo() {
+        app.start()
+        kotlinx.coroutines.runBlocking { app.container.vault.reveal(DemoLibrary.id(Demo.ATLAS_TOKEN)) }
+        assertTrue(app.container.vault.state.value is VaultState.Unlocked)
+        openPane(SettingsPane.Secure)
+        app.waitFor(TestTags.settingsRow("lock-now"))
+        row("lock-now").performScrollTo().performClick()
+        snackbar("Secure snippets locked.")
+        assertTrue(app.container.vault.state.value is VaultState.Locked)
+        app.waitFor(hasText("Already locked."))
+        row("lock-now").assertHasNoClickAction()
     }
 }

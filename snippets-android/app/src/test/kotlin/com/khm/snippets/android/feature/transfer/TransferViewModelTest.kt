@@ -412,4 +412,33 @@ class TransferViewModelTest {
     private companion object {
         const val PASSWORD = "correct horse battery"
     }
+
+    @Test
+    fun slowStepsSayWhatTheyDo() = runTest {
+        val h = harness(mail)
+        val viewModel = h.viewModel()
+        fun notes() = h.effects.filterIsInstance<TransferEffect.ShowSnackbar>().map { it.request }.filter { it.kind == SnackbarKind.Progress }.map { it.message }
+        h.documents.files["doc/export.json"] = json(5)
+        viewModel.onDocumentPicked("doc/export.json")
+        advanceUntilIdle()
+        assertEquals(listOf(uiText(R.string.transfer_reading)), notes())
+        assertEquals("the result takes its place", SnackbarKind.Result, h.effects.filterIsInstance<TransferEffect.ShowSnackbar>().last().request.kind)
+
+        h.effects.clear()
+        h.start(TransferRequest.EncryptedBackup)
+        viewModel.onPasswordChange(PASSWORD)
+        viewModel.onConfirmationChange(PASSWORD)
+        viewModel.onCreateBackup()
+        advanceUntilIdle()
+        assertEquals(listOf(uiText(R.string.transfer_preparing_backup)), notes())
+        viewModel.onDocumentCreated(ExportDocument.Backup, "doc/b.snippetsbackup")
+        advanceUntilIdle()
+
+        h.effects.clear()
+        h.start(TransferRequest.OpenDocument("doc/b.snippetsbackup"))
+        viewModel.onPasswordChange(PASSWORD)
+        viewModel.onOpenBackup()
+        advanceUntilIdle()
+        assertEquals(listOf(uiText(R.string.transfer_reading), uiText(R.string.transfer_opening_backup)), notes())
+    }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import com.khm.snippets.android.feature.incoming.IncomingHost
 import com.khm.snippets.android.feature.secure.RecoveryKeyHost
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.SnackbarAction
+import com.khm.snippets.android.feature.shared.TransferRequest
 import com.khm.snippets.android.feature.shared.rememberAppSnackbars
 import com.khm.snippets.android.feature.sync.SwitchHost
 import com.khm.snippets.android.feature.transfer.TransferHost
@@ -37,6 +39,7 @@ import com.khm.snippets.android.nav.LibraryRoute
 import com.khm.snippets.android.nav.LocalWindowLayout
 import com.khm.snippets.android.nav.RouteSavedStateConfiguration
 import com.khm.snippets.android.nav.windowLayoutOf
+import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.ui.components.rememberSnackbarController
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import kotlinx.coroutines.launch
@@ -64,6 +67,7 @@ fun SnippetsApp(container: AppContainer) {
             val onAction: (SnackbarAction) -> Unit = remember(container, navigator) { { perform(it, container, navigator) } }
             val snackbars = rememberAppSnackbars(controller, onAction)
             CompositionLocalProvider(LocalWindowLayout provides layout, LocalAppSnackbars provides snackbars) {
+                GlobalShortcuts(container, navigator, layout.isTwoPane)
                 SnippetsNavHost(container, backStack, navigator, layout)
                 // Flows that run on top of whatever screen is open.
                 TransferHost(container)
@@ -74,6 +78,30 @@ fun SnippetsApp(container: AppContainer) {
                 GitCodeHost(container.gitCodes, container.clipboard)
             }
         }
+    }
+}
+
+/**
+ * The shortcuts that work everywhere (screens-library-editor.md §8), for the time the library, which
+ * handles them itself, is not on screen. They take the ways that lead here from outside the app.
+ */
+@Composable
+private fun GlobalShortcuts(container: AppContainer, navigator: AppNavigator, isTwoPane: Boolean) {
+    DisposableEffect(container, navigator, isTwoPane) {
+        val handle = container.shortcuts.handleGlobally { shortcut ->
+            if (navigator.showsLibrary(isTwoPane)) return@handleGlobally false
+            when (shortcut) {
+                AppShortcut.NewSnippet -> container.incoming.offer(IncomingRequest.NewSnippet)
+                AppShortcut.NewFromClipboard -> container.incoming.offer(IncomingRequest.NewFromClipboard)
+                AppShortcut.Search -> container.incoming.offer(IncomingRequest.Search)
+                AppShortcut.Import -> container.transfers.send(TransferRequest.Import)
+                AppShortcut.Export -> container.transfers.send(TransferRequest.ExportForSharing)
+                AppShortcut.Settings -> if (navigator.isInSettings) return@handleGlobally false else navigator.openSettings(null, isTwoPane)
+                AppShortcut.EditSnippet, AppShortcut.DeleteSnippet, AppShortcut.ReturnToList, AppShortcut.Undo -> return@handleGlobally false
+            }
+            true
+        }
+        onDispose { handle.close() }
     }
 }
 

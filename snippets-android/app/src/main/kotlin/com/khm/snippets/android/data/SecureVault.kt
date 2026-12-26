@@ -1,5 +1,6 @@
 package com.khm.snippets.android.data
 
+import com.khm.snippets.core.model.Snippet
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
@@ -39,7 +40,7 @@ sealed interface VaultState {
     /** A vault exists but this device has no key for it. Secure entries stay listed and synced. */
     data class KeyMissing(val owner: VaultOwner) : VaultState
 
-    data class Unavailable(val cause: VaultUnavailableCause) : VaultState
+    data class Unavailable(val cause: VaultUnavailableCause, val owner: VaultOwner = VaultOwner.Device) : VaultState
 }
 
 enum class VaultUnavailableCause {
@@ -144,8 +145,18 @@ interface SecureVault {
      */
     suspend fun <T> withBodyOnce(id: UUID, purpose: BodyPurpose, use: suspend (body: String) -> T): VaultResult<T>
 
-    /** Saves an edited body. Needs the open session, which it extends; never prompts. */
-    suspend fun updateBody(id: UUID, body: String): VaultResult<Unit>
+    /** The version of the stored body of [id]; null when it is not a secure entry. Needs no key. */
+    fun bodyVersion(id: UUID): BodyVersion?
+
+    /**
+     * Saves an edited body and returns its version. Needs the open session, which it extends;
+     * never prompts.
+     *
+     * @param base What the user typed over. No body is lost then: a newer one that sync brought is
+     *   kept as a secure conflict copy, and an entry deleted elsewhere comes back. Without it the
+     *   body goes over whatever is there.
+     */
+    suspend fun updateBody(id: UUID, body: String, base: BodyBase? = null): VaultResult<BodyVersion>
 
     /**
      * Moves an ordinary entry into the vault as one transaction, keeping its id. Prompts and
@@ -190,6 +201,20 @@ interface SecureVault {
      * works. Close the handle to unregister.
      */
     fun addPreLockHook(hook: suspend () -> Unit): AutoCloseable
+}
+
+/**
+ * Which version of a secure body a text came from. Opaque: compare it, never show or log it.
+ */
+class BodyVersion(val contentHash: String) {
+    override fun equals(other: Any?): Boolean = other is BodyVersion && other.contentHash == contentHash
+    override fun hashCode(): Int = contentHash.hashCode()
+    override fun toString(): String = "BodyVersion(<hidden>)"
+}
+
+/** What an edited secure body was typed over: the version, and the entry's metadata at that time. */
+class BodyBase(val version: BodyVersion, val shell: Snippet) {
+    override fun toString(): String = "BodyBase(<hidden>)"
 }
 
 /** What a one-use body is for; selects the authentication prompt. */

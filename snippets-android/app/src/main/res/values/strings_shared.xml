@@ -29,6 +29,7 @@
     <!-- Error sentences (screens-secure.md §9, D16) -->
     <string name="error_generic">Something went wrong. Nothing was changed. Try again.</string>
     <string name="error_snippet_missing">The snippet no longer exists.</string>
+    <string name="error_clipboard_unreadable">The snippet uses {clipboard}, and Android didn’t let Snippets read the clipboard. Try again.</string>
     <string name="error_library_recovery_required">The ordinary snippet library is missing or could not be read. Whatever is left of it remains preserved. Import a complete Snippets JSON export to recover it.</string>
     <string name="error_library_write_failed">Your changes are still open in Snippets, but they could not be saved yet. Snippets keeps trying.</string>
     <string name="error_library_storage">This device’s storage is full or not available. Your changes are still open in Snippets, which keeps trying. Free some space before you close it.</string>

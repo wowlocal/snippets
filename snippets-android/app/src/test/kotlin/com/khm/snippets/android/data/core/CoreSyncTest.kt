@@ -44,6 +44,8 @@ import org.junit.Test
 import java.io.IOException
 import java.util.Collections
 import com.khm.snippets.core.sync.app.SyncStartIssue as CoreStartIssue
+import com.khm.snippets.android.data.VaultState
+import com.khm.snippets.android.data.VaultUnavailableCause
 
 /** The app's real library, vault and coordinator, with providers in memory. */
 class CoreSyncTest {
@@ -177,6 +179,15 @@ class CoreSyncTest {
             assertTrue(git.cloud.snapshot.any { it.id == id && !it.deleted })
             assertEquals(VaultResult.Failure(VaultError.GitVaultSetupRequired), h.vault.prepareVaultSetup())
         }
+    }
+
+    @Test
+    fun withoutAScreenLockTheVaultStillSaysWhoseItIs() = test(installation()) { h ->
+        h.vault.prepareVaultSetup().value()?.let { h.vault.commitVaultSetup(it).value() }
+        h.sync.switchTo(SyncProviderKind.Git).value()
+        h.owner.isDeviceSecure = false
+        h.vault.refresh()
+        assertEquals(VaultState.Unavailable(VaultUnavailableCause.NoScreenLock, VaultOwner.GitLibrary), h.vault.state.value)
     }
 
     @Test

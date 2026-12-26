@@ -42,10 +42,23 @@ fun appShortcutFor(keyCode: Int, ctrl: Boolean, shift: Boolean): AppShortcut? {
 class ShortcutRouter {
     private val flow = MutableSharedFlow<AppShortcut>(extraBufferCapacity = 8)
 
+    private var global: ((AppShortcut) -> Boolean)? = null
+
+    /** For the screens: the library and the editor. */
     val shortcuts: SharedFlow<AppShortcut> = flow.asSharedFlow()
 
-    /** True when a screen is listening and received the shortcut. */
-    fun dispatch(shortcut: AppShortcut): Boolean = flow.subscriptionCount.value > 0 && flow.tryEmit(shortcut)
+    /**
+     * Registers what the app does with a shortcut that works everywhere while the library is not on
+     * screen. [handler] is asked first and says whether it took the shortcut. Main thread.
+     */
+    fun handleGlobally(handler: (AppShortcut) -> Boolean): AutoCloseable {
+        global = handler
+        return AutoCloseable { if (global === handler) global = null }
+    }
+
+    /** True when somebody took the shortcut. What nobody takes goes on to the system: Esc becomes Back there. */
+    fun dispatch(shortcut: AppShortcut): Boolean =
+        global?.invoke(shortcut) == true || (flow.subscriptionCount.value > 0 && flow.tryEmit(shortcut))
 }
 
 /**
