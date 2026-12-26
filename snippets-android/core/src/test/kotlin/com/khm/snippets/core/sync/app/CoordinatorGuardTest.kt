@@ -1,0 +1,341 @@
+package com.khm.snippets.core.sync.app
+
+import com.khm.snippets.core.codec.SnippetLibraryCodec
+import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.MergeFixtures
+import com.khm.snippets.core.projection.SecureConflict
+import com.khm.snippets.core.projection.TestVault
+import com.khm.snippets.core.state.HaltReason
+import com.khm.snippets.core.state.SyncRecoveryAction
+import com.khm.snippets.core.state.SyncStateCodec
+import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.engine.ProcessDeath
+import com.khm.snippets.core.sync.engine.RemoteBatch
+import com.khm.snippets.core.sync.engine.SyncEngineState
+import com.khm.snippets.core.sync.transport.SyncRoundPacing
+import com.khm.snippets.core.vault.SecureSnippetStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import org.junit.Test
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** What the bridge, the selection and the coordinator guard against. Each of these once broke without a test noticing. */
+class CoordinatorGuardTest {
+
+    private fun PhoneTest.git(cloud: Cloud, name: String = "aaaaaaa1", vault: TestVault? = null, pacing: SyncRoundPacing? = null) =
+        phone(name, vault) { listOf(TestBackend(SyncProviderId.GIT, cloud, it, pacing), TestBackend(SyncProviderId.ICLOUD, Cloud(2), it)) }
+
+    private fun Phone.backend(id: SyncProviderId) = backends.filterIsInstance<TestBackend>().first { it.id == id }
+    private val Phone.git get() = backend(SyncProviderId.GIT)
+
+    private suspend fun Phone.launchSynced(): Phone.App = launch().also { app ->
+        assertEquals(SyncActionResult.Done, app.sync.switchTo(SyncProviderId.GIT))
+        app.assertSynced()
+    }
+
+    private suspend fun Phone.App.synced() = assertEquals(SyncActionResult.Done, sync.syncByHand(), "$state")
+
+    private fun Cloud.live() = held().filterValues { !it.deleted }
+
+    // The bridge
+
+    /**
+     * Another device keeps both versions of a secret and has made the losing one ordinary. The vault
+     * gets the receipt for that copy. If the process died with the receipt on disk and the copy
+     * not, the copy would look deleted by the user, for every device.
+     */
+    @Test fun anOrdinaryConflictCopyIsOnDiskBeforeItsReceipt() = phoneTest {
+        val app = git(Cloud(), vault = TestVault.SHARED).launch()
+        val bridge = StoreLibraryBridge(app.store, app.vault, app.storage, app.metadata, app.ledger, app.disk, app.disk, dispatcher)
+        val conflict = SecureConflict()
+        val evidence = bridge.prepareConflictCopyEvidence(listOf(conflict.survivor))
+        val copyId = evidence.single().id
+        val copy = MergeFixtures.plainEnvelope(
+            copyId, 900, "bbbbbbb2", "made ordinary",
+            x = mapOf(
+                ConflictCopies.PLAIN_CONFLICT_COPY_EXTENSION_KEY to
+                    ConflictCopies.conflictCopyProvenance(conflict.survivor.id, conflict.variant.fingerprint),
+            ),
+        )
+        val reading = bridge.snapshot(SyncBase.EMPTY)
+        val onDisk = ArrayList<Set<UUID>>()
+        app.disk.afterStep = { step ->
+            if (step == "write:vault.json") {
+                onDisk.add(app.disk.bytes(app.storage.snippetsFile)?.let(SnippetLibraryCodec::decode).orEmpty().mapTo(HashSet()) { it.id })
+            }
+        }
+        val outcome = bridge.applyRemote(
+            RemoteBatch(
+                listOf(conflict.survivor, copy), listOf(conflict.survivor.id, copyId).associateWith(reading::primaryState),
+                preparedConflictCopyEvidence = evidence,
+            ),
+        )
+        assertTrue(outcome.isComplete, "$outcome")
+        assertEquals(setOf(copyId), app.vault.document!!.localConflictInstallReceipts!!.keys)
+        assertEquals(listOf(setOf(copyId)), onDisk)
+    }
+
+    /** Another device has made a secret ordinary and changed it, and this one dies while it files that. */
+    @Test fun aSecretMadeOrdinaryElsewhereSurvivesADeathAnywhere() {
+        var step = 0
+        var isOver = false
+        while (!isOver) {
+            step += 1
+            phoneTest {
+                val cloud = Cloud()
+                val phone = git(cloud, vault = TestVault.SHARED)
+                val app = phone.launchSynced()
+                val id = app.add("old", isSecure = true)
+                app.synced()
+                val away = git(cloud, "bbbbbbb2", TestVault.SHARED).launchSynced()
+                away.move(id, isSecure = false)
+                away.edit(id, "new")
+                away.synced()
+                phone.disk.log.clear()
+                phone.disk.dieAt(step, after = true)
+                try {
+                    app.sync.syncByHand()
+                } catch (_: ProcessDeath) {
+                    // The next launch is what counts.
+                }
+                settle()
+                isOver = !phone.disk.hasDied
+                val point = "step $step ${phone.disk.log.takeLast(3)}"
+                val next = phone.launch(starts = false)
+                // With both files written it is the new one. Before, the old one is as good: it is fetched again.
+                assertTrue(next.texts[id] in setOf("old" to true, "new" to false), "$point: ${next.texts}")
+                next.sync.start()
+                next.synced()
+                assertEquals(mapOf(id to ("new" to false)), next.texts, point)
+                assertFalse(cloud.live().getValue(id).secure, point)
+            }
+        }
+        assertTrue(step > 5, "only $step steps")
+    }
+
+    /**
+     * A reading names a snippet or its deletion, whenever the user deletes it: neither would be a
+     * snippet lost without a reason, both a deletion of something that is still there.
+     */
+    @Test fun aReadingAlwaysExplainsWhatIsMissing() {
+        val seen = HashSet<Boolean>()
+        for (steps in 0..40) for (isDeletedFirst in listOf(true, false)) phoneTest {
+            val app = git(Cloud()).launch()
+            val kept = app.add("kept")
+            val id = app.add("deleted")
+            val bridge = StoreLibraryBridge(app.store, app.vault, app.storage, app.metadata, app.ledger, app.disk, app.disk, dispatcher)
+            suspend fun late(action: suspend () -> Unit) {
+                repeat(steps) { yield() }
+                action()
+            }
+            val reading = app.scope.async { if (isDeletedFirst) late {}; bridge.snapshot(SyncBase.EMPTY) }
+            app.scope.launch { if (!isDeletedFirst) late {}; app.store.delete(id) }
+            val snapshot = reading.await()
+            val isThere = snapshot.envelopes[id]?.deleted == false
+            assertEquals(!isThere, id in snapshot.userDeletions.orEmpty(), "steps $steps first $isDeletedFirst")
+            assertEquals(false, snapshot.envelopes[kept]?.deleted)
+            seen.add(isThere)
+        }
+        assertEquals(setOf(true, false), seen, "the deletion never met the reading")
+    }
+
+    /** The file is gone under the running app. Nobody deleted the secrets, and no other device may think so. */
+    @Test fun aVaultFileThatVanishesStopsSyncAndDeletesNothing() = phoneTest {
+        val cloud = Cloud()
+        val phone = git(cloud, vault = TestVault.SHARED)
+        val app = phone.launchSynced()
+        val secret = app.add("secret", isSecure = true)
+        app.add("ordinary")
+        app.synced()
+        val file = phone.disk.bytes(phone.storage.vaultFile)!!
+        phone.disk.remove(phone.storage.vaultFile)
+        val away = git(cloud, "bbbbbbb2", TestVault.SHARED).launchSynced()
+        away.add("from there")
+        away.synced()
+        assertEquals(SyncActionResult.NotSynced, app.sync.syncByHand())
+        assertEquals(HaltReason.VAULT_UNREADABLE, assertIs<SyncEngineState.Halted>(app.engineState).reason)
+        assertTrue(cloud.live().getValue(secret).secure)
+        assertNull(phone.disk.bytes(phone.storage.vaultFile), "nothing is made up in its place")
+
+        phone.disk.put(phone.storage.vaultFile, file)
+        assertEquals(SyncActionResult.Done, app.sync.performRecovery(SyncRecoveryAction.CHECK_AGAIN), "${app.state}")
+        assertEquals(setOf("secret", "ordinary", "from there"), app.bodies)
+        assertTrue(cloud.live().getValue(secret).secure)
+    }
+
+    // The coordinator
+
+    /** Another engine answered the stop, with a connection of its own: this one's knows nothing of that. */
+    @Test fun aStopThatWasAnsweredElsewhereOpensANewConnection() = phoneTest {
+        val cloud = Cloud().apply { account = 1 }
+        val phone = git(cloud)
+        val app = phone.launchSynced()
+        app.add("one")
+        app.synced()
+        cloud.account = 2
+        app.sync.syncByHand()
+        assertEquals(HaltReason.ACCOUNT_CHANGED, assertIs<SyncEngineState.Halted>(app.engineState).reason)
+        val before = phone.git.transport
+        cloud.account = 1
+        val state = SyncStateCodec.decode(phone.disk.bytes(phone.storage.syncStateFile)!!)
+        phone.disk.put(phone.storage.syncStateFile, SyncStateCodec.encode(state.copy(halt = null)))
+        app.sync.performRecovery(SyncRecoveryAction.USE_CURRENT_ACCOUNT)
+        settle()
+        assertTrue(phone.git.transport !== before, "${app.state}")
+        assertEquals(1, phone.connections.live)
+        app.assertSynced()
+    }
+
+    /** What sync itself files is no change of the user: it would answer every round with another one. */
+    @Test fun whatARoundFetchesStartsNoOther() = phoneTest {
+        for (pacing in listOf(null, SyncRoundPacing(30.0, 120.0, 120.0))) {
+            val cloud = Cloud()
+            val app = git(cloud, pacing = pacing).launchSynced()
+            val away = git(cloud, "bbbbbbb2", pacing = pacing).launchSynced()
+            away.add("from there")
+            away.synced()
+            app.synced()
+            assertEquals(setOf("from there"), app.bodies)
+            val transport = (app.backends.first() as TestBackend).transport
+            val fetches = transport.fetches
+            wait(40.0)
+            assertEquals(fetches, transport.fetches)
+            // The control: the user's own change does start one.
+            app.add("from here")
+            wait(40.0)
+            assertEquals(fetches + 1, transport.fetches)
+        }
+    }
+
+    /**
+     * A round that cannot be interrupted holds the old engine open. The other provider waits: two
+     * engines would file the same library.
+     */
+    @Test fun theNextProviderWaitsForTheOldEngine() = phoneTest {
+        val phone = git(Cloud())
+        val app = phone.launchSynced()
+        app.add("one")
+        val gate = CompletableDeferred<Unit>()
+        phone.git.beforeCall = { if (it == "submit") withContext(NonCancellable) { gate.await() } }
+        app.scope.launch { app.sync.syncByHand() }
+        settle()
+        assertEquals(SyncEngineState.Syncing, app.engineState)
+        val location = phone.git.key
+        assertEquals(SyncActionResult.Busy, app.sync.switchTo(SyncProviderId.ICLOUD))
+        assertEquals(SyncProviderId.GIT, app.selection.current.provider)
+        assertEquals(SyncActionResult.Done, app.sync.setEnabled(false))
+        // Off, and still at work: nothing that needs it to be over may begin.
+        assertTrue(app.sync.isGitActive)
+        assertFalse(app.sync.mayRemoveGit())
+        assertFailsWith<SecureSnippetStore.Failure.ForgetWaitForSync> { app.vault.forgetEverything() }
+        app.sync.setEnabled(true)
+        assertNull((app.state as? SyncRunState.Engine)?.state, "no second engine: ${app.state}")
+        assertEquals(1, phone.connections.live)
+
+        gate.complete(Unit)
+        phone.git.beforeCall = {}
+        settle()
+        assertEquals(SyncActionResult.Done, app.sync.switchTo(SyncProviderId.ICLOUD), "${app.state}")
+        assertEquals(location, phone.git.key)
+        assertEquals(1, phone.connections.live)
+        app.sync.setEnabled(false)
+        assertFalse(app.sync.isGitActive)
+        assertNotNull(app.selection.activity.holdOff()).close()
+    }
+
+    // The provider that is left
+
+    /** Without the key only the library can open the vault here again, so it stays the one it belongs to. */
+    @Test fun aVaultThatStillNeedsTheLibraryKeepsItsProvider() = phoneTest {
+        val phone = git(Cloud(), vault = TestVault.SHARED)
+        val app = phone.launchSynced()
+        app.add("secret", isSecure = true)
+        app.synced()
+        app.sync.setEnabled(false)
+        val key = phone.git.key
+        phone.git.key = null
+        val held = phone.vaultKeys.load(TestVault.SHARED.kid)
+        phone.vaultKeys.delete(TestVault.SHARED.kid)
+        app.sync.connectionsChanged()
+        assertEquals(SyncProviderId.GIT, app.selection.current.provider)
+        assertTrue(app.selection.policy.libraryOwnsVault)
+
+        phone.vaultKeys.store(held, TestVault.SHARED.kid)
+        app.sync.connectionsChanged()
+        assertNull(app.selection.current.provider)
+        assertFalse(app.selection.policy.libraryOwnsVault)
+        assertEquals(setOf("secret"), app.bodies)
+
+        // The way back is the usual one, and nothing was forgotten.
+        phone.git.key = key
+        assertEquals(SyncActionResult.Done, app.sync.switchTo(SyncProviderId.GIT))
+        assertEquals(setOf("secret"), app.bodies)
+    }
+
+    /** The sync files name secrets of a vault that is not here: one made now would be a second one beside it. */
+    @Test fun aVanishedVaultKeepsTheProviderItBelongsTo() = phoneTest {
+        val phone = git(Cloud(), vault = TestVault.SHARED)
+        val app = phone.launchSynced()
+        app.add("secret", isSecure = true)
+        app.synced()
+        app.sync.setEnabled(false)
+        phone.git.key = null
+        phone.kill()
+        phone.disk.remove(phone.storage.vaultFile)
+        val next = phone.launch(unlocks = false)
+        settle()
+        assertEquals(SyncProviderId.GIT, next.selection.current.provider)
+        assertTrue(next.selection.policy.libraryOwnsVault)
+    }
+
+    // The stop that could not be saved
+
+    /** Nothing but the user goes past it: not the app coming back, not a new connection, not the next launch. */
+    @Test fun anUnsavedStopStaysAStop() = phoneTest {
+        val cloud = Cloud().apply { account = 1 }
+        val phone = git(cloud)
+        val app = phone.launchSynced()
+        app.add("one")
+        app.synced()
+        cloud.account = 2
+        phone.disk.failing = { it == "write:state.json" || it == "write:selection.json" }
+        app.sync.syncByHand()
+        settle()
+        // Whoever starts now would go on with the account that nobody has reviewed.
+        val opened = phone.connections.opened
+        app.sync.setForeground(false)
+        app.sync.setForeground(true)
+        app.sync.connectionsChanged()
+        app.sync.checkForChanges()
+        assertTrue(app.sync.pushWaitingChange(), "a stop of the user's is no reason to try again")
+        settle()
+        assertEquals(opened, phone.connections.opened)
+        assertEquals(HaltReason.ACCOUNT_CHANGED, assertIs<SyncEngineState.Halted>(app.engineState).reason)
+
+        // The disk has room again, and nobody has to do anything for it.
+        phone.disk.failing = { false }
+        wait(61.0)
+        val next = phone.launch()
+        settle()
+        assertFalse(next.selection.current.isEnabled)
+        assertEquals(HaltReason.ACCOUNT_CHANGED, assertIs<SyncEngineState.Halted>(next.engineState).reason)
+        assertEquals(opened, phone.connections.opened)
+
+        // The user turns sync on again and gets the review.
+        next.sync.setEnabled(true)
+        settle()
+        assertEquals(SyncRecoveryAction.USE_CURRENT_ACCOUNT, next.sync.status.value.recoveryAction, "${next.state}")
+        assertNull(next.selection.current.switchedOffBy)
+    }
+}
