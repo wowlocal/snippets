@@ -176,7 +176,6 @@ class SeenVersionReviewTest {
      * Two texts of this device wait for their first round-trip: the copy of a conflict, and what
      * became of the conflict's survivor. The library is damaged and the user starts empty.
      */
-    @Ignore("older than Entry.seen: what an edge owns becomes a deletion when the recovered library lacks it")
     @Test fun startingEmptyKeepsWhatAnUnfinishedConflictHasNotSent() = engineTest {
         val backend = InMemoryTransport()
         val device = fileDevice(a, backend)
@@ -189,7 +188,8 @@ class SeenVersionReviewTest {
         engine.sync()
         assertEquals(setOf("old", "theirs"), device.library.bodies().values.toSet())
         device.library.edit(id, body = "mine")
-        engine.sync()
+        // At once, or the backoff leaves "mine" to the file that is lost and to no journal.
+        engine.sync(bypassingBackoff = true)
         assertEquals(setOf("theirs"), backend.held().values.mapNotNull(::contentOf).toSet())
 
         device.library.replaceSnippets(emptyList())

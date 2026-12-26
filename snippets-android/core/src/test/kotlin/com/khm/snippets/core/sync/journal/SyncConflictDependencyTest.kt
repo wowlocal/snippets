@@ -308,6 +308,20 @@ class SyncConflictDependencyTest {
         assertNotNull(unsent.dependency(plain.source.id), "the copy has not arrived")
     }
 
+    /** Without the edge nothing says that the copy was never here, and its absence would delete it everywhere. */
+    @Test
+    fun anEdgeWithoutASourceWaitsForACopyThatIsNotHereYet() {
+        for ((staged, copy) in listOf(stagedPlain() to plain.copy, stagedSecure() to sealed)) {
+            val (published, base) = publish(staged, established, copy, "C0")
+            var journal = published
+            for (round in 1..2) {
+                journal = journal.reconcileDependencies(emptyMap(), base).reconciled(emptyMap(), base, round + 1.0)
+                assertTrue(copy.id in journal.activeConflictPrerequisiteCopyIds, "round $round")
+                assertTrue(journal.pending(base).none { it.deleted }, "round $round")
+            }
+        }
+    }
+
     @Test
     fun aCrashAfterStagingInventsNoDeletion() {
         // The edge is durable, the merged records never reached the library.
