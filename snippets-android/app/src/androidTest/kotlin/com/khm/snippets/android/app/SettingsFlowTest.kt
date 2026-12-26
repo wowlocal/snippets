@@ -183,8 +183,13 @@ class SettingsFlowTest {
         node("settings.theme.dark").performClick()
         rule.runOnIdle { assertEquals(ThemePreference.Dark, app.container.settings.appearance.value.theme) }
         node("settings.theme.dark").assertIsSelected()
-        row("dynamic-color").performClick()
-        row("dynamic-color").assertIsOn()
+        // Wallpaper colours came with Android 12; before it there is no such row.
+        if (app.container.platform.hasDynamicColor) {
+            row("dynamic-color").performClick()
+            row("dynamic-color").assertIsOn()
+        } else {
+            row("dynamic-color").assertDoesNotExist()
+        }
     }
 
     @Test

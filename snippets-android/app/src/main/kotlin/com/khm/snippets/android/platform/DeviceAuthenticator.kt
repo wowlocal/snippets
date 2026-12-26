@@ -58,7 +58,8 @@ enum class AuthBlock {
  * prompt. The app never draws authentication UI and never prompts without a user action.
  *
  * Contract: every call shows a fresh prompt; it suspends until the user answers; cancelling the
- * calling coroutine dismisses the prompt; prompts are never stacked.
+ * calling coroutine dismisses the prompt (on API 28-29 not its screen-lock step, whose answer then
+ * has no effect); prompts are never stacked.
  */
 interface DeviceAuthenticator {
     /** False when the device has no screen lock (`KeyguardManager.isDeviceSecure`). */

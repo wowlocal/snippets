@@ -207,7 +207,12 @@ class TransferAndIncomingFlowTest {
         app.waitFor(EditorTags.SCREEN)
         Thread.sleep(3_000)
         rule.waitForIdle()
-        assertTrue(rule.onAllNodes(hasTestTag(TestTags.SNACKBAR)).fetchSemanticsNodes().isEmpty())
+        // The copy itself says so in a snackbar before Android 13, and that one may still be here.
+        val copied = if (app.container.platform.showsSystemCopyConfirmation) 0 else 1
+        val shown = rule.onAllNodes(hasTestTag(TestTags.SNACKBAR)).fetchSemanticsNodes().size
+        val confirmations = rule.onAllNodes(hasTestTag(TestTags.SNACKBAR) and hasText("Copied “Quick reply”.")).fetchSemanticsNodes().size
+        assertTrue(confirmations <= copied)
+        assertEquals("only the copy's own confirmation", confirmations, shown)
         assertFalse(app.container.settings.hints.value.swipeTipShown)
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
@@ -140,6 +141,8 @@ fun LibraryDestination(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    // Made anew with the window's context, and the effect outlives that.
+    val currentSnackbars by rememberUpdatedState(snackbars)
     LaunchedEffect(container.shortcuts, lifecycleOwner, isTwoPane) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             container.shortcuts.shortcuts.collect { shortcut ->
@@ -168,7 +171,7 @@ fun LibraryDestination(
                     }
                     AppShortcut.Import -> viewModel.onImport()
                     AppShortcut.Export -> viewModel.onExport()
-                    AppShortcut.Undo -> snackbars.undoIfShowing()
+                    AppShortcut.Undo -> currentSnackbars.undoIfShowing()
                     AppShortcut.Settings -> viewModel.onOpenSettings()
                 }
             }

@@ -81,3 +81,24 @@ ANDROID_SERIAL=emulator-5556 ./gradlew :app:generateBaselineProfile
 
 `connectedDebugAndroidTest` uninstalls the debug app when it finishes, which also deletes
 its data. Install it again afterwards if you need it on the emulator.
+
+### Other Android versions
+
+The app supports API 28 and later. `snippets-api28`, `snippets-api31` and `snippets-api36` are phones
+for the versions the regular emulator does not cover. Start one at a time, headless, on port 5560:
+
+```sh
+"$HOME/Library/Android/sdk/emulator/emulator" -avd snippets-api28 -port 5560 -no-window -no-audio \
+    -no-snapshot -no-boot-anim -memory 2048 -gpu host
+```
+
+`-gpu host` matters: with software rendering every UI test takes many times longer. The API 28 image
+limits an app's heap to 48 MB, far below real phones, and the large-library tests run out of memory.
+Raise it after every start, and wait for the second boot:
+
+```sh
+$ADB -s emulator-5560 root
+$ADB -s emulator-5560 shell "setprop dalvik.vm.heapgrowthlimit 192m; stop; sleep 1; start"
+```
+
+Only one Git host can run at a time; `tools/git-host/run.sh` refuses to start when another run has it.

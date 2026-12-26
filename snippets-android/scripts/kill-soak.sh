@@ -16,19 +16,26 @@ SERIAL="${ANDROID_SERIAL:-emulator-5556}"
 PACKAGE=com.khm.snippets.android.debug
 adb() { "${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb" -s "$SERIAL" "$@"; }
 
-last_report() { adb logcat -d -s SnippetsSoak:I | grep -E 'SnippetsSoak: (OK|FAIL)' | tail -1 | sed 's/.*SnippetsSoak: //'; }
+# Every start is named: `logcat -c` may leave the reports of earlier ones (seen on API 28).
+RUN="$$-$RANDOM"
+last_report() { adb logcat -d -s SnippetsSoak:I | grep -E "SnippetsSoak: $RUN-$1 (OK|FAIL)" | tail -1 | sed "s/.*SnippetsSoak: $RUN-$1 //"; }
 
 sync=()
 [[ -n "${SYNC:-}" ]] && sync=(--ez sync true)
-start() { adb shell am start -n "$PACKAGE/com.khm.snippets.android.testing.SoakActivity" ${sync[@]+"${sync[@]}"} "$@" >/dev/null; }
+start() {
+    local name="$RUN-$1"
+    shift
+    adb shell am start -n "$PACKAGE/com.khm.snippets.android.testing.SoakActivity" --es start "$name" ${sync[@]+"${sync[@]}"} "$@" >/dev/null
+}
+# await_report <start> <label>
 await_report() {
     report=""
     for ((wait = 0; wait < 300; wait++)); do
-        report="$(last_report || true)"
+        report="$(last_report "$1" || true)"
         [[ -n "$report" ]] && break
         sleep 0.1
     done
-    echo "$1: ${report:-no report}"
+    echo "$2: ${report:-no report}"
     [[ "$report" == OK* ]] || exit 1
 }
 
@@ -40,9 +47,9 @@ for ((round = 1; round <= ROUNDS; round++)); do
         extra=(--ei crash-after-ms "$crash")
     fi
     adb logcat -c
-    start ${extra[@]+"${extra[@]}"}
+    start "$round" ${extra[@]+"${extra[@]}"}
     extra=()
-    await_report "$round"
+    await_report "$round" "$round"
     # Somewhere in the middle of whatever it is doing.
     sleep "$(printf '0.%03d' $((RANDOM % 1000)))"
     if ((crash)); then sleep 1.6; fi
@@ -50,8 +57,8 @@ for ((round = 1; round <= ROUNDS; round++)); do
 done
 if [[ -n "${SYNC:-}" ]]; then
     adb logcat -c
-    start --ez verify true
-    await_report "second installation"
+    start verify --ez verify true
+    await_report verify "second installation"
     adb shell am force-stop "$PACKAGE"
 fi
 echo "survived $ROUNDS kills"

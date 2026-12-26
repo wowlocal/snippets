@@ -207,7 +207,10 @@ class AppContainer(
      */
     internal fun beginLaunch(): Boolean = !wasLaunched.also { wasLaunched = true }
 
+    @Volatile private var isInForeground = false
+
     fun onAppForegrounded() {
+        isInForeground = true
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.BECAME_ACTIVE))
         unsavedTexts.onForegrounded()
         appScope.launch { backends.onForegrounded() }
@@ -218,16 +221,24 @@ class AppContainer(
      * saves and locks, and sync gets its last chance.
      */
     fun onAppBackgrounded() {
+        isInForeground = false
         diagnostics.record(DiagnosticEvent.Lifecycle(DiagnosticLifecycle.ENTERED_BACKGROUND))
         backends.onBackgrounded()
-        // API 28-29: the screen-lock step of a prompt stops our activity, and nobody left.
-        val hasLeft = !authenticator.isPromptAnActivity
+        // API 28-29: the screen-lock step of a prompt stops our activity, and nobody left. Its answer
+        // comes after our next start; a prompt that ends while we are stopped was left behind.
+        val mayBeThePrompt = authenticator.isPromptAnActivity
+        if (mayBeThePrompt) {
+            appScope.launch {
+                authenticator.awaitNoPrompt()
+                if (!isInForeground) vault.lock(VaultLockCause.LeftApp)
+            }
+        }
         appScope.launch {
             pendingEdits.saveAll()
             val saving = launch { library.flush() }
             // A disk that does not answer must not keep secrets on the screen.
             withTimeoutOrNull(FLUSH_PATIENCE_MILLIS) { saving.join() }
-            if (hasLeft) vault.lock(VaultLockCause.LeftApp)
+            if (!mayBeThePrompt) vault.lock(VaultLockCause.LeftApp)
             saving.join()
             backends.onLibrarySaved()
         }
