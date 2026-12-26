@@ -8,8 +8,11 @@ import com.khm.snippets.core.git.testing.withGitFixture
 import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
+import com.khm.snippets.core.store.ChangeOrigin
 import com.khm.snippets.core.store.LibraryStore
 import com.khm.snippets.core.store.VaultRows
+import com.khm.snippets.core.store.value
+import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.engine.SyncEngineDispatchers
 import com.khm.snippets.core.sync.engine.SyncEngineState
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -28,8 +31,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
 import org.junit.Ignore
 import org.junit.Test
@@ -338,6 +344,47 @@ class CoordinatorReviewTest {
         app.sync.setForeground(true)
         settle()
         assertEquals(HaltReason.ACCOUNT_CHANGED, (app.engineState as? SyncEngineState.Halted)?.reason, "${app.state}")
+    }
+
+    /** A control: the user leaves the screen while setup is at work with sync stopped. */
+    @Test fun aChangeOfTheConnectionCancelledAtWorkGivesSyncBack() = phoneTest {
+        val app = git(Cloud()).launchSynced()
+        // As from the screens: not on the coordinator's own dispatcher.
+        val change = scope.backgroundScope.launch(StandardTestDispatcher(scope.testScheduler)) { app.sync.withSyncStopped { awaitCancellation() } }
+        settle()
+        assertEquals(null, app.engineState)
+        change.cancel()
+        settle()
+        app.assertSynced()
+    }
+
+    // Reading the library
+
+    /**
+     * A control: the user makes a snippet secure between the reading of the files and their
+     * projection. The projection must not carry the text the snippet had outside the vault.
+     */
+    @Test fun aSnippetMadeSecureWhileTheLibraryIsReadIsNotProjectedInPlainText() = phoneTest {
+        val phone = git(Cloud(), vault = TestVault.SHARED)
+        val app = phone.launch()
+        val secret = app.add("secret")
+        var isArmed = true
+        val interrupted = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (!isArmed) return dispatcher.dispatch(context, block)
+                isArmed = false
+                app.scope.launch {
+                    app.store.changeOnDisk(ChangeOrigin.LOCAL) { app.vault.promote(secret, notifyChange = false) }.value()
+                    dispatcher.dispatch(context, block)
+                }
+            }
+        }
+        val bridge = StoreLibraryBridge(
+            app.store, app.vault, phone.storage, app.metadata, app.ledger, phone.disk, phone.disk, interrupted,
+        )
+        val snapshot = bridge.snapshot(SyncBase.EMPTY)
+        assertTrue(!isArmed)
+        assertTrue(snapshot.envelopes.getValue(secret).secure)
     }
 
     // Selection
