@@ -778,7 +778,7 @@ class SwiftEngineInteropTest {
         fun envelope(line: String) = SyncEnvelope.parse(MergeFixtures.unhex(line.substringBefore('@')))
         fun shown(library: List<String>) = library.map(::envelope).map { Triple(it.id, contentOf(it), it.fields!!.name) }
         if (shown(ours.library) != shown(theirs.library) || ours.state != theirs.state) return false
-        val pairs = ours.base.map(::envelope).filter { !it.deleted && ConflictCopies.hasValidConflictCopyIdentity(it) }
+        val pairs = (ours.base + ours.library + ours.desired).map(::envelope).filter { !it.deleted && ConflictCopies.hasValidConflictCopyIdentity(it) }
             .flatMapTo(HashSet()) { listOf(it.id, ConflictCopies.conflictCopyProvenance(it)!!.sourceId) }
         fun others(lines: List<String>) = lines.map { it.substringBefore('@') }.filter { envelope(it).id !in pairs }
         fun otherEdges(traces: Traces) = traces.edges.filter { UUID.fromString(it) !in pairs }

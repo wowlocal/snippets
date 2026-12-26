@@ -99,7 +99,7 @@ class SyncJournal private constructor(
     val reviewedRecoveryFingerprint: String?,
     /**
      * Fetched versions that are being written to the library exactly as they came, by record
-     * id, until the base records them. The library files keep neither a clock nor `x`. If the
+     * id, until the base records them or a [reconcile] finds something else in their place. The library files keep neither a clock nor `x`. If the
      * process dies between the two writes, this is what tells such a record from an edit the
      * user made, and gives a conflict copy its provenance back. Unmodifiable.
      */

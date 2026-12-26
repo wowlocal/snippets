@@ -7,6 +7,7 @@ import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.PlainConflict
 import com.khm.snippets.core.sync.testing.InMemoryTransport
+import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.wire.SyncEnvelope
 import org.junit.Test
 import java.util.UUID
@@ -343,5 +344,38 @@ class SyncRegressionTest {
         assertEquals(setOf(conflict.survivor.id), device.library.liveIds)
         assertTrue(backend.held().getValue(copy).deleted)
         assertTrue(device.journal.isEmpty)
+    }
+
+    /** The user deletes the record between the fetch and the apply, and takes it back later. */
+    @Test fun aRecordRestoredAfterARefusedApplyIsKept() = engineTest {
+        val backend = InMemoryTransport()
+        val transport = HookedTransport(backend)
+        val device = valueDevice(a, transport)
+        val mine = version(a, 100, "kept")
+        device.library.put(mine)
+        val engine = device.engine(followUpRounds = 2)
+        // The echo of the first upload is about to be applied.
+        device.disk.afterStep = {
+            if (it == "write:journal.json" && device.journal.arrivals.isNotEmpty()) {
+                device.disk.afterStep = {}
+                device.library.remove(id)
+                engine.noteUserDeletions(setOf(id))
+                device.library.missNext = 1
+            }
+        }
+        // The deletion goes out, and the connection is lost before the fetch.
+        transport.beforeFetch = { if (device.library.envelopes.isEmpty()) throw SyncTransportFailure.Unreachable("gone") }
+        engine.sync()
+        transport.beforeFetch = {}
+        assertTrue(backend.held().getValue(id).deleted)
+        engine.cancelUserDeletions(setOf(id))
+        device.library.put(mine)
+        // The restored text cannot be sent yet, and the deletion comes by again.
+        backend.configure { acceptAtMostPerBatch = 0 }
+        engine.sync(bypassingBackoff = true)
+        backend.configure { acceptAtMostPerBatch = null }
+        repeat(3) { assertIdle(engine.sync(bypassingBackoff = true)) }
+        assertEquals(listOf("kept"), bodies(device.library.envelopes.values))
+        assertEquals(listOf("kept"), bodies(backend.held().values))
     }
 }

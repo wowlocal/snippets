@@ -19,6 +19,11 @@ internal fun JournalDraft.reconcileIntent(
     now: Double,
     userInitiatedDeletionIds: Set<UUID>,
 ) {
+    // An arrival is one only while the library holds exactly that. If the user has changed or
+    // deleted it, or it never got there, then the same text later is something the user did.
+    if (arrivals.any { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } != true }) {
+        arrivals = arrivals.filter { (id, arrival) -> current[id]?.let { samePayload(arrival, it) } == true }
+    }
     // Each record is decided on its own, so the order of the ids does not matter.
     val known = entries.keys.toHashSet()
     val step = { id: UUID -> reconcileRecord(id, current[id], confirmed.envelope(id), deviceId, now, id in userInitiatedDeletionIds) }
