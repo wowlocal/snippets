@@ -60,6 +60,12 @@ class JournalDifferentialTest {
         /** A conflict copy that never reached the library: Swift records its deletion, Kotlin waits for it. */
         SWIFT_DELETES_UNSEEN,
 
+        /**
+         * Another library file takes the place of a lost one: Swift lets an older copy in it replace what was sent
+         * last, and deletes what it lacks of an unfinished conflict (`RecoveredLibraryTest`).
+         */
+        SWIFT_LOSES_RECOVERED,
+
         /** The Swift runs differ among themselves, and Kotlin did what one of them did. */
         SWIFT_ORDER,
 
@@ -99,6 +105,7 @@ class JournalDifferentialTest {
             val severalCopies = runner.findsSeveralCopiesOfOneSource(op)
             val unseen = runner.meetsAnUnseenRecord(op)
             val preserved = runner.meetsAPreservedCopy(op)
+            val recovers = runner.recoversAnOlderLibrary(op)
             val before = runner.journal
             val mine = runner.step(op, dump)
             count(before, runner.journal, mine.error)
@@ -112,6 +119,7 @@ class JournalDifferentialTest {
             if (runner.releasesConfirmedTombstone) return Comparison(Verdict.SWIFT_FORGETS_DELETION, index)
             if (runner.waitsForSourceReceipt) return Comparison(Verdict.SWIFT_SKIPS_RECEIPT, index)
             if (unseen) return Comparison(Verdict.SWIFT_DELETES_UNSEEN, index)
+            if (recovers) return Comparison(Verdict.SWIFT_LOSES_RECOVERED, index)
             if (severalCopies) return Comparison(Verdict.SEVERAL_COPIES, index)
             if (theirs.size > 1 && mine in theirs) return Comparison(Verdict.SWIFT_ORDER, index)
             return Comparison(Verdict.DISAGREEMENT, index, "step $index $op\n--- kotlin\n$mine\n--- swift\n${theirs.joinToString("\n---\n")}")
@@ -207,7 +215,7 @@ class JournalDifferentialTest {
         val wanted = mapOf(
             Verdict.AGREES to 120, Verdict.SWIFT_UNREADABLE to 6, Verdict.SWIFT_FORGETS_DELETION to 4,
             Verdict.SWIFT_DELETES_UNSEEN to 6, Verdict.SWIFT_SKIPS_RECEIPT to 4,
-            Verdict.SWIFT_RESENDS_COPY to 6,
+            Verdict.SWIFT_RESENDS_COPY to 6, Verdict.SWIFT_LOSES_RECOVERED to 6,
         )
         // Only one run is kept, so its answers alone have to lead to the same verdict.
         val chosen = wanted.flatMap { (verdict, count) ->
