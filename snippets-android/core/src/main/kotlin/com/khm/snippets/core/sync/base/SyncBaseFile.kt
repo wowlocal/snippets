@@ -116,9 +116,8 @@ class SyncBaseFile(
     }
 
     /** [write] for a caller that already holds the library guard. */
-    fun writeWhileHolding(@Suppress("UNUSED_PARAMETER") held: LibraryGuard.Held, base: SyncBase): SyncBaseWrite {
-        // The guard cannot tell which caller holds it; this catches the caller that holds none.
-        require(guard.isHeld) { "the library guard must be held" }
+    fun writeWhileHolding(held: LibraryGuard.Held, base: SyncBase): SyncBaseWrite {
+        guard.requireHeldBy(held)
         val data = try {
             SyncBaseCodec.encode(base)
         } catch (failure: SyncBaseCodec.EncodeFailure) {

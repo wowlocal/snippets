@@ -115,9 +115,8 @@ class SyncJournalFile(
     }
 
     /** [write] for a caller that already holds the library guard. */
-    fun writeWhileHolding(@Suppress("UNUSED_PARAMETER") held: LibraryGuard.Held, journal: SyncJournal): SyncJournalWrite {
-        // The guard cannot tell which caller holds it; this catches the caller that holds none.
-        require(guard.isHeld) { "the library guard must be held" }
+    fun writeWhileHolding(held: LibraryGuard.Held, journal: SyncJournal): SyncJournalWrite {
+        guard.requireHeldBy(held)
         return encoded(journal) { store(journal, it) }
     }
 
