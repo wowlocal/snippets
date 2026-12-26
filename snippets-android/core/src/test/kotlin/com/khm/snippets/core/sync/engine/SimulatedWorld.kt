@@ -14,6 +14,7 @@ import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.base.SyncBaseCodec
 import com.khm.snippets.core.sync.journal.SyncJournal
 import com.khm.snippets.core.sync.journal.SyncJournalCodec
+import com.khm.snippets.core.sync.journal.samePayload
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncAccountIdentity
 import com.khm.snippets.core.sync.transport.SyncCursor
@@ -268,6 +269,18 @@ internal class SimulatedWorld(
             unrecordedAcceptances.clear()
         }
 
+        /**
+         * A second death, between the reading that finds an arrival changed and the journal that says
+         * so: the sidecar has forgotten the arrival, and nothing has taken its place.
+         */
+        private fun forgetProofs() {
+            if (disk.log.lastOrNull() !in setOf("library:sidecar", "write:library-metadata.json")) return
+            val here = shown()
+            for ((id, arrival) in journal?.arrivals.orEmpty()) {
+                if (here[id]?.let { samePayload(it, arrival) } != true) arrivedUnrecorded.add(id)
+            }
+        }
+
         val arrivedUnrecorded = HashSet<UUID>()
 
         fun accepted(ids: List<UUID>) = unrecordedAcceptances.addAll(ids)
@@ -280,6 +293,7 @@ internal class SimulatedWorld(
             engine = null
             owners = RecoveryClaimOwners(UUID.randomUUID())
             disk.revive()
+            forgetProofs()
             library.restart()
         }
 
