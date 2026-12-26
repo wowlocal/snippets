@@ -76,11 +76,18 @@ internal class EngineContext(
 
     /** [heldBack] and what the backend refused for its size, with every record that is behind one of them. */
     private suspend fun heldNow(): Set<UUID> {
-        val held = heldBack().keys + held.value.keys
-        // The source of a conflict also when it is confirmed as it is and only goes out once more, without the losing version.
-        return held + journal.conflictDependencies.filterValues { edge ->
-            edge.requirements.values.any { !it.isAccepted && it.copyId in held }
-        }.keys
+        val held = HashSet(heldBack().keys + held.value.keys)
+        do {
+            val before = held.size
+            for ((sourceId, edge) in journal.conflictDependencies) {
+                val copies = edge.requirements.values
+                // The source also when it is confirmed as it is and only goes out once more, without the losing version.
+                if (copies.any { !it.isAccepted && it.copyId in held }) held += sourceId
+                // What became of a copy since, also its deletion, goes out after the source.
+                if (sourceId in held) copies.filter { it.isAccepted }.mapTo(held) { it.copyId }
+            }
+        } while (held.size > before)
+        return held
     }
 
     /**

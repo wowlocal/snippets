@@ -11,6 +11,7 @@ import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.sync.base.SyncBase
+import com.khm.snippets.core.sync.journal.PlainConflict
 import com.khm.snippets.core.sync.testing.InMemoryTransport
 import com.khm.snippets.core.sync.transport.SyncRecordVersion
 import com.khm.snippets.core.sync.transport.SyncRejection
@@ -144,6 +145,35 @@ class EngineSyncedTest {
         assertIdle(engine.sync())
         assertTrue(conflict.variant.copyId in backend.held(), "the losing version is only here")
         assertFalse(engine.hasUnsentChanges())
+    }
+
+    /** The winner of a conflict has become too large to go out, and the user is told so. The deletion of the copy waits behind it. */
+    @Test fun whatWaitsBehindATooLargeRecordIsNotLeftOver() = engineTest {
+        val backend = InMemoryTransport()
+        val conflict = PlainConflict()
+        val (source, copy) = conflict.source.id to conflict.copy.id
+        val device = valueDevice(a, backend)
+        device.library.put(conflict.ancestor)
+        val single = device.engine()
+        assertIdle(single.sync())
+        backend.seed(listOf(seal(conflict.winning)))
+        device.library.put(conflict.losing)
+        while (copy !in backend.held()) single.sync()
+        assertTrue(device.journal.dependency(source)!!.copiesAccepted)
+
+        device.library.put(edit(source, "x".repeat(700_000), 10_000))
+        device.library.remove(copy)
+        val engine = device.relaunched(followUpRounds = follows)
+        engine.noteUserDeletions(setOf(copy))
+        assertIdle(engine.sync())
+        assertEquals(setOf(source), engine.heldRecords.value.keys)
+        assertFalse(engine.hasUnsentChanges())
+        assertFalse(backend.held().getValue(copy).deleted, "the deletion waits")
+
+        device.library.put(edit(source, "short", 11_000))
+        assertIdle(engine.sync())
+        assertEquals(mapOf(source to "short"), live(backend.held()))
+        assertTrue(device.journal.isEmpty)
     }
 
     /** The round after a repair gives up before it fetches: the library changed twice under what it had to put back. */
