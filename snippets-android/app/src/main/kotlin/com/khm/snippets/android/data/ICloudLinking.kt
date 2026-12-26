@@ -4,13 +4,18 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Whether this device is linked with an iCloud library. */
 sealed interface ICloudState {
-    /** @param isSignedIn A sign-in is stored: only the link code is missing. */
-    data class NotLinked(val isSignedIn: Boolean = false) : ICloudState
+    /**
+     * @param isSignedIn A sign-in is stored: only the link code is missing.
+     * @param needsReset Something of an earlier link is still stored and cannot be used: unlinking
+     *   could not finish, or what it was linked with cannot be read any more.
+     *   [ICloudLinking.unlink] removes it, and a new link replaces it.
+     */
+    data class NotLinked(val isSignedIn: Boolean = false, val needsReset: Boolean = false) : ICloudState
 
     /**
      * @param needsSignIn Apple has ended the sign-in. Everything else stays as it is.
      * @param hasVault The library's secure snippets can be opened here. False when there were none
-     *   when this device was linked.
+     *   when this device was linked, and when their key is not here any more.
      */
     data class Linked(val needsSignIn: Boolean = false, val hasVault: Boolean = true) : ICloudState
 }
@@ -51,6 +56,12 @@ sealed class ICloudError(val code: String) {
     data class VaultSetupRequired(val secureCount: Int) : ICloudError("vault_setup_required")
     data object SaveFailed : ICloudError("save_failed")
 
+    /** Sync could not be turned off, so nothing was unlinked. */
+    data object StillSyncing : ICloudError("still_syncing")
+
+    /** Unlinking has begun and could not finish; [ICloudLinking.unlink] goes on with it. */
+    data object UnlinkFailed : ICloudError("unlink_failed")
+
     /** The user dismissed the prompt. Silent. */
     data object Cancelled : ICloudError("cancelled")
 }
@@ -68,11 +79,14 @@ enum class ICloudLinkStep { CheckingCode, ReadingLibrary, SavingKeys }
 interface ICloudLinking {
     val state: StateFlow<ICloudState>
 
-    /** Reads what is stored. Asks nobody. */
+    /** Reads what is stored, and finishes an unlink that was interrupted. Asks nobody. */
     suspend fun refresh()
 
     /** The address of Apple's sign-in page, for a browser. */
     suspend fun signInPage(): Outcome<String, ICloudError>
+
+    /** Whether the address holds a sign-in at all. Apple alone knows whether it is a good one. */
+    fun isSignIn(callbackAddress: String): Boolean
 
     /**
      * Finishes the sign-in with the address Apple's page returned to. Nothing is stored before
@@ -91,6 +105,10 @@ interface ICloudLinking {
      */
     suspend fun link(code: String, movesVault: Boolean, onStep: (ICloudLinkStep) -> Unit): Outcome<Unit, ICloudError>
 
-    /** Forgets the sign-in and the library key. With sync off or elsewhere only. */
+    /**
+     * Forgets the sign-in and the library key, also what [ICloudState.NotLinked.needsReset] speaks
+     * of. With sync off or elsewhere only. From the first step on this device is not linked any more:
+     * after a failure or the end of the process the rest is done by the next call or [refresh].
+     */
     suspend fun unlink(): Outcome<Unit, ICloudError>
 }

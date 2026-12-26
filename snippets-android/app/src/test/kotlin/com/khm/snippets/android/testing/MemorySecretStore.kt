@@ -11,6 +11,9 @@ class MemorySecretStore : SecretStore {
     private val damaged = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile var isAvailable = true
+
+    /** Called with the name before something is stored. */
+    var onWrite: (String) -> Unit = {}
     val names: Set<String> get() = secrets.keys.toSet()
 
     /** Everything stored can never be opened again. */
@@ -26,6 +29,7 @@ class MemorySecretStore : SecretStore {
 
     override fun write(name: String, value: ByteArray) {
         if (!isAvailable) throw SecretStoreException("not available", IllegalStateException())
+        onWrite(name)
         damaged -= name
         secrets[name] = value.copyOf()
     }

@@ -22,6 +22,7 @@ class FakeICloudLinking(private val controls: FakeControls = FakeControls()) : I
     var nextSignInError: ICloudError? = null
     var nextFindError: ICloudError? = null
     var nextLinkError: ICloudError? = null
+    var nextUnlinkError: ICloudError? = null
 
     /** Secure snippets on this device that have to move first. */
     var secureToMove = 0
@@ -39,6 +40,8 @@ class FakeICloudLinking(private val controls: FakeControls = FakeControls()) : I
         controls.pause()
         return take(nextSignInError) { nextSignInError = null } ?: Outcome.Success(PAGE)
     }
+
+    override fun isSignIn(callbackAddress: String): Boolean = "ckWebAuthToken=" in callbackAddress
 
     override suspend fun finishSignIn(callbackAddress: String): Outcome<Unit, ICloudError> {
         controls.pause()
@@ -75,6 +78,10 @@ class FakeICloudLinking(private val controls: FakeControls = FakeControls()) : I
 
     override suspend fun unlink(): Outcome<Unit, ICloudError> {
         controls.pause()
+        take(nextUnlinkError) { nextUnlinkError = null }?.let {
+            current.value = ICloudState.NotLinked(needsReset = true)
+            return it
+        }
         current.value = ICloudState.NotLinked()
         return Outcome.Success(Unit)
     }

@@ -32,14 +32,15 @@
     <string name="icloud_code_body">On your Mac, iPhone or iPad, open Snippets and go to Settings › Sync › Add an Android Phone. It shows a code that works for 10 minutes.</string>
     <string name="icloud_code_caption">Link code</string>
     <string name="icloud_code_qr">You can also scan the QR code there with your camera app.</string>
+    <string name="icloud_code_type_only">Type the code yourself. Snippets can’t be sure that this sign-in came from you, so it doesn’t fill in a scanned code.</string>
+    <string name="icloud_code_source">Only use a code you see on your own Apple device. A code from a message, a website or another person can connect this phone to someone else’s iCloud, and your snippets would go there.</string>
     <string name="icloud_code_submit">Link</string>
     <string name="icloud_code_invalid">That is not a valid link code. Check it for typos.</string>
     <string name="icloud_code_incorrect">That code doesn’t match the one your Apple device is showing.</string>
-    <string name="icloud_code_missing">No link is waiting in your iCloud. Choose Add an Android Phone on your Apple device, then enter the new code.</string>
+    <string name="icloud_code_missing">No link is waiting in the iCloud you signed in to here. Choose Add an Android Phone on your Apple device, then enter the new code. If that device uses another Apple Account, sign in with that one.</string>
     <string name="icloud_code_expired">That code has expired. Create a new one on your Apple device.</string>
     <string name="icloud_code_too_new">Update Snippets on this device to use this code.</string>
     <string name="icloud_code_other_account">Your Apple device uses a different Apple Account than the one you signed in with here.</string>
-    <string name="icloud_code_sign_in_again">Sign In Again</string>
 
     <!-- Decisions -->
     <string name="icloud_move_title">Move Secure Snippets to iCloud?</string>
@@ -57,14 +58,14 @@
     <string name="icloud_linked">Linked with your Apple devices.</string>
     <string name="icloud_not_syncing_yet">Not syncing with iCloud yet: tap Switch and Sync.</string>
     <string name="icloud_vault_ready">Secure snippets are ready on this device.</string>
-    <string name="icloud_vault_none">Your Apple devices had no secure snippets when you linked. Link again after you set them up there.</string>
+    <string name="icloud_vault_none">This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.</string>
     <string name="icloud_sign_in_again">Sign In Again…</string>
     <string name="icloud_relink">Link Again with a New Code…</string>
     <string name="icloud_unlink">Unlink This Device…</string>
     <string name="icloud_footer">Snippets checks iCloud when you open it and every minute while it is open.</string>
 
     <!-- Problems -->
-    <string name="icloud_action_sign_in_other">Sign In with Another Account</string>
+    <string name="icloud_action_sign_in_other">Use Another Apple Account</string>
     <string name="icloud_action_enter_code">Enter a New Code</string>
     <string name="icloud_action_open_backup">Open Backup</string>
     <string name="icloud_error_incomplete_title">Sign-In Not Finished</string>
@@ -90,6 +91,13 @@
     </plurals>
     <string name="icloud_error_save_title">Couldn’t Save the Keys</string>
     <string name="icloud_error_save">This device could not save the keys, so it is not linked. Create a new code and try again.</string>
+    <string name="icloud_error_still_syncing_title">Couldn’t Turn Sync Off</string>
+    <string name="icloud_error_still_syncing">Sync with iCloud could not be stopped, so nothing was unlinked. Try again in a moment.</string>
+    <string name="icloud_error_unlink_title">Couldn’t Finish Unlinking</string>
+    <string name="icloud_error_unlink">This device could not delete your iCloud sign-in or the key to your iCloud library. Sync with iCloud is off, and your snippets are unchanged. Try again.</string>
+    <string name="icloud_error_reset_title">Reset iCloud on This Device</string>
+    <string name="icloud_error_reset">This device still keeps something from an earlier link with iCloud and can’t use it. Reset iCloud here, then link again with a new code. Your snippets stay on this device and in iCloud.</string>
+    <string name="icloud_action_reset">Reset iCloud…</string>
     <string name="icloud_error_offline_title">Couldn’t Reach iCloud</string>
     <string name="icloud_error_offline">Check your connection, then try again.</string>
     <string name="icloud_error_app_title">Update Snippets</string>

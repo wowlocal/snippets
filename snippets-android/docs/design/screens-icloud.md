@@ -62,6 +62,7 @@ Title `iCloud`. Not linked:
 │ ┌──────────────────────────────────────────┐ │
 │ │          Sign In with Apple…             │ │  icloud.sign-in
 │ └──────────────────────────────────────────┘ │
+│ Use Another Apple Account                    │  icloud.other-account (TextButton), signed in only
 │ Use a Git Repository Instead                 │  icloud.use-git (TextButton)
 │ (status area)                                │  icloud.status, progress.step.<n>, icloud.error.<code>
 └──────────────────────────────────────────────┘
@@ -70,7 +71,9 @@ Title `iCloud`. Not linked:
 - The button carries no Apple logo and is not styled as "Sign in with Apple", which is a different product with its own rules. The browser page shows the app’s name.
 - While a step runs, back and Up are disabled and the step is announced (C§13), except while the browser is open.
 
-Steps shown in the status area:
+- `Use Another Apple Account` is there whenever the phone is signed in but not linked: the account the browser went on with may be the wrong one. The page then opens without the browser’s remembered sign-in, where the browser can do that.
+
+Steps shown in the status area. After linking they stay until the question about sync is answered and for a moment more; opening the screen again does not bring them back:
 
 | # | Step label (the running form ends with `…`) | When |
 |---|---|---|
@@ -121,8 +124,10 @@ Full-screen dialog. Opens after step 2 when the library exists. `FLAG_SECURE` wh
 │ │ 3HVN-T7QC-9KXA-M2PD-W6RF-8Y       [paste]│ │  icloud.link-code.field (C§11.4 code field)
 │ └──────────────────────────────────────────┘ │
 │ 22 of 27 characters                          │  icloud.link-code.counter
-│ You can also scan the QR code there with     │  bodySmall
+│ You can also scan the QR code there with     │  bodySmall, icloud.link-code.how
 │ your camera app.                             │
+│ Only use a code you see on your own Apple    │  bodyMedium, icloud.link-code.source
+│ device. …                                    │
 │ ┌──────────────────────────────────────────┐ │
 │ │                   Link                   │ │  icloud.link-code.submit
 │ └──────────────────────────────────────────┘ │
@@ -132,7 +137,8 @@ Full-screen dialog. Opens after step 2 when the library exists. `FLAG_SECURE` wh
 | Element | Behaviour |
 |---|---|
 | Field | As the Git recovery code: upper-cased and grouped as typed, no learning, accepts lower case, spaces and stray hyphens |
-| QR | Opens `snippets://icloud-link?code=…`, which fills the field. It never submits by itself. No camera permission, no bundled scanner (D44) |
+| QR | Opens `snippets://icloud-link?code=…`, which fills the field. It never submits by itself. No camera permission, no bundled scanner (D44). Any app or page can open that link, so it is taken only when the sign-in came through the Auth Tab in this process, or the phone is linked already; never while Apple’s page is open (S§3.4). Otherwise the line reads `Type the code yourself. Snippets can’t be sure that this sign-in came from you, so it doesn’t fill in a scanned code.` |
+| Origin of the code | Always shown: `Only use a code you see on your own Apple device. A code from a message, a website or another person can connect this phone to someone else’s iCloud, and your snippets would go there.` |
 | `Link` | Enabled when the field is not empty; spinner while it runs |
 | `X`, back | Closes; status line `Not linked. You are still signed in to iCloud.` |
 
@@ -142,10 +148,10 @@ Field errors (text kept, haptic `Reject`):
 |---|---|
 | Typo (length, alphabet, check symbol) | `That is not a valid link code. Check it for typos.` |
 | Another code | `That code doesn’t match the one your Apple device is showing.` |
-| No link file | `No link is waiting in your iCloud. Choose Add an Android Phone on your Apple device, then enter the new code.` |
+| No link file | `No link is waiting in the iCloud you signed in to here. Choose Add an Android Phone on your Apple device, then enter the new code. If that device uses another Apple Account, sign in with that one.` + `Use Another Apple Account` (`icloud.link-code.other-account`; not on a linked phone) |
 | Too old | `That code has expired. Create a new one on your Apple device.` |
 | Newer format | `Update Snippets on this device to use this code.` |
-| Written under another account | `Your Apple device uses a different Apple Account than the one you signed in with here.` + `Sign In Again` |
+| Written under another account | `Your Apple device uses a different Apple Account than the one you signed in with here.` + the same button |
 
 A link opened while the phone is not signed in keeps the code in memory for ten minutes and starts at §3 with the line `Sign in first. Your code is ready.`
 
@@ -182,7 +188,7 @@ A link opened while the phone is not signed in keeps the code in memory for ten 
 |---|---|
 | `Sign In Again…` | Always shown. When Apple has ended the sign-in it moves to the top as a filled button, with the card `sign_in_required`. Another Apple Account is refused (`other_account`) |
 | `Link Again with a New Code…` | §5. Needed when the keys changed or secure snippets were set up later |
-| `.vault` line | `Secure snippets are ready on this device.` / `Your Apple devices had no secure snippets when you linked. Link again after you set them up there.` |
+| `.vault` line | `Secure snippets are ready on this device.` / `This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.` The vault on this device is asked, not what was true when it was linked |
 | Not the active provider | first row `Switch and Sync` instead of `Sync Now` |
 
 ICLOUD-UNLINK — `dialog/icloud-unlink`:
@@ -192,6 +198,8 @@ ICLOUD-UNLINK — `dialog/icloud-unlink`:
 | Title | `Unlink This Device?` |
 | Message | `Sync stops, and this device forgets your iCloud sign-in and the key to your iCloud library. Your snippets stay on this device and in iCloud. To link again you need a new code from an Apple device.` |
 | Buttons | `Cancel` · `Unlink` (destructive) |
+
+Sync with iCloud is turned off first. If that is refused, nothing is unlinked (`still_syncing`). If the keys cannot be deleted then, the phone is not linked any more all the same and the card `unlink_failed` offers the rest; the next start does it too (S§9).
 
 Afterwards: status line `Unlinked. Your snippets are still on this device.` Secure snippets stay; removing them is in Settings › Secure Snippets.
 
@@ -205,11 +213,14 @@ Set-up problems, tagged `icloud.error.<code>`:
 |---|---|---|---|
 | `sign_in_incomplete` | §4 | | |
 | `no_browser` | `No Browser Available` | `Snippets needs a web browser to open Apple’s sign-in page.` | — |
-| `library_missing` | `No Snippets Library in This iCloud` | `Snippets found no library in this Apple Account. On your Mac, iPhone or iPad, turn on iCloud sync in Snippets and let it finish, then try again. An Android phone can’t create the library.` | `Check Again` · `Sign In with Another Account` · `Use a Git Repository Instead` |
+| `library_missing` | `No Snippets Library in This iCloud` | `Snippets found no library in this Apple Account. On your Mac, iPhone or iPad, turn on iCloud sync in Snippets and let it finish, then try again. An Android phone can’t create the library.` | `Check Again` · `Use Another Apple Account` · `Use a Git Repository Instead` |
 | `key_mismatch` | `The Keys Don’t Match` | `The code opened, but its key doesn’t open the snippets in iCloud. Let your Apple devices finish syncing, then create a new code. Nothing was changed.` | `Enter a New Code` |
 | `different_vault` | `Secure Snippets Use a Different Key` | `This device has %d secure snippet(s) that also sync with %s. Export an encrypted backup, choose Remove Secure Snippets from This Device in Settings, link again, then import the backup.` | `Open Backup` |
 | `vault_setup_required` | `Set Up Secure Snippets on Your Apple Device First` | `This device has %d secure snippet(s), but your Apple devices have no secure snippets yet. Make one there, then create a new link code.` | `Enter a New Code` |
 | `save_failed` | `Couldn’t Save the Keys` | `This device could not save the keys, so it is not linked. Create a new code and try again.` | `Enter a New Code` |
+| `still_syncing` | `Couldn’t Turn Sync Off` | `Sync with iCloud could not be stopped, so nothing was unlinked. Try again in a moment.` | `Try Again` |
+| `unlink_failed` | `Couldn’t Finish Unlinking` | `This device could not delete your iCloud sign-in or the key to your iCloud library. Sync with iCloud is off, and your snippets are unchanged. Try again.` | `Try Again` (does not ask again) |
+| `reset_required` | `Reset iCloud on This Device` (`warning`) | `This device still keeps something from an earlier link with iCloud and can’t use it. Reset iCloud here, then link again with a new code. Your snippets stay on this device and in iCloud.` | `Reset iCloud…` → ICLOUD-UNLINK |
 | `offline` | `Couldn’t Reach iCloud` (`warning`) | `Check your connection, then try again.` | `Try Again` |
 | `app_token` | `Update Snippets` | `This version of Snippets can no longer use iCloud. Update the app.` | — |
 
@@ -299,7 +310,7 @@ Reasons that keep `Create Code…` disabled, shown in its place:
 - The three “Before you start” lines are one group each: icon hidden, text read whole.
 - Coming back from the browser puts focus on the status area.
 
-Tags: `icloud.screen`, `icloud.intro`, `icloud.need.device`, `.sign-in`, `.adp`, `icloud.sign-in`, `icloud.use-git`, `icloud.status`, `progress.step.<n>`, `icloud.error.<code>` (+ C§7.4 parts), `icloud.link-code` (root), `.field`, `.counter`, `.paste`, `.submit`, `icloud.summary` (+ `.state`, `.sync`, `.vault`), `icloud.sync-now`, `icloud.switch`, `icloud.sign-in-again`, `icloud.relink`, `icloud.unlink`, `dialog.icloud-move-vault`, `dialog.icloud-unlink` (+ shared dialog tags), `provider.option.icloud`.
+Tags: `icloud.screen`, `icloud.intro`, `icloud.need.device`, `.sign-in`, `.adp`, `icloud.sign-in`, `icloud.other-account`, `icloud.use-git`, `icloud.status`, `progress.step.<n>`, `icloud.error.<code>` (+ C§7.4 parts), `icloud.link-code` (root), `.field`, `.counter`, `.paste`, `.how`, `.source`, `.other-account`, `.submit`, `icloud.summary` (+ `.state`, `.sync`, `.vault`), `icloud.sync-now`, `icloud.switch`, `icloud.sign-in-again`, `icloud.relink`, `icloud.unlink`, `dialog.icloud-move-vault`, `dialog.icloud-unlink` (+ shared dialog tags), `provider.option.icloud`.
 
 UI tests replace the browser with a fake that returns a callback address, returns nothing, or never returns, and CloudKit with the fake server of S§13 K2. No test opens Apple’s page.
 

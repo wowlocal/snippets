@@ -149,6 +149,8 @@ class CoreBackends(
             seams.onOpened(store, secure)
             secureVault.open(secure)
             linking?.open(secure)
+            // Before anybody asks what is connected. It also finishes an unlink that was interrupted.
+            linking?.refresh()
             gitLibrarySetup.open(
                 GitSyncSetup(
                     git.connection, sync.gitCoordination, secure, services.vaultAuthenticator, git.ssh, git.scratchDirectory,

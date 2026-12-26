@@ -24,6 +24,8 @@ enum class ICloudCardAction(@param:StringRes val label: Int) {
     OpenBackup(R.string.icloud_action_open_backup),
     Relink(R.string.icloud_relink),
     SyncNow(R.string.sync_action_sync_now),
+    UnlinkAgain(R.string.git_action_try_again),
+    Reset(R.string.icloud_action_reset),
 }
 
 @Immutable
@@ -96,12 +98,23 @@ object ICloudText {
             )
             ICloudError.SaveFailed ->
                 card(R.string.icloud_error_save_title, uiText(R.string.icloud_error_save), ICloudCardAction.EnterCode)
+            ICloudError.StillSyncing -> card(
+                R.string.icloud_error_still_syncing_title, uiText(R.string.icloud_error_still_syncing), ICloudCardAction.UnlinkAgain,
+            )
+            ICloudError.UnlinkFailed ->
+                card(R.string.icloud_error_unlink_title, uiText(R.string.icloud_error_unlink), ICloudCardAction.UnlinkAgain)
             // Answered at the code's field, with a question, or with silence.
             ICloudError.CodeInvalid, ICloudError.CodeIncorrect, ICloudError.CodeMissing, ICloudError.CodeExpired, ICloudError.CodeTooNew,
             ICloudError.CodeOtherAccount, is ICloudError.VaultMoveRequired, ICloudError.Cancelled,
             -> card(R.string.icloud_error_save_title, codeProblem(error), ICloudCardAction.EnterCode)
         }
     }
+
+    /** For what an earlier link has left here ([com.khm.snippets.android.data.ICloudState.NotLinked.needsReset]). */
+    fun resetCard() = ICloudCardUi(
+        "reset_required", uiText(R.string.icloud_error_reset_title), uiText(R.string.icloud_error_reset), ProblemSeverity.Warning,
+        listOf(ICloudCardAction.Reset),
+    )
 
     /** The card for what stopped sync with iCloud (§8, runtime codes); null for what has none. */
     fun runtimeCard(code: SyncFailureCode, offersChoice: Boolean): ICloudCardUi {

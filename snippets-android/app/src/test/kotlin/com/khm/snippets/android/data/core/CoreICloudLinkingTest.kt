@@ -35,7 +35,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -43,6 +42,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
 import java.util.UUID
+import com.khm.snippets.core.vault.VaultKeyStoreException
 
 /** Linking against an imitation of Apple's web service, with a real vault and a link file sealed as Swift seals it. */
 class CoreICloudLinkingTest {
@@ -213,7 +213,6 @@ class CoreICloudLinkingTest {
 
     /** The record goes first, and only a linked device is offered Unlink: what stays then stays for good. */
     @Test
-    @Ignore("Review: an unlink that fails or dies half way leaves the library key and the Apple sign-in with no way to remove them")
     fun anInterruptedUnlinkCanBeFinished() = runBlocking {
         signIn()
         assertTrue(link(leaveLink()) is Outcome.Success)
@@ -228,7 +227,6 @@ class CoreICloudLinkingTest {
 
     /** For example because the screen lock was removed, or the secure snippets were removed from this device. */
     @Test
-    @Ignore("Review: 'Secure snippets are ready on this device' is what was true when it was linked, not now")
     fun aLostVaultKeyIsNotReportedAsReady() = runBlocking {
         signIn()
         assertTrue(link(leaveLink()) is Outcome.Success)
@@ -239,7 +237,6 @@ class CoreICloudLinkingTest {
     }
 
     @Test
-    @Ignore("Review: with a damaged link.json every sign-in ends in 'Couldn't Save the Keys' and Unlink is not offered")
     fun aDamagedRecordIsNotADeadEnd() = runBlocking {
         File(library.root, "ICloud").mkdirs()
         File(library.root, "ICloud/link.json").writeText("{")
@@ -249,7 +246,6 @@ class CoreICloudLinkingTest {
     }
 
     @Test
-    @Ignore("Review: a cancelled prompt says 'Nothing on this device was changed', but the library key is stored already")
     fun aCancelledMoveLeavesNoKeyBehind() = runBlocking {
         val pending = library.vault.prepareVaultSetup()
         library.vault.commitVaultSetup((pending as com.khm.snippets.android.data.VaultResult.Success).value!!)
@@ -264,4 +260,97 @@ class CoreICloudLinkingTest {
     }
 
     // endregion
+
+    // region Unlinking, half done
+
+    private val record get() = File(library.root, "ICloud/link.json")
+
+    private suspend fun linkAndFailToUnlink() {
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        secrets.isAvailable = false
+        assertTrue(linking.unlink() is Outcome.Failure)
+        assertEquals("a store that is silent proves nothing", ICloudState.NotLinked(needsReset = true), linking.state.value)
+        secrets.isAvailable = true
+    }
+
+    @Test
+    fun theNextStartFinishesAnUnlink() = runBlocking {
+        linkAndFailToUnlink()
+        assertFalse("the secrets are still there", secrets.names.isEmpty())
+        val next = linking()
+        next.refresh()
+        assertEquals(ICloudState.NotLinked(), next.state.value)
+        assertEquals(emptySet<String>(), secrets.names)
+        assertFalse(record.exists())
+    }
+
+    /** Otherwise the old unlink would later take the new sign-in and the new key with it. */
+    @Test
+    fun aNewSignInComesAfterTheOldUnlink() = runBlocking {
+        linkAndFailToUnlink()
+        assertTrue(signIn() is Outcome.Success)
+        assertEquals(ICloudState.NotLinked(isSignedIn = true), linking.state.value)
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        linking.refresh()
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = true), linking.state.value)
+    }
+
+    /** The key is of no use without the record, but it is a key: it is offered for removal, and a new link replaces it. */
+    @Test
+    fun aDamagedRecordOfALinkedDeviceOffersAReset() = runBlocking {
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        record.writeText("{")
+        val next = linking()
+        next.refresh()
+        assertEquals(ICloudState.NotLinked(isSignedIn = true, needsReset = true), next.state.value)
+        assertTrue(next.unlink() is Outcome.Success)
+        assertEquals(ICloudState.NotLinked(), next.state.value)
+        assertEquals(emptySet<String>(), secrets.names)
+
+        record.writeText("{")
+        assertTrue(signIn() is Outcome.Success)
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        assertEquals(ICloudState.Linked(needsSignIn = false, hasVault = true), linking.state.value)
+    }
+
+    // endregion
+
+    /** A record without its keys would call this device linked and leave it without a way to read anything. */
+    @Test
+    fun theRecordIsWrittenAfterBothKeys() = runBlocking {
+        signIn()
+        val code = leaveLink()
+        val hadRecord = ArrayList<Boolean>()
+        secrets.onWrite = { name ->
+            if (name == linking.keyName) {
+                hadRecord += record.exists()
+                library.keys.failEveryOperation(VaultKeyStoreException.Unavailable("test"))
+            }
+        }
+        assertTrue("the vault's key cannot be saved", link(code) is Outcome.Failure)
+        library.keys.failEveryOperation(null)
+        assertEquals(listOf(false), hadRecord)
+        assertFalse(record.exists())
+        assertEquals(SecretRead.Absent, secrets.read(linking.keyName))
+        assertEquals(ICloudState.NotLinked(isSignedIn = true), linking.state.value)
+
+        secrets.onWrite = {}
+        assertTrue(link(code) is Outcome.Success)
+        assertTrue(record.exists())
+    }
+
+    /** Linking again must not take away the key that works. */
+    @Test
+    fun aLinkThatFailsKeepsTheKeyThatWasThere() = runBlocking {
+        signIn()
+        assertTrue(link(leaveLink()) is Outcome.Success)
+        val before = Bytes.random(SyncKeyMaterial.MATERIAL_BYTE_COUNT)
+        secrets.write(linking.keyName, before)
+        secrets.onWrite = { library.keys.failEveryOperation(VaultKeyStoreException.Unavailable("test")) }
+        assertTrue(link(leaveLink()) is Outcome.Failure)
+        library.keys.failEveryOperation(null)
+        assertArrayEquals(before, (secrets.read(linking.keyName) as SecretRead.Found).value)
+    }
 }

@@ -23,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 
@@ -68,7 +67,6 @@ class ICloudReviewTest {
      * here both halves come from the same stranger and one tap is left.
      */
     @Test
-    @Ignore("Review: a sign-in and a link code from outside are put together; one tap links a stranger's library")
     fun aCodeThatArrivesDuringTheSignInIsNotFilledIn() = runTest {
         val h = Harness(this)
         h.openPage()
@@ -80,7 +78,6 @@ class ICloudReviewTest {
     }
 
     @Test
-    @Ignore("Review: any address ends the wait, so a web page can make the real sign-in go nowhere")
     fun anAddressWithoutASignInDoesNotEndTheWait() = runTest {
         val h = Harness(this)
         h.openPage()
@@ -92,7 +89,6 @@ class ICloudReviewTest {
     }
 
     @Test
-    @Ignore("Review: unlinking ignores that sync could not be stopped and takes the key and the sign-in from under it")
     fun nothingIsForgottenWhileSyncStillRuns() = runTest {
         val h = Harness(this, syncOf = { real ->
             object : SyncController by real {
@@ -107,7 +103,6 @@ class ICloudReviewTest {
     }
 
     @Test
-    @Ignore("Review: every storage failure is told as a failed link: 'it is not linked. Create a new code'")
     fun aFailedUnlinkIsNotToldAsAFailedLink() = runTest {
         val h = Harness(this, linkingOf = { fake ->
             object : ICloudLinking by fake {

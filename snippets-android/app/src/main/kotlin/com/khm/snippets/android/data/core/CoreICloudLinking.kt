@@ -8,8 +8,11 @@ import com.khm.snippets.android.data.Outcome
 import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.platform.DeviceVaultAuthenticator
 import com.khm.snippets.android.platform.DurableMapFile
-import com.khm.snippets.android.platform.sync.asIo
+import com.khm.snippets.android.platform.security.SecretRead
 import com.khm.snippets.android.platform.security.SecretStore
+import com.khm.snippets.android.platform.security.SecretStoreException
+import com.khm.snippets.android.platform.sync.asIo
+import com.khm.snippets.android.platform.sync.load
 import com.khm.snippets.core.crypto.Base64Std
 import com.khm.snippets.core.crypto.SnippetCrypto
 import com.khm.snippets.core.icloud.CloudKitFailure
@@ -26,6 +29,7 @@ import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.vault.LinkedVault
 import com.khm.snippets.core.crypto.RecoveryKey
 import com.khm.snippets.core.vault.SecureSnippetStore
+import com.khm.snippets.core.vault.SecureSnippetStore.LibraryVaultAvailability
 import com.khm.snippets.core.vault.SecureSnippetStore.LibraryVaultFailure
 import com.khm.snippets.core.vault.SecureSnippetStore.LinkedVaultPlan
 import com.khm.snippets.core.vault.VaultAuthenticationReason
@@ -45,7 +49,8 @@ import java.io.IOException
 /**
  * [ICloudLinking] on Apple's web service (`docs/spec/05-icloud.md` §3, §7.6). The order in which
  * keys are stored is the spec's: library key, vault key, `vault.json`, and last the record that
- * makes this device a linked one.
+ * makes this device a linked one. Unlinking goes the other way round: the record is marked first,
+ * then the secrets go, then the record. A mark that is found later is finished before anything else.
  *
  * @param stateFolder The provider's own folder, the one its transport will use.
  * @param movePromptTitle The title of the prompt that moves this device's secure snippets.
@@ -72,14 +77,35 @@ class CoreICloudLinking(
         opened.complete(vault)
     }
 
-    override suspend fun refresh() = withContext(io) { publish() }
+    override suspend fun refresh() {
+        // What runs now publishes by itself, and may be half way through.
+        if (!turn.tryLock()) return
+        try {
+            withContext(io) {
+                try {
+                    finishUnlinking()
+                } catch (_: IOException) {
+                    // Asked again next time; the state says that something is left.
+                } catch (_: CloudKitFailure) {
+                    // The same.
+                }
+                publish()
+            }
+        } finally {
+            turn.unlock()
+        }
+    }
 
     override suspend fun signInPage(): Outcome<String, ICloudError> = attempt { client.signInPage() }
 
+    override fun isSignIn(callbackAddress: String): Boolean = client.webTokenIn(callbackAddress) != null
+
     override suspend fun finishSignIn(callbackAddress: String): Outcome<Unit, ICloudError> = attempt {
         val token = client.webTokenIn(callbackAddress) ?: throw Stop(ICloudError.SignInIncomplete)
+        // Or the new sign-in would go with the old one.
+        finishUnlinking()
         try {
-            client.signIn(token, expected = linkedIdentity())
+            client.signIn(token, expected = stored().identity)
         } catch (_: CloudKitFailure.SignInRequired) {
             throw Stop(ICloudError.SignInIncomplete)
         }
@@ -99,6 +125,7 @@ class CoreICloudLinking(
             throw Stop(ICloudError.CodeInvalid)
         }
         val vault = opened.await()
+        finishUnlinking()
         val identity = client.signedInIdentity() ?: throw Stop(ICloudError.SignInRequired)
         val mailbox = ICloudLinkMailbox(client)
         val letter = mailbox.read() ?: throw Stop(ICloudError.CodeMissing)
@@ -108,8 +135,7 @@ class CoreICloudLinking(
             val plan = vault.planLinkedVault(contents.vault?.scope)
             if (plan == LinkedVaultPlan.MOVE && !movesVault) throw Stop(ICloudError.VaultMoveRequired(vault.count))
             onStep(ICloudLinkStep.SavingKeys)
-            asIo { secrets.write(keyName, contents.material) }
-            takeOver(vault, contents.vault, plan)
+            replacingKey(contents.material) { takeOver(vault, contents.vault, plan) }
             record.save(
                 mapOf(IDENTITY to Base64Std.encode(identity.data), VAULT to if (contents.vault == null) WITHOUT_VAULT else WITH_VAULT),
             )
@@ -129,6 +155,26 @@ class CoreICloudLinking(
         }
     }
 
+    /** The key goes first, but it does not stay when [vaultPart] fails or the user cancels its prompt. */
+    private suspend fun replacingKey(material: ByteArray, vaultPart: suspend () -> Unit) {
+        val before = secrets.load(keyName)
+        try {
+            asIo { secrets.write(keyName, material) }
+            try {
+                vaultPart()
+            } catch (failure: Throwable) {
+                try {
+                    if (before == null) secrets.remove(keyName) else secrets.write(keyName, before)
+                } catch (_: SecretStoreException) {
+                    // `publish` finds it and offers the reset.
+                }
+                throw failure
+            }
+        } finally {
+            before?.fill(0)
+        }
+    }
+
     private suspend fun takeOver(vault: SecureSnippetStore, linked: LinkedVault?, plan: LinkedVaultPlan) {
         if (linked != null && plan == LinkedVaultPlan.MOVE) {
             vault.moveIntoLinkedVault(linked, VaultAuthenticationReason.Other(movePromptTitle()))
@@ -138,32 +184,70 @@ class CoreICloudLinking(
     }
 
     override suspend fun unlink(): Outcome<Unit, ICloudError> = attempt {
-        // The record first: without it nothing uses the rest, whatever happens in between.
-        record.save(emptyMap())
-        asIo { secrets.remove(keyName) }
-        client.signOut()
-        publish()
+        try {
+            record.save(mapOf(UNLINKING to UNLINKING))
+            finishUnlinking()
+        } finally {
+            publish()
+        }
     }
 
-    private fun linkedIdentity(): SyncAccountIdentity? =
-        record.load()[IDENTITY]?.let(Base64Std::decodeCanonical)?.takeIf { it.isNotEmpty() }?.let(::SyncAccountIdentity)
+    /** Does what is left of an unlink that has begun; nothing without one. */
+    private suspend fun finishUnlinking() {
+        if (!stored().isUnlinking) return
+        asIo { secrets.remove(keyName) }
+        client.signOut()
+        record.save(emptyMap())
+    }
 
-    private suspend fun publish() {
+    /** What the record says. @param identity Whose library this device is linked with; null when it is not. */
+    private class Stored(val identity: SyncAccountIdentity?, val hadVault: Boolean, val isUnlinking: Boolean)
+
+    /** A damaged record links with nothing: a new link replaces it, and [publish] finds what else was left. */
+    private fun stored(): Stored {
         val values = try {
             record.load()
+        } catch (_: DurableMapFile.Damaged) {
+            emptyMap()
+        }
+        return Stored(
+            identity = values[IDENTITY]?.let(Base64Std::decodeCanonical)?.takeIf { it.isNotEmpty() }?.let(::SyncAccountIdentity),
+            hadVault = values[VAULT] == WITH_VAULT,
+            isUnlinking = UNLINKING in values,
+        )
+    }
+
+    /** Fails with nothing. A store that does not answer now is no reason to say that something is missing. */
+    private suspend fun publish() {
+        val stored = try {
+            stored()
         } catch (_: IOException) {
+            // Whether this device is linked cannot be told; what was known stays.
             return
         }
-        val signedIn = try {
+        val isSignedIn = try {
             client.signedInIdentity() != null
         } catch (_: CloudKitFailure) {
-            return
+            null
         }
-        current.value = if (IDENTITY in values) {
-            ICloudState.Linked(needsSignIn = !signedIn, hasVault = values[VAULT] == WITH_VAULT)
+        current.value = if (stored.identity != null && !stored.isUnlinking) {
+            ICloudState.Linked(needsSignIn = isSignedIn == false, hasVault = stored.hadVault && opensVault())
         } else {
-            ICloudState.NotLinked(isSignedIn = signedIn)
+            ICloudState.NotLinked(isSignedIn = isSignedIn == true, needsReset = stored.isUnlinking || hasKey())
         }
+    }
+
+    /** Asked of the vault: its key can go with the screen lock, and the vault with "Remove Secure Snippets". */
+    private suspend fun opensVault(): Boolean =
+        !opened.isCompleted || opened.await().libraryVaultAvailability == LibraryVaultAvailability.READY
+
+    private fun hasKey(): Boolean = when (val read = secrets.read(keyName)) {
+        is SecretRead.Found -> {
+            read.value.fill(0)
+            true
+        }
+        SecretRead.Damaged -> true
+        SecretRead.Absent, SecretRead.Unavailable -> false
     }
 
     private class Stop(val error: ICloudError) : Exception(error.code)
@@ -241,5 +325,8 @@ class CoreICloudLinking(
         const val VAULT = "vault"
         const val WITH_VAULT = "linked"
         const val WITHOUT_VAULT = "none"
+
+        /** The user has agreed to unlink; the secrets may still be here. */
+        const val UNLINKING = "unlinking"
     }
 }
