@@ -340,18 +340,31 @@ class LibraryStore(
      *   screen while sync could change the library underneath it. Then the changes are merged
      *   ([LocalMerge.mergeEdit]): a body that nobody has seen here becomes a conflict copy, a
      *   snippet that was deleted meanwhile comes back, and typing for one that has moved into the
-     *   vault is kept as a copy. Without it the changes go over whatever is there.
+     *   vault is kept as a copy, one however often it is offered. Without it the changes go over
+     *   whatever is there.
+     * @param keepSecurely puts such typing into the vault as a copy beside the snippet, and answers
+     *   whether it did: `false` when the vault is not open, and then the copy is ordinary. What it
+     *   throws refuses the whole edit. Blocks; runs inside the change.
      * @return [StoreFailure.NotAvailableForSecure] when [changes] has a body for a secure
      *   snippet and there is no [base]; nothing is changed then.
      */
-    suspend fun update(id: UUID, changes: SnippetChanges, base: Snippet? = null): StoreResult<Unit> {
+    suspend fun update(
+        id: UUID,
+        changes: SnippetChanges,
+        base: Snippet? = null,
+        keepSecurely: ((id: UUID, typed: Snippet) -> Boolean)? = null,
+    ): StoreResult<Unit> {
         val seen = base?.wellFormed()
         val edit = seen?.with(changes)
         return changeRow(
             id,
             secure = { shell ->
                 if (seen == null || edit == null) return@changeRow changeSecure(shell, changes)
-                if (!FoundationText.canonicalEquals(edit.content, seen.content)) addCopy(LocalMerge.conflictCopy(id, edit.copy(updatedAt = now())))
+                if (!FoundationText.canonicalEquals(edit.content, seen.content)) {
+                    var isSecured = false
+                    vaultChange { isSecured = keepSecurely?.invoke(id, edit) == true }?.let { return@changeRow it }
+                    if (isSecured) vaultDidChange() else addCopy(LocalMerge.typedCopy(id, edit, now()))
+                }
                 changeSecure(shell, changes.copy(content = null))
             },
             missing = {
@@ -376,7 +389,7 @@ class LibraryStore(
     private fun addCopy(copy: Snippet) {
         if (snippets.any { it.id == copy.id }) return
         history.willEdit(snippets)
-        commit(snippets + copy)
+        commit(snippets + copy, restored = setOf(copy.id))
     }
 
     /** As [update], as an action of its own: one undo step and an immediate write. */

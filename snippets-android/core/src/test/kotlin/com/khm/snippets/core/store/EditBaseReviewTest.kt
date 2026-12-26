@@ -16,7 +16,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Ignore
 import org.junit.Test
 import java.io.IOException
 import java.nio.file.Files
@@ -195,7 +194,6 @@ class EditBaseReviewTest {
     }
 
     /** The editor offers a refused edit again every two seconds. */
-    @Ignore("Open: LibraryStore.update adds the copy before the vault accepts the rest, under a new id each time")
     @Test fun aRefusedEditOfASecuredSnippetLeavesOneCopyHoweverOftenItIsOffered() = appTest("refused-copies") { app ->
         val (id, base) = app.secured("seen")
         app.c.io.beforeWrite = { file, _ -> if (file.name == "vault.json") throw IOException("full") }
@@ -208,7 +206,6 @@ class EditBaseReviewTest {
     // The vault
 
     /** The save waits for the lock that the sync round holds while it takes the record away. */
-    @Ignore("Open: setContent looks for the record before it has the lock and refuses when it is gone after")
     @Test fun aBodyWhoseRecordGoesAwayWhileTheSaveWaitsIsKept() = vaultTest("gone-while-waiting") { c ->
         val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), emptyList(), true, false)
         val base = SecureSnippetStore.BodyBase(c.store.record(id)!!.contentHash, c.store.record(id)!!.shell)
@@ -218,7 +215,6 @@ class EditBaseReviewTest {
         assertEquals("typed", c.store.content(id))
     }
 
-    @Ignore("Open: a newer body that does not open makes setContent refuse the typing")
     @Test fun typingOverABodyThatDoesNotOpenIsKept() = vaultTest("damaged-loser") { c ->
         val id = c.store.addSecure("Token", "tok", "seen".toByteArray(), emptyList(), true, false)
         val other = c.store.addSecure("Other", "other", "other".toByteArray(), emptyList(), true, false)

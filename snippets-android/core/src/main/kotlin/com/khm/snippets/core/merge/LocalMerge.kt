@@ -212,6 +212,13 @@ object LocalMerge {
     }
 
     /**
+     * [typed] as a copy beside the record [recordId], which has moved into the vault. Its id comes
+     * from the text alone, so text that is offered again is the same copy.
+     */
+    fun typedCopy(recordId: UUID, typed: Snippet, now: Double): Snippet =
+        conflictCopy(recordId, typed.copy(updatedAt = now)).copy(id = DeterministicUuid.make(recordId, "typed|${typed.content}"))
+
+    /**
      * Which side outranks the other, computed the same way by both: the later
      * `updatedAt`, and on an exact tie the side whose [payloadDigest] is smaller. The
      * tie-break comes from the data, so mirrored inputs agree whichever process asks.
