@@ -317,16 +317,42 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.BODY).performClick()
         InstrumentationRegistry.getInstrumentation().sendStringSync("zz")
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
-        repeat(2) {
-            val now = android.os.SystemClock.uptimeMillis()
-            for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
-                InstrumentationRegistry.getInstrumentation().sendKeySync(
-                    android.view.KeyEvent(now, now, action, android.view.KeyEvent.KEYCODE_Z, 0, android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON),
-                )
-            }
-            rule.waitForIdle()
-        }
+        repeat(2) { ctrl(android.view.KeyEvent.KEYCODE_Z) }
         rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == before }
+    }
+
+    /** The field with its history goes when the body becomes a secret, so nothing of it comes back later. */
+    @Test
+    fun theUndoHistoryOfTheBodyEndsWhenItBecomesSecure() {
+        app.start()
+        open(Demo.QUICK_REPLY)
+        val id = DemoLibrary.id(Demo.QUICK_REPLY)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        rule.onNodeWithTag(EditorTags.BODY).performClick()
+        instrumentation.sendStringSync("zz")
+        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
+        instrumentation.runOnMainSync {
+            app.container.fakes.store.mutate { ordinary.removeAt(ordinaryIndex(id)).let { secure[id] = FakeSecureRecord(it.copy(content = ""), it.content) } }
+        }
+        app.waitFor(TestTags.SECURE_PANEL)
+        instrumentation.runOnMainSync {
+            app.container.fakes.store.mutate { secure.remove(id)!!.let { ordinary += it.shell.copy(content = "ordinary again") } }
+        }
+        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("ordinary again")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(EditorTags.BODY).performClick()
+        rule.waitForIdle()
+        repeat(3) { ctrl(android.view.KeyEvent.KEYCODE_Z) }
+        rule.onNodeWithTag(EditorTags.BODY).assert(hasText("ordinary again"))
+    }
+
+    private fun ctrl(code: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            InstrumentationRegistry.getInstrumentation().sendKeySync(
+                android.view.KeyEvent(now, now, action, code, 0, android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON),
+            )
+        }
+        rule.waitForIdle()
     }
 
     @Test

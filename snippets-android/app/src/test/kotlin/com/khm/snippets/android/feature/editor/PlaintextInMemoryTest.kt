@@ -417,6 +417,147 @@ class PlaintextInMemoryTest {
         assertEquals("another", h.secureBody(id(2)))
     }
 
+    // Only one editor shows the body
+
+    /** What the older one has not saved yet, or could not, is what the newer one goes on with. */
+    @Test
+    fun anEditorThatOpensTakesTheBodyFromTheOneBefore() = runTest {
+        for (isRefused in listOf(false, true)) {
+            val h = harness()
+            val stores = ViewModelStore()
+            val old = revealed(h, stores)
+            if (isRefused) h.fakes.controls.bodyError = VaultError.WriteFailed
+            old.onSecureBodyChange("typed")
+            if (isRefused) advanceTimeBy(1_000)
+            val next = h.editor(id(2))
+            assertEquals(SecurePanelState.Locked(), old.securePanel)
+            assertEquals(setOf("leftBodies"), h.fieldsWith("typed"))
+            next.onReveal()
+            runCurrent()
+            assertEquals(SecurePanelState.Revealed("typed"), next.securePanel)
+            next.onSecureBodyChange("typed on")
+            h.fakes.controls.bodyError = null
+            advanceTimeBy(3_000)
+            assertEquals("refused $isRefused", setOf("typed on"), h.secureBodies())
+            stores.clear()
+            h.store.clear()
+        }
+    }
+
+    /** Its own text it may replace, as if it had never been locked: that makes no second version. */
+    @Test
+    fun anEditorThatRevealsAgainGoesOnWithItsOwnText() = runTest {
+        val h = harness()
+        val editor = refused(h)
+        editor.onMenuOpened()
+        editor.onReveal()
+        runCurrent()
+        assertEquals(SecurePanelState.Revealed("typed"), editor.securePanel)
+        editor.onSecureBodyChange("new")
+        h.fakes.controls.bodyError = null
+        advanceTimeBy(3_000)
+        assertEquals(setOf("new"), h.secureBodies())
+    }
+
+    /** Also without a reveal in the newer one. */
+    @Test
+    fun theOlderEditorsTypingIsSavedWhenAnotherOpens() = runTest {
+        val h = harness()
+        revealed(h, ViewModelStore()).onSecureBodyChange("typed")
+        h.editor(id(2))
+        advanceTimeBy(3_000)
+        assertEquals("typed", h.secureBody(id(2)))
+    }
+
+    /** Both are open, and the body is revealed in one and then in the other, whichever is older. */
+    @Test
+    fun aRevealTakesTheBodyFromTheOtherEditor() = runTest {
+        for (isOlderLast in listOf(true, false)) for (isRefused in listOf(false, true)) {
+            val h = harness()
+            val stores = List(2) { ViewModelStore() }
+            val editors = stores.map { h.editor(id(2), it) }.let { if (isOlderLast) it.reversed() else it }
+            editors[0].onReveal()
+            runCurrent()
+            if (isRefused) h.fakes.controls.bodyError = VaultError.WriteFailed
+            editors[0].onSecureBodyChange("typed")
+            editors[1].onReveal()
+            runCurrent()
+            assertEquals(SecurePanelState.Locked(), editors[0].securePanel)
+            assertEquals(SecurePanelState.Revealed("typed"), editors[1].securePanel)
+            // Not the text of the one that goes: it stays where it is shown.
+            stores[if (isOlderLast) 1 else 0].clear()
+            editors[1].onSecureBodyChange("another")
+            h.fakes.controls.bodyError = null
+            advanceTimeBy(5_000)
+            assertEquals("another", h.secureBody(id(2)))
+            assertEquals("older last $isOlderLast, refused $isRefused", setOf("typed", "another"), h.secureBodies())
+            stores.forEach(ViewModelStore::clear)
+        }
+    }
+
+    /** The answer to the first prompt comes after the second editor asked for the body as well. */
+    @Test
+    fun twoRevealsAtOnceShowItInTheLastOne() = runTest {
+        val h = harness()
+        val editors = List(2) { h.editor(id(2), ViewModelStore()) }
+        h.fakes.controls.latencyMillis = 1_000
+        editors[1].onReveal()
+        advanceTimeBy(500)
+        editors[0].onReveal()
+        advanceTimeBy(5_000)
+        assertEquals(listOf(SecurePanelState.Revealed("s3cret"), SecurePanelState.Locked()), editors.map { it.securePanel })
+    }
+
+    /** Editors of a secure snippet reveal, type, lock and go in any order: one shows the body at a time, and no word is lost. */
+    @Test
+    fun noOrderOfRevealsLosesAWordOfASecureSnippet() {
+        val failures = ArrayList<String>()
+        for (seed in 1..SEEDS) runTest(main.dispatcher) {
+            val random = Random(seed)
+            val h = harness()
+            val hooks = h.hooks()
+            val log = ArrayList<String>()
+            val open = ArrayList<Pair<ViewModelStore, EditorViewModel>>()
+            val typed = ArrayList<String>()
+            val problems = ArrayList<String>()
+            fun word() = "w${typed.size + 1}w".also(typed::add)
+            repeat(20) {
+                val index = if (open.isEmpty()) -1 else random.nextInt(open.size)
+                val editor = open.getOrNull(index)?.second
+                when (random.nextInt(15)) {
+                    0, 1 -> ViewModelStore().let { open += it to h.editor(id(2), it); log += "open" }
+                    2 -> if (editor != null) { open.removeAt(index).first.clear(); log += "close $index" }
+                    3, 4, 5 -> if (editor != null) { launch { editor.onReveal() }; log += "reveal $index" }
+                    6, 7, 8, 9 -> open.forEachIndexed { at, (_, shown) ->
+                        val panel = shown.securePanel as? SecurePanelState.Revealed ?: return@forEachIndexed
+                        word().let { shown.onSecureBodyChange("${panel.body} $it"); log += "type $it in $at" }
+                    }
+                    10 -> { launch { h.vault.lock(VaultLockCause.LeftApp) }; log += "lock" }
+                    11 -> { h.fakes.controls.bodyError = listOf(null, VaultError.WriteFailed).random(random); log += "vault ${h.fakes.controls.bodyError}" }
+                    12 -> { h.fakes.controls.latencyMillis = listOf(0L, 700L, 5_000L).random(random); log += "latency ${h.fakes.controls.latencyMillis}" }
+                    13 -> if (editor != null) { editor.onLock(); log += "lock $index" }
+                    14 -> word().let { h.changeSecureBody(id(2), "${h.secureBody(id(2))} $it"); log += "elsewhere $it" }
+                }
+                advanceTimeBy(random.nextLong(1, if (random.nextInt(6) == 0) 90_000 else 2_500))
+                runCurrent()
+                if (open.count { it.second.securePanel is SecurePanelState.Revealed } > 1) problems += "shown twice after ${log.size}"
+            }
+            h.fakes.controls.apply { bodyError = null; latencyMillis = 0 }
+            while (open.isNotEmpty()) open.removeAt(0).first.clear()
+            advanceTimeBy(65_000)
+            // After its tries the holder waits for this, also when a last save has emptied it.
+            h.vault.lock(VaultLockCause.Manual)
+            advanceTimeBy(1_000)
+            h.vault.unlock("")
+            advanceTimeBy(65_000)
+            val stored = h.secureBodies().flatMapTo(HashSet()) { it.split(' ') }
+            if (typed.any { it !in stored }) problems += "lost ${typed.filter { it !in stored }}"
+            if (h.held().isNotEmpty() || h.hooks() != hooks) problems += "held ${h.held().size}, hooks ${h.hooks() - hooks}"
+            if (problems.isNotEmpty()) failures += "seed $seed: $problems\n  ${log.joinToString("\n  ")}\n  ${h.secureBodies()}"
+        }
+        assertTrue("${failures.size} of $SEEDS\n${failures.minByOrNull { it.length }}", failures.isEmpty())
+    }
+
     // What the refusal of the rest leaves
 
     /** The vault takes the text and not the new name: the copy is the user's from then on. */
@@ -532,7 +673,7 @@ class PlaintextInMemoryTest {
         const val SEEDS = 1_000
         val PLAINTEXT = setOf("pending", "saving", "agreed", "body", "leftBodies", "savedLeftBody", "writing")
         val NO_PLAINTEXT = setOf(
-            "id", "all", "editors", "isSecure", "isGone", "typedOver", "bodyVersion", "editingSince", "bodyEditingSince", "lockedSince",
+            "id", "all", "editors", "shownIn", "isSecure", "isGone", "typedOver", "bodyVersion", "editingSince", "bodyEditingSince", "lockedSince",
             "isRefusedByVault", "editError", "bodyError", "editMutex", "bodyMutex", "offeringEdit", "offeringBody", "preLockHook", "pendingEdit",
         )
     }

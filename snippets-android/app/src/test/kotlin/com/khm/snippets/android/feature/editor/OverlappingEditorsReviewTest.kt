@@ -23,7 +23,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
@@ -49,7 +48,6 @@ class OverlappingEditorsReviewTest {
     }
 
     /** The older one still shows the body the newer one has replaced since. */
-    @Ignore("Open: an older editor that still shows its body types over the newer one's")
     @Test
     fun theOlderEditorDoesNotTypeOverWhatTheNewerSaved() {
         for (isNewestOpen in listOf(false, true)) runTest(main.dispatcher) {

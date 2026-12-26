@@ -227,6 +227,29 @@ class SecureBodyPanelTest {
         assertEquals("", shown)
     }
 
+    /** The field remembers what was deleted from it (screens-secure.md §3.2), and nothing of that comes back after a lock. */
+    @Test
+    fun theUndoHistoryEndsWithTheLock() {
+        setLivePanel()
+        ctrl(KeyEvent.KEYCODE_A)
+        ctrl(KeyEvent.KEYCODE_V)
+        assertEquals("mine", shown)
+        ctrl(KeyEvent.KEYCODE_Z)
+        assertEquals("while it is revealed", secret, shown)
+
+        state = SecurePanelState.Locked()
+        rule.onNodeWithTag("editor.secure.body", useUnmergedTree = true).assertDoesNotExist()
+        state = SecurePanelState.Revealed("the next one")
+        rule.onNodeWithTag("editor.secure.body", useUnmergedTree = true).performClick()
+        rule.waitForIdle()
+        repeat(3) { ctrl(KeyEvent.KEYCODE_Z) }
+        repeat(3) { ctrl(KeyEvent.KEYCODE_Y) }
+        assertEquals("the next one", shown)
+        ctrl(KeyEvent.KEYCODE_A)
+        ctrl(KeyEvent.KEYCODE_V)
+        assertEquals("the keys do reach the field", "mine", shown)
+    }
+
     @Test
     fun theToolbarHasNoCopyAndNoCut() {
         setLivePanel()
