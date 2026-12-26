@@ -166,7 +166,7 @@ internal class RemoteMerge private constructor(
          * What became of a conflict copy since waits for the source, and meanwhile its first
          * version can come by in every round. The date of a snippet that has gone into the vault
          * is rounded differently there, so the library never keeps the merged one: each time it
-         * was written again and got a new clock. (As in Swift.)
+         * was written again and got a new clock.
          */
         private fun isWaitingCopyWithOtherDate(
             here: SyncEnvelope?,
