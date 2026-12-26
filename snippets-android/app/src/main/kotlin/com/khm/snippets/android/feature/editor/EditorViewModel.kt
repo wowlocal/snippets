@@ -278,6 +278,11 @@ class EditorViewModel(
         if (completion != null) onTagCompletion(completion) else onTagCommit()
     }
 
+    override fun onTagTab(): Boolean {
+        onTagCompletion(state.value.tagCompletions.firstOrNull() ?: return false)
+        return true
+    }
+
     override fun onTagCompletion(tag: TagUi) {
         tagInput = ""
         setTags(EditorInput.withTags(tags, listOf(tag.name)))

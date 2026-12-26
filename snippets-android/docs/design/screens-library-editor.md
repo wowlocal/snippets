@@ -384,7 +384,7 @@ Help while the field has focus (a strip directly under the field, replacing the 
 |---|---|
 | Comma, Enter, IME `Done`, focus leaving the field | Commits the pending text as a tag |
 | Paste containing commas or newlines | Becomes several tags |
-| Enter while a completion exists | Accepts the first completion |
+| Enter or a hardware Tab while a completion exists | Accepts the first completion; Tab then stays in the field |
 | Backspace in an empty input | Removes the last tag |
 | Tap `×` on a chip | Removes that tag (description `Remove tag %s`) |
 
@@ -532,9 +532,9 @@ Shortcuts are active on every window size when a hardware keyboard is attached. 
 | Ctrl+N | `Create New Snippet` | §2.2 |
 | Ctrl+Shift+N | `New from Clipboard` | §2.2 |
 | Ctrl+E | `Edit Snippet` | Two-pane: focus the editor's body (Name for a secure entry). Compact: open the editor for the focused row |
-| Ctrl+Backspace, Delete | `Delete Snippet` | Delete the selected or focused entry (§2.3) |
-| Tab / Shift+Tab | `Next Field` / `Previous Field` | Standard focus traversal |
-| Esc | `Return to Snippet List` | In the editor: two-pane moves focus to the list; compact goes back. In the search field: keeps the query and moves focus to the list |
+| Ctrl+Backspace, Delete | `Delete Snippet` | List focus: delete the focused entry (§2.3), as on iOS. Nothing from anywhere else |
+| Tab / Shift+Tab | `Next Field` / `Previous Field` | Standard focus traversal, also out of the body: Tab never types a tab |
+| Esc | `Return to Snippet List` | In the editor: two-pane moves focus to the selected row, scrolled into view; compact goes back. In the search field: keeps the query and moves focus to the list |
 | Ctrl+Shift+I / Ctrl+Shift+E | `Import` / `Export` | Import flow / Export for Sharing |
 | Ctrl+Z / Ctrl+Shift+Z | `Undo` / `Redo` | In a text field: text undo. With list focus while the `Undo` snackbar is showing: undo the delete |
 | ↓ / ↑ | `Next Snippet` / `Previous Snippet` | Move list focus; in two-pane the selection follows focus |

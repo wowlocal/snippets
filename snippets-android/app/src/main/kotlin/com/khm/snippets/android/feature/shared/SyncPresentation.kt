@@ -1,5 +1,6 @@
 package com.khm.snippets.android.feature.shared
 
+import com.khm.snippets.android.ui.icons.SnippetsIcon
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.khm.snippets.android.R
@@ -27,6 +28,10 @@ sealed interface SyncCardAction {
 
     @Immutable
     data object OpenSyncSettings : SyncCardAction
+
+    /** Another round: nothing in Settings would help. */
+    @Immutable
+    data object TryAgain : SyncCardAction
 }
 
 /** The library's sync status: nothing, the quiet row, or the Review card (components.md §7). */
@@ -86,6 +91,11 @@ object SyncPresentation {
         is SyncProvider.SnippetsCloud -> uiText(R.string.sync_sheet_provider_cloud, provider.libraryId)
         SyncProvider.ICloud -> uiText(R.string.sync_provider_icloud)
         null -> uiText(R.string.sync_sheet_provider_none)
+    }
+
+    fun providerIcon(provider: SyncProvider?): SnippetsIcon = when (provider) {
+        null, is SyncProvider.Git -> SnippetsIcon.Commit
+        SyncProvider.ICloud, is SyncProvider.SnippetsCloud -> SnippetsIcon.Cloud
     }
 
     /** Where a library goes when sync starts: `github.com/me/library (main)`. */
@@ -231,6 +241,7 @@ object SyncPresentation {
         text = text,
         action = when {
             status.recoveryAction != null -> SyncCardAction.Recovery(status.recoveryAction)
+            (status.state as? SyncState.NeedsAttention)?.code?.value in CODES_ANSWERED_BY_ANOTHER_ROUND -> SyncCardAction.TryAgain
             hasButton -> SyncCardAction.OpenSyncSettings
             else -> null
         },
@@ -416,6 +427,8 @@ object SyncPresentation {
     private const val GIT_UNSUPPORTED_PREFIX = "git_unsupported_"
     private const val CODE_INCOMPATIBLE_VERSION = "incompatible_version"
     private const val CODE_RECORD_TOO_LARGE = "record_too_large"
+
+    private val CODES_ANSWERED_BY_ANOTHER_ROUND = setOf("internal_error", "startup_prerequisite_unavailable")
 
     /** Only an update helps: a button would lead to a screen with nothing to do. */
     private val CODES_ANSWERED_BY_AN_UPDATE =

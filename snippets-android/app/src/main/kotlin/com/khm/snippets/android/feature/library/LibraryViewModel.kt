@@ -133,7 +133,8 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            combine(library.snapshot, queryText, filterKeys) { snapshot, text, keys -> Triple(snapshot, text, keys) }
+            // Mapped again on a new day too: a row says `Yesterday` then.
+            combine(library.snapshot, queryText, filterKeys, time.changes) { snapshot, text, keys, _ -> Triple(snapshot, text, keys) }
                 .mapLatest { (snapshot, text, keys) ->
                     // Every pause in the typing in an editor above changes the library. A large
                     // one is searched and mapped again when somebody can see it.
@@ -399,6 +400,7 @@ class LibraryViewModel(
         when (val action = (state.value.sync as? LibrarySyncUi.Card)?.action) {
             is SyncCardAction.Recovery -> runRecovery(action.action)
             SyncCardAction.OpenSyncSettings -> openSyncSettings()
+            SyncCardAction.TryAgain -> onSheetSyncNow()
             null -> Unit
         }
     }
@@ -638,6 +640,7 @@ class LibraryViewModel(
                 syncMenu = SyncPresentation.menuAction(status),
                 syncSheet = SyncSheetUi(
                     provider = SyncPresentation.providerLine(status.provider),
+                    providerIcon = SyncPresentation.providerIcon(status.provider),
                     glyph = when (syncUi) {
                         is LibrarySyncUi.Quiet -> syncUi.glyph
                         is LibrarySyncUi.Card -> syncUi.glyph

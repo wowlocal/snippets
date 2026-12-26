@@ -88,6 +88,12 @@ import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 
 @Composable
 private fun fieldColors(): TextFieldColors {
@@ -110,6 +116,17 @@ private fun fieldColors(): TextFieldColors {
         focusedSupportingTextColor = colors.onSurfaceVariant,
         errorSupportingTextColor = colors.error,
     )
+}
+
+/** Tab and Shift+Tab leave a multi-line field, which would type a tab character otherwise (§6.6). */
+@Composable
+fun Modifier.tabMovesFocus(): Modifier {
+    val focusManager = LocalFocusManager.current
+    return onPreviewKeyEvent { event ->
+        if (event.key != Key.Tab || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
+        if (event.type == KeyEventType.KeyDown) focusManager.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+        true
+    }
 }
 
 /** The caption above a field. Its text reaches accessibility as the field's description. */
@@ -794,6 +811,7 @@ fun CodeField(
  * - [onCommitInput]: IME `Done`, Enter, or focus leaving the input: commit the pending text.
  * - [onRemoveLastTag]: Backspace in an empty input.
  * - [onRemoveTag]: the `×` of a chip.
+ * - [onTabKey]: a hardware Tab. True when it was used, for a completion: then the focus stays.
  * - [onEnterKey]: a hardware Enter. By default it commits; the editor accepts the first
  *   completion there when one exists.
  *
@@ -816,6 +834,7 @@ fun TagField(
     enabled: Boolean = true,
     inputModifier: Modifier = Modifier,
     onEnterKey: () -> Unit = onCommitInput,
+    onTabKey: () -> Boolean = { false },
 ) {
     val colors = MaterialTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
@@ -869,6 +888,7 @@ fun TagField(
                                     if (event.type == KeyEventType.KeyUp) onEnterKey()
                                     true
                                 }
+                                event.key == Key.Tab && !event.isShiftPressed -> event.type == KeyEventType.KeyDown && onTabKey()
                                 else -> false
                             }
                         }

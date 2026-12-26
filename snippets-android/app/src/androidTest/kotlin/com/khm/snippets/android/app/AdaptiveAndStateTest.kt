@@ -86,6 +86,7 @@ class AdaptiveAndStateTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         app.waitFor(TestTags.SECURE_REVEAL)
         rule.onAllNodesWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Atlas API token")
     }
 
     @Test

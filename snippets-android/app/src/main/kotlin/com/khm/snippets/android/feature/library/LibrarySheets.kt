@@ -117,7 +117,7 @@ private fun SyncSheet(sheet: SyncSheetUi, actions: LibraryActions) {
             modifier = Modifier.padding(horizontal = Dimens.marginCompact, vertical = Spacing.m),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(SnippetsIcon.Commit, contentDescription = null, tint = colors.onSurfaceVariant)
+            Glyph(sheet.providerIcon, contentDescription = null, tint = colors.onSurfaceVariant)
             Spacer(Modifier.width(Spacing.m))
             Text(
                 text = sheet.provider.resolve(),

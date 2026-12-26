@@ -1,5 +1,6 @@
 package com.khm.snippets.android.feature.library
 
+import com.khm.snippets.android.ui.icons.SnippetsIcon
 import androidx.compose.runtime.Immutable
 import com.khm.snippets.android.data.SyncRecoveryAction
 import com.khm.snippets.android.feature.shared.AppDialog
@@ -84,6 +85,7 @@ enum class LibrarySheet { Tags, Sync }
 @Immutable
 data class SyncSheetUi(
     val provider: UiText,
+    val providerIcon: SnippetsIcon,
     val glyph: SyncGlyph,
     val sentence: UiText,
     val canSyncNow: Boolean,

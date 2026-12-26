@@ -93,4 +93,17 @@ class AppNavigatorTest {
         assertEquals("settings/sync/git", SettingsSyncGitRoute.routeName)
         assertEquals("sync/review", SyncReviewRoute.routeName)
     }
+
+    /** Where the library is not shown, the app itself handles the shortcuts that work everywhere. */
+    @Test
+    fun theLibraryShowsAloneOrBesideTheEditor() {
+        val stack = mutableListOf<NavKey>(LibraryRoute)
+        val navigator = AppNavigator(stack)
+        assertEquals(listOf(true, true), listOf(false, true).map(navigator::showsLibrary))
+        navigator.openEditor("a")
+        assertEquals(listOf(false, true), listOf(false, true).map(navigator::showsLibrary))
+        navigator.openSettings(null, isTwoPane = true)
+        assertEquals(listOf(false, false), listOf(false, true).map(navigator::showsLibrary))
+        assertEquals(true, navigator.isInSettings)
+    }
 }

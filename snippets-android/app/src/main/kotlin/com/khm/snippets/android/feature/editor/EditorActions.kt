@@ -28,6 +28,9 @@ interface EditorActions {
 
     /** A hardware Enter: accepts the first completion when there is one, else commits. */
     fun onTagEnter()
+
+    /** A hardware Tab: accepts the first completion, as on iOS. False when there is none. */
+    fun onTagTab(): Boolean
     fun onTagCompletion(tag: TagUi)
     fun onRemoveTag(tag: TagUi)
     fun onRemoveLastTag()
