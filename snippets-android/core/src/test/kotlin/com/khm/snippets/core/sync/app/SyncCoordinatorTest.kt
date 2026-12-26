@@ -1,5 +1,7 @@
 package com.khm.snippets.core.sync.app
 
+import com.khm.snippets.core.diagnostics.DiagnosticEvent
+import com.khm.snippets.core.diagnostics.DiagnosticSyncState
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.state.SyncRecoveryAction
 import com.khm.snippets.core.store.LibraryPhase
@@ -8,6 +10,10 @@ import com.khm.snippets.core.sync.transport.SyncRoundPacing
 import com.khm.snippets.core.sync.transport.SyncTransportEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.junit.Test
 import java.io.File
 import java.io.IOException
@@ -296,6 +302,7 @@ class SyncCoordinatorTest {
         app.sync.syncByHand()
         assertEquals(HaltReason.MASS_DELETION, assertIs<SyncEngineState.Halted>(app.engineState).reason)
         assertEquals(20, app.bodies.size)
+        assertEquals(DiagnosticEvent.SyncState(DiagnosticSyncState.HALTED, "mass_deletion"), app.recorded.last())
         val next = phone.launch()
         settle()
         assertEquals(SyncRecoveryAction.APPLY_REMOTE_DELETIONS, next.sync.status.value.recoveryAction)
@@ -410,6 +417,24 @@ class SyncCoordinatorTest {
         assertIs<IOException>(failure)
         settle()
         app.assertSynced()
+    }
+
+    /** Cancelled at whatever moment, also the one it is allowed to begin at, it leaves sync running. */
+    @Test fun aCancelledChangeOfTheConnectionGivesSyncBack() = phoneTest {
+        val app = gitPhone().launchSynced()
+        // As from the screens: not on the coordinator's own dispatcher.
+        val screen = StandardTestDispatcher(scope.testScheduler)
+        var begun = 0
+        for (moment in 0..30) {
+            val change = scope.backgroundScope.launch(screen) { app.sync.withSyncStopped { begun += 1 } }
+            withContext(screen) { repeat(moment) { yield() } }
+            change.cancel()
+            settle()
+            assertTrue(change.isCompleted, "moment $moment")
+            assertEquals(SyncActionResult.Done, app.sync.syncByHand(), "moment $moment: ${app.state}")
+            assertEquals(SyncActionResult.Done, app.sync.setEnabled(true), "moment $moment")
+        }
+        assertTrue(begun in 1..29, "begun $begun times")
     }
 
     @Test fun setupIsToldWhereTheLibraryWasMerged() = phoneTest {

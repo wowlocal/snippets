@@ -2,6 +2,7 @@ package com.khm.snippets.core.sync.app
 
 import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.clock.HlcGenerator
+import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.io.ProtocolLocations
 import com.khm.snippets.core.io.StorageLocations
 import com.khm.snippets.core.model.Snippet
@@ -224,6 +225,7 @@ internal class Phone(
         val metadata = ProjectionMetadata(storage, disk)
         val ledger = DeletionLedger()
         val changes = StoreChangeListener(ledger)
+        val recorded = ArrayList<DiagnosticEvent>()
         val vault = SecureSnippetStore(
             session, keys, storage, name, selection.policy,
             SyncBookkeeping(storage, metadata, { name }, disk) { selection.activeLocations }, disk, disk, now,
@@ -231,7 +233,7 @@ internal class Phone(
         val store = LibraryStore(storage, scope, dispatcher, disk, timing, now) { ((now() - START) * 1_000).toLong() }
         val sync = SyncCoordinator(
             store, vault, session, storage, selection, metadata, ledger, changes, backends, scope,
-            SyncEngineDispatchers(dispatcher, dispatcher), disk, disk, now, lockTimeoutMillis = 20,
+            SyncEngineDispatchers(dispatcher, dispatcher), disk, disk, now, lockTimeoutMillis = 20, diagnostics = recorded::add,
         )
         val state: SyncRunState get() = sync.status.value.state
         val engineState: SyncEngineState? get() = (state as? SyncRunState.Engine)?.state

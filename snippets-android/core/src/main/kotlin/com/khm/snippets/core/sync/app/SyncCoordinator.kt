@@ -5,6 +5,9 @@ import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.git.GitSyncBusyException
 import com.khm.snippets.core.git.GitSyncCoordination
 import com.khm.snippets.core.git.GitSyncRoundResult
+import com.khm.snippets.core.diagnostics.DiagnosticEvent
+import com.khm.snippets.core.diagnostics.DiagnosticSyncState
+import com.khm.snippets.core.diagnostics.Diagnostics
 import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.ProtocolLocations
 import com.khm.snippets.core.io.StorageLocations
@@ -50,6 +53,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -87,6 +91,7 @@ class SyncCoordinator(
     private val now: () -> Double = AppleTime::now,
     private val claimOwners: RecoveryClaimOwners = RecoveryClaimOwners(UUID.randomUUID()),
     private val lockTimeoutMillis: Long = 2_000,
+    private val diagnostics: Diagnostics = Diagnostics.None,
 ) : GitSyncCoordination {
 
     private val backends = backends.associateBy { it.id }
@@ -114,6 +119,8 @@ class SyncCoordinator(
     /** A stop that could not be saved. It stays in sight although sync was switched off for it. */
     private var unsavedHalt: SyncEngineState.Halted? = null
 
+    private var lastRecorded: DiagnosticEvent.SyncState? = null
+
     /** What a switch that has not been committed yet is going to. */
     @Volatile private var switchingTo: SyncProviderId? = null
 
@@ -138,7 +145,28 @@ class SyncCoordinator(
         mutableStatus.value = SyncCoordinatorStatus(
             selected, state, recoveryAction(state), vaultWait(state), hasFetchedLibrary,
         )
+        val event = DiagnosticEvent.SyncState(diagnosticState(state), haltReason(state))
+        if (event != lastRecorded) diagnostics.record(event)
+        lastRecorded = event
     }
+
+    private fun diagnosticState(state: SyncRunState): DiagnosticSyncState = when (state) {
+        is SyncRunState.Off -> DiagnosticSyncState.DISABLED
+        is SyncRunState.Starting -> DiagnosticSyncState.WAITING
+        is SyncRunState.CannotStart -> DiagnosticSyncState.FAILED
+        is SyncRunState.Engine -> when (state.state) {
+            is SyncEngineState.Disabled -> DiagnosticSyncState.DISABLED
+            is SyncEngineState.Idle -> DiagnosticSyncState.IDLE
+            is SyncEngineState.Syncing -> DiagnosticSyncState.SYNCING
+            is SyncEngineState.Offline, is SyncEngineState.WaitingForVault -> DiagnosticSyncState.WAITING
+            is SyncEngineState.NeedsAuthentication, is SyncEngineState.NeedsAttention -> DiagnosticSyncState.FAILED
+            is SyncEngineState.Halted -> DiagnosticSyncState.HALTED
+        }
+    }
+
+    /** The reason alone: a detail may hold counts or names of what is stopped. */
+    private fun haltReason(state: SyncRunState): String? =
+        ((state as? SyncRunState.Engine)?.state as? SyncEngineState.Halted)?.reason?.name?.lowercase(Locale.ROOT)
 
     private fun recoveryAction(state: SyncRunState): SyncRecoveryAction? = session?.engine.let { engine ->
         when {
@@ -350,11 +378,20 @@ class SyncCoordinator(
 
     /** Runs [block] when no other change of the session does. It is not interrupted. `null` when that takes too long. */
     private suspend fun <T : Any> exclusively(block: suspend () -> T): T? = withContext(dispatchers.confined) {
-        withTimeoutOrNull(BUSY_LIMIT_MILLIS) { lifecycle.lock() } ?: return@withContext null
+        withLifecycle(onBusy = { null }) { withContext(NonCancellable) { block() } }
+    }
+
+    /** Whoever is cancelled or timed out at the moment it gets the lock gives it back as well. */
+    private suspend fun <T> withLifecycle(onBusy: () -> T, block: suspend () -> T): T {
+        var isHeld = false
         try {
-            withContext(NonCancellable) { block() }
+            withTimeoutOrNull(BUSY_LIMIT_MILLIS) {
+                lifecycle.lock()
+                isHeld = true
+            }
+            return if (isHeld) block() else onBusy()
         } finally {
-            lifecycle.unlock()
+            if (isHeld) lifecycle.unlock()
         }
     }
 
@@ -490,10 +527,12 @@ class SyncCoordinator(
     }
 
     /** @return why it was not done, or `null`. */
-    private suspend fun change(target: SyncProviderId, phases: SwitchPhases, onOpened: () -> Unit): SyncActionResult? {
-        withTimeoutOrNull(BUSY_LIMIT_MILLIS) { lifecycle.lock() } ?: return SyncActionResult.Busy
+    private suspend fun change(target: SyncProviderId, phases: SwitchPhases, onOpened: () -> Unit): SyncActionResult? =
+        withLifecycle(onBusy = { SyncActionResult.Busy }) { changeAlone(target, phases, onOpened) }
+
+    private suspend fun changeAlone(target: SyncProviderId, phases: SwitchPhases, onOpened: () -> Unit): SyncActionResult? {
+        switchingTo = target
         try {
-            switchingTo = target
             phases.enter(SyncSwitchPhase.CHECKING_DESTINATION)
             val prepared = try {
                 prepare(target, mayBeBroken = true)
@@ -504,7 +543,7 @@ class SyncCoordinator(
             try {
                 // Cancelling is possible until here.
                 prepared.connection.transport.preflightScope()
-                withContext(NonCancellable) {
+                return withContext(NonCancellable) {
                     if (!close()) return@withContext SyncActionResult.Busy.also { openAndSync() }
                     val source = selection.current.provider
                     val location = prepared.locations.locationKey
@@ -520,7 +559,7 @@ class SyncCoordinator(
                     open(prepared, phases)
                     onOpened()
                     null
-                }.let { return it }
+                }
             } catch (failure: SyncTransportFailure) {
                 return SyncActionResult.DestinationRefused(failure = failure)
             } finally {
@@ -528,7 +567,6 @@ class SyncCoordinator(
             }
         } finally {
             switchingTo = null
-            lifecycle.unlock()
         }
     }
 
@@ -635,19 +673,12 @@ class SyncCoordinator(
         if (isSynced) GitSyncRoundResult.SYNCED else GitSyncRoundResult.NOT_SYNCED
     }
 
-    override suspend fun <T> withSyncStopped(block: suspend () -> T): T {
-        withContext(dispatchers.confined) { withTimeoutOrNull(BUSY_LIMIT_MILLIS) { lifecycle.lock() } } ?: throw GitSyncBusyException()
+    override suspend fun <T> withSyncStopped(block: suspend () -> T): T = withLifecycle(onBusy = { throw GitSyncBusyException() }) {
         try {
             if (!withContext(dispatchers.confined + NonCancellable) { close() }) throw GitSyncBusyException()
-            return block()
+            block()
         } finally {
-            withContext(dispatchers.confined + NonCancellable) {
-                try {
-                    openAndSync()
-                } finally {
-                    lifecycle.unlock()
-                }
-            }
+            withContext(dispatchers.confined + NonCancellable) { openAndSync() }
         }
     }
 
