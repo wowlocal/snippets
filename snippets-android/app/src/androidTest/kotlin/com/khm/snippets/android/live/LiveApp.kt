@@ -142,10 +142,35 @@ internal class MainThreadWatch : AutoCloseable {
         }
     }
 
+    /**
+     * Commits a violation and waits until it was noticed: an empty [ours] means nothing without
+     * that. Forgets what was found so far.
+     */
+    fun proveItself(file: File) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { file.exists() || file.createNewFile() }
+        val deadline = System.currentTimeMillis() + LiveApp.TIMEOUT
+        while (synchronized(found) { found.isEmpty() }) {
+            check(System.currentTimeMillis() < deadline) { "StrictMode does not report to the test" }
+            Thread.sleep(REPORT_MILLIS)
+        }
+        settle()
+        found.clear()
+    }
+
+    /** StrictMode reports what a main-thread message did after the message has ended. */
+    private fun settle() {
+        repeat(3) { InstrumentationRegistry.getInstrumentation().runOnMainSync { } }
+        Thread.sleep(REPORT_MILLIS * 5)
+    }
+
     /** One line per place in the app's own code. */
-    fun ours(): List<String> = synchronized(found) { found.toList() }
+    fun ours(): List<String> = settle().let { synchronized(found) { found.toList() } }
         .mapNotNull { violation -> violation.stackTrace.firstOrNull { it.className.startsWith("com.khm.snippets") }?.let { "${violation.javaClass.simpleName} at $it" } }
         .distinct()
 
     override fun close() = InstrumentationRegistry.getInstrumentation().runOnMainSync { StrictMode.setThreadPolicy(before) }
+
+    private companion object {
+        const val REPORT_MILLIS = 100L
+    }
 }

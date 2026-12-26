@@ -122,8 +122,16 @@ Orchestrator's running plan. Updated as waves finish.
 
 ## Follow-ups queue (small, do in a consolidation pass)
 
-- (done) App wiring. Left from it: writing `snippets.json` takes seconds at 10,000 snippets
-  (encoding, off the main thread; typing stays smooth). `BackupMerge.plan` is indexed now.
+- (done) App wiring. Saving takes 0.25 s at 1,000 snippets and 0.9 s at 10,000 (non-debuggable
+  build, busy emulator), off the main thread.
+- Git: a push of 24 MiB holds several copies at once (records, pack, request body) and did not fit
+  into 160 MB of heap in a JVM test. Phones give an app 192 to 512 MB. Only a library with dozens of
+  snippets near the 900 KB limit gets there; `GitPack.build` makes one copy too many.
+- `GitSyncTransportDataPlaneTest.aBatchOfLargeRecordsIsSplitByItsSize` failed once on Mojo and never
+  since (50 runs under load, three more full suites). It needs 200 to 300 MB, and the test JVM had 512 MB:
+  it has 1 GB now, and a failure prints its exception.
+- Gboard shows the text of a sensitive clip in its suggestion strip (seen on the API 35 emulator),
+  although the clip carries `EXTRA_IS_SENSITIVE` and the system's own overlay hides it.
 
 - (done) `core.merge.ConflictCopies` names a copy for every date as Foundation does, also before
   year 1 and after 9999, so a bad date never stops sync.

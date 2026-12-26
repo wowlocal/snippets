@@ -28,6 +28,7 @@ import com.khm.snippets.android.ui.components.FullScreenDialogScaffold
 import com.khm.snippets.android.ui.components.PasswordField
 import com.khm.snippets.android.ui.components.SnippetsButton
 import com.khm.snippets.android.ui.theme.Dimens
+import kotlinx.coroutines.android.awaitFrame
 
 /** `backup/new-password` (screens-settings-data.md §10.1). */
 @Composable
@@ -46,6 +47,7 @@ fun NewBackupPasswordDialog(
     FullScreenDialogHost(onDismissRequest = onClose, secure = true) { compact ->
         var passwordVisible by remember { mutableStateOf(false) }
         var confirmationVisible by remember { mutableStateOf(false) }
+        val firstFocus = remember { FocusRequester() }
         val confirmFocus = remember { FocusRequester() }
         FullScreenDialogScaffold(
             title = stringResource(R.string.backup_new_title),
@@ -61,6 +63,7 @@ fun NewBackupPasswordDialog(
                 caption = stringResource(R.string.backup_password_caption),
                 passwordVisible = passwordVisible,
                 onPasswordVisibleChange = { passwordVisible = it },
+                modifier = Modifier.focusRequester(firstFocus),
                 tag = TransferTags.PASSWORD,
                 supportingText = stringResource(R.string.backup_password_rule),
                 isNewPassword = true,
@@ -81,6 +84,7 @@ fun NewBackupPasswordDialog(
                 keyboardActions = KeyboardActions(onDone = { if (canSubmit) onSubmit() }),
             )
         }
+        FocusWhenShown(firstFocus)
     }
 }
 
@@ -136,7 +140,17 @@ fun OpenBackupPasswordDialog(
                 selectAll = selectAll,
             )
         }
+        FocusWhenShown(focus)
         LaunchedEffect(selectAll) { if (selectAll > 0) focus.requestFocusIfAttached() }
+    }
+}
+
+/** Both dialogs are about one field: it is ready for typing. */
+@Composable
+private fun FocusWhenShown(field: FocusRequester) {
+    LaunchedEffect(field) {
+        awaitFrame()
+        field.requestFocusIfAttached()
     }
 }
 

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -103,6 +104,27 @@ class LiveLibraryTest {
         app.type(EditorTags.BODY, "typed right before Home")
         app.activity.moveToState(Lifecycle.State.CREATED)
         app.waitUntil("saved on stop") { app.disk().singleOrNull()?.content == "typed right before Home" }
+    }
+
+    /** The window's first focus must not go to the search field, which brings the on-screen keyboard. */
+    @Test
+    fun withAHardwareKeyboardTheFirstRowHasTheFocusAtLaunchAndAfterAPrompt() {
+        app.launch()
+        runBlocking { app.container.library.create(NewSnippet(name = "First", content = "x")) }
+        try {
+            app.instrumentation.setInTouchMode(false)
+            app.launch()
+            val row = TestTags.row(app.entries().single().id.toString())
+            app.waitFor(hasTestTag(row) and isFocused())
+            rule.onNode(hasTestTag(TestTags.LIBRARY_SEARCH) and isFocused(), useUnmergedTree = true).assertDoesNotExist()
+            // The window loses the focus to a system prompt and gets it back.
+            app.activity.moveToState(Lifecycle.State.STARTED)
+            app.activity.moveToState(Lifecycle.State.RESUMED)
+            rule.waitForIdle()
+            rule.onNode(hasTestTag(TestTags.LIBRARY_SEARCH) and isFocused(), useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            app.instrumentation.setInTouchMode(true)
+        }
     }
 
     @Test
@@ -306,6 +328,7 @@ class LiveLibraryTest {
     @Test
     fun nothingOfOursTouchesTheDiskOnTheMainThread() {
         MainThreadWatch().use { watch ->
+            watch.proveItself(File(app.application.cacheDir, "watched"))
             app.launch()
             create("Token", "secret body")
             makeSecure()
@@ -317,9 +340,8 @@ class LiveLibraryTest {
             app.activity.moveToState(Lifecycle.State.CREATED)
             app.waitUntil("locked") { app.container.vault.state.value is VaultState.Locked }
             assertEquals(emptyList<String>(), watch.ours())
-            // The watch itself works.
-            app.instrumentation.runOnMainSync { File(app.root, "snippets.json").readBytes() }
-            assertTrue(watch.ours().isNotEmpty())
+            // And it was still watching at the end.
+            watch.proveItself(File(app.application.cacheDir, "watched-again"))
         }
     }
 

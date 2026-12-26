@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -43,6 +45,14 @@ tasks.withType<Test>().configureEach {
     // The suites are independent (own temp folders, own loopback ports). Two processes by
     // default, because several builds often share this machine; -PtestForks=4 when it is idle.
     maxParallelForks = providers.gradleProperty("testForks").orElse("2").get().toInt()
+    // The Git push of 25 MB needs 200 to 300 MB of it for a moment, beside whatever the suites
+    // before it left; Gradle's default of 512 MB left little room.
+    maxHeapSize = "1g"
+    // A failure on a build machine has to say what it was: the reports stay there.
+    testLogging {
+        exceptionFormat = TestExceptionFormat.FULL
+        events(TestLogEvent.FAILED)
+    }
 }
 
 // The tests that answer differently on another runtime (crypto providers, Unicode tables, number

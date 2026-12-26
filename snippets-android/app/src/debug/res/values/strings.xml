@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A debug build is installed next to another one: tell them apart in the launcher and in the text menu. -->
+    <string name="app_name">Snippets Debug</string>
+    <string name="process_text_menu">Insert Snippet (Debug)</string>
+</resources>
