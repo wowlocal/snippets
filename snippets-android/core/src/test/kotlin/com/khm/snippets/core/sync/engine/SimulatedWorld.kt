@@ -445,6 +445,7 @@ internal class SimulatedWorld(
         override suspend fun submit(records: List<WireRecord>, at: SyncCursor?): SyncSubmission {
             called()
             device.disk.step("submit") {}
+            for (record in records) assertSwiftTakes(WireCodec.open(record, sealer))
             device.offers(records)
             if (inner is MemoryConnection) memory.configure { acceptAtMostPerBatch = faults.acceptAtMost }
             val submission = inner.submit(records, at)

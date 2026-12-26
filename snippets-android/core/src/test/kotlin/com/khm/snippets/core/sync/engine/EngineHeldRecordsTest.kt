@@ -428,6 +428,43 @@ class EngineHeldRecordsTest {
     }
 
     /**
+     * A demotion met an edit here, and the plain copy of it is still owed when a third device's
+     * secure edit of the same snippet arrives. The new conflict is a sealed one and knows
+     * nothing of the plain copy. A Swift device stops here for good.
+     */
+    @Test fun anOwedPlainCopyDoesNotStopANewSealedConflict() = engineTest {
+        val world = World(this, vaultOfA = TestVault.SHARED, vaultOfB = TestVault.SHARED)
+        val device = world.deviceA
+        val engine = device.engine()
+        val engineB = world.deviceB.engine(followUpRounds = 2)
+        device.library.add(id, "one", name = "Name", secure = true)
+        assertIdle(engine.settled())
+        assertIdle(engineB.settled())
+        world.later()
+        world.deviceB.library.demote(id)
+        assertIdle(engineB.settled())
+        world.later()
+        device.library.edit(id, body = "edit made here")
+        assertIdle(engine.sync(bypassingBackoff = true))
+        val copy = device.library.snapshot(device.journal.projectionKnowledge(device.base)).envelopes.values.single { it.id != id }
+        assertFalse(copy.secure)
+        assertNotNull(device.journal.dependency(id), "the copy is still owed")
+
+        world.later()
+        world.backend.memory.seed(listOf(seal(copy)))
+        world.deviceB.library.promote(id)
+        world.deviceB.library.edit(id, body = "edit of another device")
+        assertIdle(engineB.settled())
+        assertIdle(engine.sync(bypassingBackoff = true))
+        assertIdle(engine.settled())
+        assertIdle(engineB.settled())
+        for (each in listOf(device, world.deviceB)) {
+            assertEquals(setOf("one", "edit made here", "edit of another device"), each.library.liveIds.map { each.library.body(it) }.toSet())
+            assertTrue(each.journal.isEmpty)
+        }
+    }
+
+    /**
      * The source is in the vault of another device, and the copy in the one here. Until the
      * source comes back, every round brings the first version of the copy again.
      */

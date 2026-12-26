@@ -322,6 +322,7 @@ class SwiftEngineInteropTest {
                 reach()
                 batchesSent += 1
                 note("  $name submits ${records.joinToString(transform = ::shown)}")
+                for (record in records) assertSwiftTakes(WireCodec.open(record, sealer))
                 disk.step("submit") {}
             }
             afterSubmit = { reply ->
@@ -523,6 +524,7 @@ class SwiftEngineInteropTest {
                 for (member in members) {
                     val state = sync(member)
                     if (SWIFT_REFUSES_ITSELF in state) throw SwiftGivesUp("ended where Swift stops at its own evidence of a conflict copy")
+                    if (SWIFT_MISTAKES_A_COPY in state) throw SwiftGivesUp("ended where Swift takes an owed plain copy for a malformed conflict")
                     check(state == "idle" || !compare && state == "waitingForVault") { "${member.name} is $state" }
                 }
                 // While a vault is locked, its device goes on offering what it cannot merge yet.
@@ -895,6 +897,13 @@ class SwiftEngineInteropTest {
          * losing version. (`aLosingVersionThatComesBackToARestoredCopyStopsNothing` is the same here.)
          */
         const val SWIFT_REFUSES_ITSELF = "prepared conflict-copy evidence was malformed or unauthenticated"
+        /**
+         * A demotion that met an edit left a plain copy to publish, and before that was done a
+         * new secure edit of the same snippet came. Swift hands its library both copies, which
+         * finds no losing version for the plain one. Swift devices alone do the same. Each record
+         * sent from here was checked (`assertSwiftTakes`), so none of them is what it calls malformed.
+         */
+        const val SWIFT_MISTAKES_A_COPY = "an incoming secure conflict snapshot was malformed"
         const val SWIFT_NEVER_SETTLES = "ended where two Swift devices overwrite each other for ever"
         const val SWIFT_RESENDS = "ended where Swift orders a conflict pair again that the backend has"
         const val SWIFT_BRINGS_BACK = "ended where Swift brings back a deleted source"

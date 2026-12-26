@@ -5,6 +5,7 @@ import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.crypto.SnippetCrypto
 import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.io.StorageLocations
+import com.khm.snippets.core.merge.ConflictCopies
 import com.khm.snippets.core.merge.MergeFixtures
 import com.khm.snippets.core.projection.PrimaryState
 import com.khm.snippets.core.projection.TestVault
@@ -425,6 +426,18 @@ internal fun tombstone(id: UUID, ms: Long, device: String = "aaaaaaa1", deletes:
         SyncEnvelope.USER_INITIATED_DELETION_EXTENSION_KEY,
         JsonValue.array(MergeFixtures.text(deletes.envelopeHash())),
     )
+}
+
+/**
+ * What a Swift device checks in each record before it looks at its library. One it refuses
+ * stops it for good (`prepareRemote` in `SnippetLibraryBridge.swift`), so none may be sent.
+ */
+internal fun assertSwiftTakes(envelope: SyncEnvelope) {
+    check(!ConflictCopies.hasUnresolvedContentConflict(envelope)) { "a losing version left the device in ${envelope.id}" }
+    ConflictCopies.validateContentConflictExtensions(envelope)
+    if (ConflictCopies.PLAIN_CONFLICT_COPY_EXTENSION_KEY in envelope.x) {
+        check(ConflictCopies.hasValidConflictCopyIdentity(envelope)) { "${envelope.id} is no conflict copy of what it names" }
+    }
 }
 
 internal fun contentOf(envelope: SyncEnvelope?): String? = envelope?.fields?.let { String(it.content, Charsets.UTF_8) }
