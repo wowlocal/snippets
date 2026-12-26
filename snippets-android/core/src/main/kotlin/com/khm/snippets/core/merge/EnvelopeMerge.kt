@@ -124,7 +124,6 @@ object EnvelopeMerge {
      * @throws MergeFailure.UnresolvedContentConflictDeletion when a tombstone would win
      *   while the ancestor (or, without one, the live side) still carries a
      *   `contentConflict.*` member.
-     * @throws MergeFailure.UnrepresentableConflictDate when a copy cannot be named. Not in Swift.
      * @throws CanonicalJson.Failure when an input cannot be written as canonical JSON.
      */
     @Throws(MergeFailure::class, CanonicalJson.Failure::class)

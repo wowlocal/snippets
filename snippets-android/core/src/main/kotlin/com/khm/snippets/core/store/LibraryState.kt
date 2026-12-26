@@ -60,7 +60,7 @@ data class WriteFailure(
         /** `snippets.json` is there and is not a library any more. It is not written over. */
         UNREADABLE,
 
-        /** A timestamp has no JSON spelling, or a conflict copy could not be named. */
+        /** A timestamp has no JSON spelling. */
         NOT_REPRESENTABLE,
     }
 }

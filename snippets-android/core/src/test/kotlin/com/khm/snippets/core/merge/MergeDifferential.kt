@@ -26,13 +26,10 @@ import java.util.UUID
  * tool's own output shape; [compare] lines the two documents up. Texts travel as hex of
  * their UTF-8 and doubles as their IEEE bits, so no JSON reader can normalise anything.
  *
- * A difference is either a **disagreement** (a bug on one side) or one of the stated
- * **deviations**, each of which is a decision of this port:
+ * A difference is either a **disagreement** (a bug on one side) or the one stated
+ * **deviation**, a decision of this port. The names of conflict copies have none: they
+ * agree for every date there is.
  *
- * - `date-range`: a conflict copy needs a name for an `updatedAt` outside 0001-01-01 to
- *   9999-12-31 UTC. Kotlin refuses ([MergeFailure.UnrepresentableConflictDate]); Swift
- *   prints a year before the common era without saying so, a five-digit year or an empty
- *   stamp.
  * - `tag-order`: tags whose fold Foundation returns unnormalized, added on one side,
  *   come out in another order, in `mergeTags` itself or in the survivor of a merge.
  *   Swift's `<` is not an order for such keys; Kotlin uses [FoundationText.order]. Same
@@ -61,7 +58,6 @@ internal object MergeDifferential {
     fun errorName(failure: Throwable): String = when (failure) {
         is MergeFailure.MalformedContentConflict -> MALFORMED
         is MergeFailure.UnresolvedContentConflictDeletion -> UNRESOLVED_DELETION
-        is MergeFailure.UnrepresentableConflictDate -> "kotlin:UnrepresentableConflictDate"
         is MergeFailure.MismatchedIdentity -> "kotlin:MismatchedIdentity"
         is CanonicalJson.Failure -> "CanonicalJSON.Failure"
         else -> "kotlin:" + failure.javaClass.name
@@ -203,11 +199,8 @@ internal object MergeDifferential {
         }
     }
 
-    fun stampResult(entry: JsonElement): JsonElement = try {
+    fun stampResult(entry: JsonElement): JsonElement =
         str(hexText(ConflictCopies.conflictStamp(double(entry.jsonPrimitive.content))))
-    } catch (failure: MergeFailure) {
-        obj("error" to str(errorName(failure)))
-    }
 
     fun inspectResult(entry: JsonElement): JsonElement {
         val envelope = try {
@@ -287,32 +280,15 @@ internal object MergeDifferential {
                 }
             }
         }
-        fun dateRange(mine: JsonElement): Boolean =
-            (mine as? JsonObject)?.get("error")?.jsonPrimitive?.content == "kotlin:UnrepresentableConflictDate"
-
         section("merge", ::mergeResult) { entry, mine, theirs ->
-            when {
-                dateRange(mine) -> "date-range"
-                hasUnnormalizedTagKey(entry) && sameUpToSurvivorTagOrder(mine, theirs) -> "tag-order"
-                else -> null
-            }
+            if (hasUnnormalizedTagKey(entry) && sameUpToSurvivorTagOrder(mine, theirs)) "tag-order" else null
         }
-        section("copy", ::copyResult) { _, mine, _ -> if (dateRange(mine)) "date-range" else null }
+        section("copy", ::copyResult) { _, _, _ -> null }
         section("tags", ::tagsResult) { entry, mine, theirs -> if (isTagOrderDeviation(entry, mine, theirs)) "tag-order" else null }
         section("local", ::localResult) { entry, mine, theirs ->
-            when {
-                dateRange(mine) -> "date-range"
-                hasUnnormalizedTagKey(entry) && sameUpToSnippetTagOrder(mine, theirs) -> "tag-order"
-                else -> null
-            }
+            if (hasUnnormalizedTagKey(entry) && sameUpToSnippetTagOrder(mine, theirs)) "tag-order" else null
         }
-        section("stamp", ::stampResult) { entry, mine, theirs ->
-            if (dateRange(mine) && isOutsideTheFourDigitYears(double(entry.jsonPrimitive.content))) {
-                "date-range"
-            } else {
-                null
-            }
-        }
+        section("stamp", ::stampResult) { _, _, _ -> null }
         section("inspect", ::inspectResult) { _, _, _ -> null }
         return report
     }
@@ -377,11 +353,5 @@ internal object MergeDifferential {
         val all = listOfNotNull(o["base"]?.takeIf { it !is JsonNull }?.jsonArray, o.getValue("local").jsonArray, o.getValue("remote").jsonArray)
             .flatten().map { textOf(it.jsonPrimitive.content) }
         return all.any { SnippetTagging.rawFilterKey(it) != SnippetTagging.filterKey(it) }
-    }
-
-    /** Whether [updatedAt], rounded as Foundation rounds it, lies where this port refuses to name a copy. */
-    private fun isOutsideTheFourDigitYears(updatedAt: Double): Boolean {
-        val unixMillis = Math.floor((updatedAt + 978_307_200.0) * 1000.0 + 0.5)
-        return !(unixMillis >= -62_135_769_600_000.0 && unixMillis <= 253_402_300_799_999.0)
     }
 }

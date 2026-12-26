@@ -118,7 +118,7 @@ object SecureConflictMaterializer {
             val fields = variant.fields
             val copy = VaultRecord(
                 id = variant.copyId,
-                name = conflictName(fields.name, fields.updatedAt),
+                name = ConflictCopies.secureConflictName(fields.name, fields.updatedAt),
                 // Never reachable by typing, and never a second owner of the source's keyword.
                 keyword = "",
                 tags = SnippetTagging.normalizedTags(fields.tags + CONFLICT_TAG),
@@ -209,7 +209,7 @@ object SecureConflictMaterializer {
                 SwiftSemantics.get(evidence.x, SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY),
                 SwiftSemantics.get(variant.sourceExtensions, SyncEnvelope.VAULT_CONTENT_HASH_EXTENSION_KEY),
             ) &&
-            FoundationText.canonicalEquals(fields.name, conflictName(source.name, source.updatedAt)) &&
+            FoundationText.canonicalEquals(fields.name, ConflictCopies.secureConflictName(source.name, source.updatedAt)) &&
             fields.keyword.isEmpty() &&
             tags.size == expectedTags.size && tags.indices.all { FoundationText.canonicalEquals(tags[it], expectedTags[it]) } &&
             !fields.isEnabled && !fields.isPinned &&
@@ -234,12 +234,6 @@ object SecureConflictMaterializer {
             throw Failure.MalformedVariant()
         }
         if (!authentic) throw Failure.ContentHashMismatch()
-    }
-
-    private fun conflictName(name: String, updatedAt: Double): String = try {
-        ConflictCopies.secureConflictName(name, updatedAt)
-    } catch (_: MergeFailure.UnrepresentableConflictDate) {
-        throw Failure.MalformedVariant()
     }
 
     private const val CONFLICT_TAG = "conflict"

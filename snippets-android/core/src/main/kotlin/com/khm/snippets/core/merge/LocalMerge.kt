@@ -74,11 +74,7 @@ object LocalMerge {
      * @param remote the library on disk now.
      *
      * An id that occurs twice in one list counts once, as its first occurrence.
-     *
-     * @throws MergeFailure.UnrepresentableConflictDate when a conflict copy cannot be
-     *   named. Not in Swift, which never fails here.
      */
-    @Throws(MergeFailure::class)
     fun mergeLocal(base: List<Snippet>, local: List<Snippet>, remote: List<Snippet>): Outcome {
         val baseById = firstById(base)
         val localById = firstById(local)
@@ -157,7 +153,6 @@ object LocalMerge {
      * Resolves one record: the survivor, or `null` if it should not exist, and the losing
      * side as a conflict copy when both sides changed the content (`mergeRecord`).
      */
-    @Throws(MergeFailure::class)
     fun mergeRecord(base: Snippet?, local: Snippet?, remote: Snippet?): Pair<Snippet?, Snippet?> {
         if (local == null && remote == null) return Pair(null, null)
         if (local == null) {
@@ -234,7 +229,6 @@ object LocalMerge {
      * milliseconds since 1970 of loser.updatedAt)`, so repeating the merge mints the same
      * copy and copies never multiply.
      */
-    @Throws(MergeFailure::class)
     fun mergeContent(base: Snippet?, local: Snippet, remote: Snippet, localWins: Boolean): Pair<String, Snippet?> {
         if (FoundationText.canonicalEquals(local.content, remote.content)) return Pair(local.content, null)
         if (base != null && FoundationText.canonicalEquals(base.content, local.content)) return Pair(remote.content, null)

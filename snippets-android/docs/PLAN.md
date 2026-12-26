@@ -122,12 +122,17 @@ Orchestrator's running plan. Updated as waves finish.
 
 ## Follow-ups queue (small, do in a consolidation pass)
 
-- (done) App wiring. Left from it: `BackupMerge.plan` compares every pair and is slow for large
-  backups; writing `snippets.json` takes seconds at 10,000 snippets (encoding, off the main thread;
-  typing stays smooth).
+- (done) App wiring. Left from it: writing `snippets.json` takes seconds at 10,000 snippets
+  (encoding, off the main thread; typing stays smooth). `BackupMerge.plan` is indexed now.
 
-- `core.merge.ConflictCopies` refuses conflict dates before 1582 for ordinary copies, which would
-  stop sync; use Foundation's date like the projection does for secure copies.
+- (done) `core.merge.ConflictCopies` names a copy for every date as Foundation does, also before
+  year 1 and after 9999, so a bad date never stops sync.
+- `RemoteApplication.installEvidence` copies the library and the vault's records once for every
+  record that carries losing secure versions, under the library guard. Not measured; let the
+  materializer look ids up in `Work`'s indexes.
+- `tools/swift-interop/checks/merge-differential`: the default of 6000 triples runs the test JVM out
+  of memory while it writes `input.json`. Pass `MERGE_DIFFERENTIAL_COUNT=3000` until the input is
+  streamed or the default lowered.
 - (done) move `SecureSnippetStore` onto `core.library.LibraryTransaction` (state agent's
   report). Today the promote/demote crash marker is never saved (`MoveMarkerStore.None`), so an
   interrupted demotion would be silently undone, and `LibraryVaultTransaction` can delete a vault

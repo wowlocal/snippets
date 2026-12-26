@@ -145,9 +145,6 @@ object ConflictCopies {
 
     // Names
 
-    private const val FIRST_COMMON_ERA_MILLIS = -62_135_769_600_000.0   // 0001-01-01T00:00:00.000Z, Foundation's distantPast
-    private const val LAST_FOUR_DIGIT_MILLIS = 253_402_300_799_999.0   // 9999-12-31T23:59:59.999Z
-
     /**
      * `yyyy-MM-dd HH:mm 'UTC'` for [updatedAt] (seconds since 2001), as Foundation's
      * `DateFormatter` writes it in `en_US_POSIX` and UTC: the time is first rounded to
@@ -155,23 +152,26 @@ object ConflictCopies {
      * is `00:00` and `59.9996` is `00:01`. No locale, time zone or runtime date library
      * is consulted.
      *
-     * Dates before 1582-10-15 are Julian, as Foundation's calendar and `vault.json` have
-     * them ([VaultTimestamp]). They do occur: a record without a readable date gets
-     * `distantPast`, 0001-01-01, and refusing to name its losing version would stop sync
-     * for good.
+     * It has an answer for every value, and always Foundation's: the name is synced, so
+     * devices must write the same one, and a bad date in one record must never stop sync.
+     * Such dates do occur: a record without a readable date gets `distantPast`, and a time
+     * in milliseconds where seconds belong is tens of thousands of years ahead.
      *
-     * @throws MergeFailure.UnrepresentableConflictDate outside 0001-01-01 00:00 to
-     *   9999-12-31 23:59 UTC and for a value that is not a number.
+     * - Before 1582-10-15 the calendar is Julian, as in `vault.json` ([VaultTimestamp]).
+     * - Before year 1 the year is that of its era, without saying so: one minute before
+     *   `0001-01-01 00:00 UTC` is `0001-12-31 23:59 UTC`.
+     * - After 9999 the year takes the digits it needs: `10000-01-01 00:00 UTC`.
+     * - Outside the years ICU's calendars cover (about 5.8 million either way), and for a
+     *   value that is not a number, the stamp is **empty**. That is what Foundation returns
+     *   there, so the copy is called `<name> (conflict )` on every device.
      */
-    @Throws(MergeFailure::class)
     fun conflictStamp(updatedAt: Double): String {
         val millis = Math.floor((updatedAt + AppleTime.UNIX_EPOCH_OFFSET_SECONDS) * 1000.0 + 0.5)
         // Written so that not-a-number fails the test.
-        if (!(millis >= FIRST_COMMON_ERA_MILLIS && millis <= LAST_FOUR_DIGIT_MILLIS)) {
-            throw MergeFailure.UnrepresentableConflictDate()
-        }
-        val stamp = VaultTimestamp.string(updatedAt)   // yyyy-MM-ddTHH:mm:ss.SSSZ
-        return "${stamp.substring(0, 10)} ${stamp.substring(11, 16)} UTC"
+        if (!(millis >= AppleTime.MINIMUM_CALENDAR_MILLIS && millis <= AppleTime.MAXIMUM_CALENDAR_MILLIS)) return ""
+        val stamp = VaultTimestamp.string(updatedAt)   // y…y-MM-ddTHH:mm:ss.SSSZ
+        val time = stamp.indexOf('T') + 1
+        return "${stamp.substring(0, time - 1)} ${stamp.substring(time, time + 5)} UTC"
     }
 
     /**
@@ -182,10 +182,7 @@ object ConflictCopies {
      * else the first line of the body, else `Untitled Snippet`); a materialised secure
      * copy uses the name as stored, or `Untitled` when it is empty, and never looks at
      * the body.
-     *
-     * @throws MergeFailure.UnrepresentableConflictDate as [conflictStamp].
      */
-    @Throws(MergeFailure::class)
     fun conflictName(displayName: String, updatedAt: Double): String =
         "$displayName (conflict ${conflictStamp(updatedAt)})"
 
@@ -193,10 +190,7 @@ object ConflictCopies {
      * The name of a materialised secure conflict copy (`conflictName(name:updatedAt:)` in
      * `SyncSecureConflictMaterializer.swift`): the stored [name] untouched, or `Untitled`
      * when it is empty. The body is never looked at; it is sealed.
-     *
-     * @throws MergeFailure.UnrepresentableConflictDate as [conflictStamp].
      */
-    @Throws(MergeFailure::class)
     fun secureConflictName(name: String, updatedAt: Double): String =
         conflictName(if (name.isEmpty()) "Untitled" else name, updatedAt)
 
@@ -276,7 +270,6 @@ object ConflictCopies {
      *
      * @throws MergeFailure.MalformedContentConflict when [source] is a tombstone, secure,
      *   or its body is not UTF-8.
-     * @throws MergeFailure.UnrepresentableConflictDate see there. Not in Swift.
      */
     @Throws(MergeFailure::class, CanonicalJson.Failure::class)
     fun makePlainContentConflictCopy(source: SyncEnvelope): SyncEnvelope {

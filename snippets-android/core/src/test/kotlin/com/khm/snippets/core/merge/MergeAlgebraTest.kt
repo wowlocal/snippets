@@ -115,8 +115,9 @@ class MergeAlgebraTest {
             }
             assertEquals(outcome.conflictCopies.sortedWith { a, b -> ConflictCopies.idOrder.compare(a.id, b.id) }, outcome.conflictCopies)
         }
-        // The generator reaches every way a merge can end.
-        for (kind in listOf("MalformedContentConflict", "UnresolvedContentConflictDeletion", "UnrepresentableConflictDate")) {
+        // The generator reaches every way a merge can end. A losing version's date is none of
+        // them (decision of 2026-12-26): whatever it is, its copy gets the name Foundation gives.
+        for (kind in listOf("MalformedContentConflict", "UnresolvedContentConflictDeletion")) {
             assertTrue((failures[kind] ?: 0) > 0, "no $kind in $failures")
         }
         assertTrue(copies > 100, "only $copies copies")
@@ -297,10 +298,7 @@ class MergeAlgebraTest {
         val generator = MergeGenerator(8)
         repeat(3_000) { index ->
             val case = generator.localCase()
-            val first = runCatching { LocalMerge.mergeLocal(case.base, case.local, case.remote) }.getOrElse { failure ->
-                assertTrue(failure is MergeFailure.UnrepresentableConflictDate, "case $index: $failure")
-                return@repeat
-            }
+            val first = LocalMerge.mergeLocal(case.base, case.local, case.remote)
             val second = LocalMerge.mergeLocal(case.base, case.local, case.remote)
             assertEquals(first.snippets.map(::snippetBytes), second.snippets.map(::snippetBytes), "case $index")
             assertEquals(first.disabledByKeywordCollision, second.disabledByKeywordCollision)
