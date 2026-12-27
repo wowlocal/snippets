@@ -1,0 +1,1 @@
+../../../../../../../snippets/Sync/CloudKitSyncCheckpoint.swift

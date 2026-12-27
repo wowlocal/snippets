@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Changes an earlier run of the app could not save (screens-system.md §6) -->
+    <string name="unsaved_title">Restore Unsaved Changes?</string>
+    <plurals name="unsaved_message">
+        <item quantity="one">Snippets could not save the library on %1$s at %2$s. It kept a copy with %3$d snippet.</item>
+        <item quantity="other">Snippets could not save the library on %1$s at %2$s. It kept a copy with %3$d snippets.</item>
+    </plurals>
+    <string name="unsaved_message_merges">Restoring brings those changes back. Nothing you added since then is lost.</string>
+    <string name="unsaved_message_replaces">The library itself can’t be read. Restoring puts this copy in its place; the unreadable file is kept. Then choose Check Again.</string>
+    <string name="unsaved_restore">Restore</string>
+    <string name="unsaved_delete">Delete Copy</string>
+    <string name="unsaved_restored">Restored your unsaved changes.</string>
+    <string name="unsaved_error_title">Couldn’t Restore Unsaved Changes</string>
+</resources>

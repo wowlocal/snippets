@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- API 35+: report recordings of the window, so a revealed secure body can hide itself. -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
+
+    <!-- Which browsers have Auth Tabs, for Apple's sign-in (AppleSignInTab). -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
+    <!-- The app stores secrets: no cloud backup and no device-to-device transfer. -->
+    <application
+        android:name=".SnippetsApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Snippets">
+
+        <!--
+            singleTask: a link, a share or a document opened from another app reaches the one
+            running library instead of a second one inside the other app's task.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Snippets.Starting"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <!-- snippets://share and snippets://new; always reviewed before anything is stored. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="snippets" />
+                <data android:host="share" />
+                <data android:host="new" />
+            </intent-filter>
+            <intent-filter android:label="@string/intent_share_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- A backup or a JSON export opened from a file manager. -->
+            <intent-filter android:label="@string/intent_open_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.khm.snippets.encrypted-backup" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+            <!-- By name, whatever type the provider reports. A dot in the path needs a pattern of its own. -->
+            <intent-filter android:label="@string/intent_open_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.snippetsbackup" />
+                <data android:pathPattern=".*\\..*\\.snippetsbackup" />
+                <data android:pathPattern=".*\\..*\\..*\\.snippetsbackup" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            iCloud (builds with an Apple API token): an Apple device shows icloud-link as a QR code.
+            Apple's sign-in page returns to an Auth Tab, so its scheme is not claimed here: an intent
+            can come from anybody (docs/spec/05-icloud.md §3.4).
+        -->
+        <activity-alias
+            android:name=".ICloudLinks"
+            android:enabled="${hasICloud}"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="icloud-link"
+                    android:scheme="snippets" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name=".ProcessTextActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/process_text_menu"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Snippets.Translucent"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Backstop that clears a copied secure body when the app process is gone (D40). -->
+        <receiver
+            android:name=".platform.ClipClearReceiver"
+            android:exported="false" />
+    </application>
+
+</manifest>

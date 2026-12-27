@@ -1,0 +1,1 @@
+../../../../../../../snippets/Sync/CloudKitSyncEngineAdapter.swift

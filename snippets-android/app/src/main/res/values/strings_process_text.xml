@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Insert Snippet, from another app's text selection menu (screens-system.md §1). -->
+<resources>
+    <!-- The item in the text menu of other apps; the title of the sheet it opens. -->
+    <string name="process_text_menu">Insert Snippet</string>
+    <string name="process_text_title">Insert Snippet</string>
+    <string name="process_text_search">Search</string>
+    <string name="process_text_read_only">This text can’t be replaced here. The snippet will be copied instead.</string>
+    <string name="process_text_empty">No snippets</string>
+    <string name="process_text_quarantined">Open Snippets to recover the library.</string>
+    <string name="process_text_copied">Copied “%1$s”. This text can’t be replaced here.</string>
+    <string name="process_text_copied_secure">Copied “%1$s”. Clears from the clipboard in 60 seconds.</string>
+    <string name="process_text_cannot_open">This device can’t open this secure snippet yet. Open Snippets to set it up.</string>
+    <string name="process_text_too_large">This snippet is too large to insert into another app. Copy it in Snippets instead.</string>
+    <string name="process_text_click_insert">insert</string>
+    <string name="process_text_click_authenticate">authenticate and insert</string>
+</resources>

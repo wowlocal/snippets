@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Plain http to this device itself, for the Git server of the tests behind `adb reverse`. -->
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <!--
+            Debug-only component gallery. Exported so it can be started with adb:
+            adb shell am start -n com.khm.snippets.android.debug/com.khm.snippets.android.ui.gallery.GalleryActivity
+            Optional extras: section (string id), dark (boolean), fontScale (float), open (string).
+        -->
+        <activity
+            android:name=".ui.gallery.GalleryActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Snippets"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Edits a throwaway library until scripts/kill-soak.sh kills it. Exported for adb. -->
+        <activity
+            android:name=".testing.SoakActivity"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/Theme.Snippets" />
+
+        <!-- The secret store in a second process, for the process-death test. -->
+        <provider
+            android:name=".testing.SecretProbeProvider"
+            android:authorities="${applicationId}.secret-probe"
+            android:exported="false"
+            android:process=":probe" />
+    </application>
+
+</manifest>

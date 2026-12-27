@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Git sync (screens-git.md). The words of failures are looked up by feature.git.GitFailureText only. -->
+<resources>
+    <string name="git_title">Git Repository</string>
+    <string name="git_intro">Create a new private repository without a README, then paste its address.</string>
+    <string name="git_back_blocked">Unavailable while working</string>
+
+    <!-- Form (§2) -->
+    <string name="git_field_repository">Repository</string>
+    <string name="git_field_repository_placeholder">https://… or git@…</string>
+    <string name="git_field_branch">Branch</string>
+    <string name="git_field_branch_placeholder" translatable="false">main</string>
+    <string name="git_field_username">User Name</string>
+    <string name="git_field_username_placeholder">Your account name</string>
+    <string name="git_field_token">Access Token</string>
+    <string name="git_field_token_placeholder">Personal access token</string>
+    <string name="git_field_token_saved">Saved. Leave empty to keep it.</string>
+    <string name="git_field_token_show">Show token</string>
+    <string name="git_field_token_hide">Hide token</string>
+    <string name="git_token_help_github">Use a fine-grained token limited to this repository, with Contents: Read and write.</string>
+    <string name="git_token_help_gitlab">Use a project access token with read_repository and write_repository (Developer role; Maintainer for a protected branch).</string>
+    <string name="git_token_help_other">Use a token that can read and write this repository. On Gitea and Forgejo: write:repository.</string>
+    <string name="git_token_stored">Stored only on this device.</string>
+    <string name="git_token_link">Create a Token on %1$s…</string>
+    <string name="git_connect">Connect</string>
+    <string name="git_update">Update</string>
+    <string name="git_working">Working…</string>
+
+    <!-- SSH key (§3) -->
+    <string name="git_ssh_header">This Device’s SSH Key</string>
+    <string name="git_ssh_steps">Add this key to the repository as a deploy key with write access, then tap Connect.</string>
+    <string name="git_ssh_suggested_title">Suggested title: %1$s</string>
+    <string name="git_ssh_copy">Copy Public Key</string>
+    <string name="git_ssh_copied">Public key copied.</string>
+    <string name="git_ssh_deploy_link">Add Deploy Key on %1$s…</string>
+    <string name="git_ssh_share">Share Public Key…</string>
+    <string name="git_ssh_footer">Each device has its own key. The private half never leaves this device.</string>
+    <string name="git_ssh_unavailable">The device key is unavailable. Unlock the device and try again.</string>
+
+    <!-- Steps (§4, §8): done and running -->
+    <string name="git_step_check">Checking the repository</string>
+    <string name="git_step_check_running">Checking the repository…</string>
+    <string name="git_step_private">Checking that the repository is private</string>
+    <string name="git_step_private_running">Checking that the repository is private…</string>
+    <string name="git_step_create">Creating the library</string>
+    <string name="git_step_create_running">Creating the library…</string>
+    <string name="git_step_connect">Connecting</string>
+    <string name="git_step_connect_running">Connecting…</string>
+    <string name="git_step_open">Opening the library</string>
+    <string name="git_step_open_running">Opening the library…</string>
+    <string name="git_step_new_code">Creating a new recovery code</string>
+    <string name="git_step_new_code_running">Creating a new recovery code…</string>
+    <string name="git_step_replace_keys">Replacing the library’s keys</string>
+    <string name="git_step_replace_keys_running">Replacing the library’s keys…</string>
+    <string name="git_step_check_library">Checking the library</string>
+    <string name="git_step_check_library_running">Checking the library…</string>
+    <string name="git_step_open_secure">Opening secure snippets</string>
+    <string name="git_step_open_secure_running">Opening secure snippets…</string>
+
+    <!-- Outcomes -->
+    <string name="git_outcome_connected">Connected.</string>
+    <string name="git_outcome_connected_needs_code">Connected. Secure snippets still need the recovery code: tap Set Up Secure Snippets.</string>
+    <string name="git_outcome_not_connected">Not connected.</string>
+    <string name="git_outcome_nothing_created">Nothing was created.</string>
+    <string name="git_outcome_needs_code">Not connected. This device needs the library’s recovery code.</string>
+    <string name="git_outcome_secure_ready">Secure snippets are ready on this device.</string>
+    <string name="git_outcome_secure_locked">Secure snippets are still locked on this device.</string>
+    <string name="git_outcome_keys_replaced">Keys replaced. Reconnect your other devices with the new recovery code.</string>
+    <string name="git_outcome_removed">Removed from this device.</string>
+
+    <!-- Decisions (§4) -->
+    <string name="git_foreign_branch_title">This Branch Has Other Files</string>
+    <string name="git_foreign_branch_message">This branch already has files, such as a README. Snippets can use its own branch in this repository instead.</string>
+    <string name="git_foreign_branch_confirm">Use Branch “%1$s”</string>
+    <string name="git_mode_title">Create a Snippets Library Here?</string>
+    <string name="git_mode_message">This branch is empty. Snippets will create an encrypted library here and show you a recovery code to save.</string>
+    <string name="git_mode_create">Create Library</string>
+    <string name="git_mode_plain">Plain Text Instead…</string>
+    <string name="git_plain_confirm_title">Create a Plain-Text Library?</string>
+    <string name="git_plain_confirm_message">Ordinary snippets become Markdown files that the host and anyone with access to the repository can read. They stay in its history even after you delete them, and you can’t change this later. Secure snippets stay encrypted.</string>
+    <string name="git_plain_confirm_create">Create Plain-Text Library</string>
+    <string name="git_public_title">This Repository Is Public</string>
+    <string name="git_public_message">This repository is public. Anyone on the internet could read plain-text snippets. Make it private, or create an encrypted library.</string>
+    <string name="git_visibility_unknown_title">Couldn’t Check the Repository</string>
+    <string name="git_visibility_unknown_message">Snippets couldn’t check whether this repository is private. Create a plain-text library only if it is private: anyone who can read the repository can read your ordinary snippets.</string>
+    <string name="git_visibility_unknown_confirm">It’s Private</string>
+    <string name="git_join_plain_title">Join a Plain-Text Library?</string>
+    <string name="git_join_plain_message">This device’s ordinary snippets will be readable by anyone with access to the repository, and stay in its history. Secure snippets stay encrypted.</string>
+    <string name="git_join_plain_confirm">Join</string>
+    <string name="git_replacement_title">Reconnect to This Repository?</string>
+    <string name="git_replacement_message">This library’s keys were replaced on another device, or a new library was created in this repository. Reconnecting merges this device’s snippets into it. Nothing on this device is deleted.</string>
+    <string name="git_replacement_confirm">Reconnect and Merge</string>
+
+    <!-- Host key (§5) -->
+    <string name="git_host_key_title">Trust This SSH Host?</string>
+    <string name="git_host_key_changed_title">SSH Host Key Changed</string>
+    <string name="git_host_key_published">This device hasn’t connected to %1$s before. Its host key matches the one %2$s publishes:</string>
+    <string name="git_host_key_new">This device hasn’t connected to %1$s before. Its host key fingerprint is:</string>
+    <string name="git_host_key_changed">%1$s presented a different key than the one this device trusted:</string>
+    <string name="git_host_key_lost_published">This device’s list of trusted hosts was damaged, so Snippets can’t tell whether you have trusted %1$s before. Its host key matches the one %2$s publishes:</string>
+    <string name="git_host_key_lost_new">This device’s list of trusted hosts was damaged, so Snippets can’t tell whether you have trusted %1$s before, or whether its key has changed since. Its host key fingerprint is:</string>
+    <string name="git_host_key_type">%1$s key</string>
+    <string name="git_host_key_match">Matches the fingerprint %1$s publishes.</string>
+    <string name="git_host_key_new_note">Trust it only if it matches the fingerprint the host publishes.</string>
+    <string name="git_host_key_presented">Presented now</string>
+    <string name="git_host_key_previous">Previously trusted</string>
+    <string name="git_host_key_changed_note">This happens when a host replaces its key, but it can also mean someone is intercepting the connection. Continue only if the host announced a new key with this fingerprint.</string>
+    <string name="git_host_key_trust">Trust</string>
+    <string name="git_host_key_trust_new">Trust New Key</string>
+    <string name="git_host_unnamed">The host</string>
+
+    <!-- Code entry (§6) -->
+    <string name="git_code_entry_title">Enter the Recovery Code</string>
+    <string name="git_code_entry_body">Enter this library’s newest recovery code.</string>
+    <string name="git_code_entry_where">It was shown when the library was created, or under New Recovery Code on a connected device.</string>
+    <string name="git_code_entry_caption">Recovery code</string>
+    <string name="git_code_entry_placeholder" translatable="false">XXXX-XXXX-XXXX-…</string>
+    <string name="git_code_entry_submit">Continue</string>
+
+    <!-- Code display (§7) -->
+    <string name="git_code_show_title">Recovery Code</string>
+    <string name="git_code_show_heading">Save Your Recovery Code</string>
+    <string name="git_code_show_body">This code opens your library on a new device, secure snippets included. Snippets can’t show it again. Store it in your password manager.</string>
+    <string name="git_code_show_note">If you lose it, a connected device can create a new one.</string>
+    <string name="git_code_show_copied">Copied. It clears from the clipboard in 2 minutes.</string>
+    <string name="git_code_show_done">Done, I’ve Saved It</string>
+    <string name="git_code_show_leave">Snippets can’t show this recovery code again. Without it, a new device can’t open this library.</string>
+    <string name="git_connection_lost_title">Connection Details Lost</string>
+    <string name="git_connection_lost_message">Snippets can’t read which repository this device was connected to. Your snippets and the repository are unchanged. Enter the address and the token again, then tap Connect.</string>
+    <string name="git_code_not_shown_title">Recovery Code Not Shown</string>
+    <string name="git_code_not_shown_message">The recovery code could not be shown. Create a new one from this screen.</string>
+
+    <!-- Connected library (§8) -->
+    <string name="git_connected_header">Connected Library</string>
+    <string name="git_summary_title">%1$s · %2$s</string>
+    <string name="git_summary_encrypted_https">Encrypted · HTTPS</string>
+    <string name="git_summary_encrypted_ssh">Encrypted · SSH</string>
+    <string name="git_summary_plain_https">Plain text · HTTPS</string>
+    <string name="git_summary_plain_ssh">Plain text · SSH</string>
+    <string name="git_attention_no_key">This device can’t open the library. Tap Reconnect and enter the recovery code.</string>
+    <string name="git_attention_no_token">Access token missing. Enter it below and tap Update.</string>
+    <string name="git_attention_secure_setup">Secure snippets: not set up on this device.</string>
+    <string name="git_attention_secure_locked">Secure snippets: locked. This device needs the recovery code.</string>
+    <string name="git_not_syncing_yet">Not syncing with it yet: tap Switch and Sync.</string>
+    <string name="git_row_reconnect">Reconnect…</string>
+    <string name="git_row_secure_setup">Set Up Secure Snippets…</string>
+    <string name="git_row_new_code">New Recovery Code…</string>
+    <string name="git_row_new_code_detail">For a lost code.</string>
+    <string name="git_row_replace_keys">Replace Keys…</string>
+    <string name="git_row_replace_keys_detail">For a leaked code or a lost device.</string>
+    <string name="git_row_change">Change Address or Token…</string>
+    <string name="git_row_change_address">Change Address…</string>
+    <string name="git_row_change_hide">Hide Connection Details</string>
+    <string name="git_change_header">Change Connection</string>
+    <string name="git_row_remove">Remove from This Device…</string>
+    <string name="git_row_remove_blocked">Turn off sync first.</string>
+    <string name="git_row_remove_blocked_switch">Switch sync away from Git first.</string>
+
+    <string name="git_new_code_title">Create a New Recovery Code?</string>
+    <string name="git_new_code_message_active">The old code stops working in Snippets. If it may have leaked, use Replace Keys instead.</string>
+    <string name="git_new_code_message_inactive">The old code stops working in Snippets. If it may have leaked, switch sync to this library and use Replace Keys instead.</string>
+    <string name="git_new_code_confirm">Create Code</string>
+    <string name="git_replace_keys_title">Replace This Library’s Keys?</string>
+    <string name="git_replace_keys_message">Your other devices stop syncing until you reconnect each one with the new recovery code. Sync them first if you can.</string>
+    <string name="git_replace_keys_history">The old code still opens earlier versions in the repository’s history. If it may have leaked, also change the passwords you keep in secure snippets.</string>
+    <string name="git_replace_keys_confirm">Replace Keys</string>
+    <string name="git_remove_title">Remove the Repository from This Device?</string>
+    <string name="git_remove_message">Nothing in the repository is deleted. You can reconnect later without the recovery code.</string>
+    <string name="git_remove_message_no_key">Nothing in the repository is deleted. To connect again you need the library’s recovery code: this device doesn’t have its key.</string>
+    <string name="git_remove_confirm">Remove</string>
+
+    <!-- Setup failures (§9): actions, titles, messages -->
+    <string name="git_action_try_again">Try Again</string>
+    <string name="git_action_enter_token">Enter a New Token</string>
+    <string name="git_action_edit_address">Edit Address</string>
+    <string name="git_action_check_again">Check Again</string>
+    <string name="git_action_enter_code">Enter Recovery Code</string>
+    <string name="git_action_review_host_key">Review Host Key</string>
+
+    <string name="git_error_title_connect">Couldn’t Connect the Repository</string>
+    <string name="git_error_title_new_code">Couldn’t Create a Recovery Code</string>
+    <string name="git_error_title_replace_keys">Couldn’t Replace the Keys</string>
+    <string name="git_error_title_secure_setup">Couldn’t Set Up Secure Snippets</string>
+    <string name="git_error_title_remove">Couldn’t Remove the Repository</string>
+
+    <string name="git_error_title_authentication">Access Token Refused</string>
+    <string name="git_error_title_repository_not_found">Repository Not Found</string>
+    <string name="git_error_title_unsupported_server">Not a Usable Git Repository</string>
+    <string name="git_error_title_unreachable">Couldn’t Reach the Git Host</string>
+    <string name="git_error_title_rate_limited">The Git Host Is Limiting Requests</string>
+    <string name="git_error_title_push_rejected">The Git Host Refused the Change</string>
+    <string name="git_error_title_refused">The Git Host Refused the Request</string>
+    <string name="git_error_title_push_too_large">Upload Too Large</string>
+    <string name="git_error_title_not_a_library">No Snippets Library Here</string>
+    <string name="git_error_title_library_exists">A Library Was Just Created Here</string>
+    <string name="git_error_title_library_changed">The Repository Changed</string>
+    <string name="git_error_title_recovery_code_required">Recovery Code Needed</string>
+    <string name="git_error_title_recovery_unavailable">This Library Has No Recovery Code</string>
+    <string name="git_error_title_key_unavailable">Library Key Missing</string>
+    <string name="git_error_title_not_configured">No Repository Connected</string>
+    <string name="git_error_title_created_but_not_saved">Library Created, Connection Not Saved</string>
+    <string name="git_error_title_creation_uncertain">Couldn’t Confirm the Library Was Created</string>
+    <string name="git_error_title_other_library_active">Git Is Syncing with Another Library</string>
+    <string name="git_error_title_busy">Sync Is Busy</string>
+    <string name="git_error_title_switch_in_progress">A Switch Has Not Finished</string>
+    <string name="git_error_title_save_failed">Couldn’t Save the Repository Settings</string>
+    <string name="git_error_title_remove_while_active">Git Is in Use</string>
+    <string name="git_error_title_ssh_host_key_unknown">SSH Host Not Trusted Yet</string>
+    <string name="git_error_title_ssh_permission_denied">SSH Key Not Accepted</string>
+    <string name="git_error_title_ssh_incompatible">SSH Settings Not Supported</string>
+    <string name="git_error_title_ssh_no_git">SSH Login Without Git</string>
+    <string name="git_error_title_ssh_unavailable">SSH Isn’t Available</string>
+    <string name="git_error_title_different_vault">Secure Snippets Use a Different Key</string>
+    <string name="git_error_title_vault_key_unavailable">Secure Snippets Aren’t Open on This Device</string>
+    <string name="git_error_title_vault_authentication">Couldn’t Confirm It’s You</string>
+    <string name="git_error_title_vault_unavailable">Secure-Snippet Key File Unreadable</string>
+    <string name="git_error_title_local_vault_unreadable">Secure Snippets Can’t Be Read</string>
+    <string name="git_error_title_vault_held_elsewhere">Another Device Holds the Key</string>
+    <string name="git_error_title_sync_before_secure_setup">Sync with This Library First</string>
+    <string name="git_error_title_sync_before_rotation">Sync Before Replacing Keys</string>
+    <string name="git_error_title_held_records">Not Everything Can Sync</string>
+    <string name="git_error_title_pending_secure_conflicts">A Secure Snippet Has an Unresolved Conflict</string>
+    <string name="git_error_title_rotated_but_not_saved">Keys Replaced, This Device Not Updated</string>
+    <string name="git_error_title_rotation_uncertain">Couldn’t Confirm the Keys Were Replaced</string>
+
+    <string name="git_error_invalid_url">Enter the repository’s address, for example https://github.com/you/snippets-library or git@github.com:you/snippets-library.git.</string>
+    <string name="git_error_invalid_branch">Enter a valid branch name, such as main.</string>
+    <string name="git_error_invalid_username">Enter your account name on this Git host as the user name.</string>
+    <string name="git_error_missing_token">Enter an access token with read and write access to the repository’s contents.</string>
+    <string name="git_error_authentication">The Git host didn’t accept the access token. It may have expired, or it can’t write to this repository. Enter a new token.</string>
+    <string name="git_error_repository_not_found">Repository not found. Check the address, and that the token or SSH key can see this private repository.</string>
+    <string name="git_error_unsupported_server">This address isn’t a git repository Snippets can use. Check that you copied the clone address.</string>
+    <string name="git_error_unreachable">Couldn’t reach the Git host. Check the address and your connection, then try again.</string>
+    <string name="git_error_rate_limited">The Git host is limiting requests. Try again shortly.</string>
+    <string name="git_error_push_rejected">The Git host refused the change. Check that the branch is not protected and that the token or SSH key can write to it.</string>
+    <string name="git_error_refused">The Git host refused the request.</string>
+    <string name="git_error_push_too_large">The Git host refused the upload as too large. If a proxy sits in front of it, raise its request size limit (for example nginx client_max_body_size).</string>
+    <string name="git_error_not_a_library">This branch does not hold a Snippets library.</string>
+    <string name="git_error_library_exists">Another device created a Snippets library in this repository a moment ago. Connect to it instead.</string>
+    <string name="git_error_library_changed">The repository changed while connecting. Check it again.</string>
+    <string name="git_error_recovery_code_required">Enter this library’s recovery code. It was shown when the library was created.</string>
+    <string name="git_error_invalid_recovery_code">That is not a valid recovery code. Check it for typos.</string>
+    <string name="git_error_incorrect_recovery_code">That recovery code does not open this library.</string>
+    <string name="git_error_recovery_unavailable">This library has no recovery code. Connect from a device that already has its key.</string>
+    <string name="git_error_key_unavailable">This device does not have the library’s key.</string>
+    <string name="git_error_not_configured">No Git repository is connected on this device.</string>
+    <string name="git_error_created_but_not_saved">The library was created, but this device could not save the connection. Keep the recovery code, then tap Connect again.</string>
+    <string name="git_error_creation_uncertain">Snippets couldn’t confirm whether the library was created. Keep the recovery code: if the library exists, it opens it. Then tap Connect again.</string>
+    <string name="git_error_other_library_active">Git is syncing with %1$s. To use a different repository or library, turn off sync first, then connect it here.</string>
+    <string name="git_error_other_library_active_switch">Git is syncing with %1$s. To use a different repository or library, switch sync to another provider first, then connect it here.</string>
+    <string name="git_error_busy">Sync is busy with another account change. Try again in a moment.</string>
+    <string name="git_error_switch_in_progress">A switch to or from Git has not finished yet. Use Sync Now until it completes, then change the repository.</string>
+    <string name="git_error_save_failed">This device could not save the repository settings. Try again.</string>
+    <string name="git_error_remove_while_active">Git is in use. Turn off sync before removing the repository.</string>
+    <string name="git_error_remove_while_active_switch">Git is in use. Switch sync to another provider before removing the repository.</string>
+    <string name="git_error_ssh_host_key_unknown">This device hasn’t connected to %1$s before. Confirm its host key fingerprint to continue.</string>
+    <string name="git_error_ssh_host_key_changed">The SSH host key for %1$s is different from the one this device trusted. This can mean the host changed its key, or that someone is intercepting the connection.</string>
+    <string name="git_error_ssh_permission_denied">%1$s didn’t accept this device’s SSH key, or the key can’t write to this repository. Add the key shown above to the repository with write access, or to your account.</string>
+    <string name="git_error_ssh_incompatible">%1$s offers SSH settings this device can’t use. Use the repository’s https:// address instead.</string>
+    <string name="git_error_ssh_no_git">%1$s accepted the SSH login but doesn’t run git for it. Check the address, or use the repository’s https:// address.</string>
+    <string name="git_error_ssh_unavailable">SSH isn’t available in this version of Snippets. Use the repository’s https:// address.</string>
+    <plurals name="git_error_different_vault">
+        <item quantity="one">This device has %1$d secure snippet protected by a different key than this library’s. Turn it into an ordinary snippet or delete it, choose Remove Secure Snippets from This Device in Settings, then connect again.</item>
+        <item quantity="other">This device has %1$d secure snippets protected by a different key than this library’s. Turn them into ordinary snippets or delete them, choose Remove Secure Snippets from This Device in Settings, then connect again.</item>
+    </plurals>
+    <string name="git_error_different_vault_none">This device has synced secure snippets under a different key than this library’s. To use the library’s, choose Remove Secure Snippets from This Device in Settings, then connect again.</string>
+    <string name="git_error_vault_key_unavailable">This device can’t open its secure snippets yet, so a code made here wouldn’t open them either. Use Set Up Secure Snippets first, or do this on a device that can open them.</string>
+    <string name="git_error_vault_authentication">Snippets couldn’t confirm it’s you, so your secure snippets were left as they are. Nothing was changed.</string>
+    <string name="git_error_vault_unavailable">This library’s secure-snippet key file can’t be read. Update Snippets on this device, or create a new recovery code on a device that can open the secure snippets.</string>
+    <string name="git_error_local_vault_unreadable">Secure snippets on this device can’t be read, so nothing was changed. Check Secure Snippets in Settings.</string>
+    <string name="git_error_incorrect_vault_recovery_code">That recovery code does not open this library’s secure snippets. If the code was replaced, enter the newest one.</string>
+    <string name="git_error_vault_held_elsewhere">Another device holds the key to this library’s secure snippets. Update Snippets on that device, create a new recovery code there, then enter that code here.</string>
+    <string name="git_error_sync_before_secure_setup">Switch sync to this Git library and let it finish syncing, then set up secure snippets.</string>
+    <string name="git_error_sync_before_rotation">Keys can be replaced only while Git sync is on and up to date. Use Sync Now, fix anything it reports, then try again.</string>
+    <plurals name="git_error_held_records">
+        <item quantity="one">%d snippet is too large to sync and stays on this device. Shorten or delete it, then try again.</item>
+        <item quantity="other">%d snippets are too large to sync and stay on this device. Shorten or delete them, then try again.</item>
+    </plurals>
+    <string name="git_error_pending_secure_conflicts">A secure snippet on this device still has an unresolved sync conflict, so its key can’t be replaced yet. Unlock your secure snippets and use Sync Now, then try again. If sync can’t run, choose Remove Secure Snippets from This Device in Settings, then connect again.</string>
+    <string name="git_error_rotated_but_not_saved">The repository now uses the new keys, but this device could not finish switching to them. Keep the new recovery code, then tap Reconnect.</string>
+    <string name="git_error_rotation_uncertain">Snippets couldn’t confirm whether the keys were replaced. Keep the new recovery code: if the library asks for one, this is it. Use Sync Now; if it asks you to reconnect, tap Reconnect.</string>
+
+    <!-- What stopped sync with the library (§10); the details are in strings_sync.xml -->
+    <string name="git_runtime_sentence">%1$s.</string>
+    <string name="git_runtime_title_token_missing">Access Token Missing</string>
+    <string name="git_runtime_title_host_not_trusted">SSH Host Not Trusted</string>
+    <string name="git_runtime_title_replaced">The Library Was Replaced</string>
+    <string name="git_runtime_title_no_library">The Branch Has No Library</string>
+    <string name="git_runtime_title_not_a_library">Not a Snippets Library</string>
+    <string name="git_runtime_title_update">Update Snippets to Sync</string>
+    <string name="git_runtime_title_push_rejected">The Git Host Refused the Update</string>
+    <string name="git_runtime_title_repository_too_large">Repository Too Large</string>
+    <string name="git_runtime_title_mode_changed">The Library’s Storage Mode Changed</string>
+    <string name="git_runtime_title_record_too_large">One Snippet Is Too Large</string>
+    <string name="git_runtime_title_rejected">Sync Couldn’t Apply a Change</string>
+</resources>

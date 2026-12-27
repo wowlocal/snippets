@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings (screens-settings-data.md §1, §2, §7, §12 to §14; screens-secure.md §7, §8). -->
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_search_placeholder">Search Settings</string>
+    <string name="settings_search_header">Search Results</string>
+    <string name="settings_search_empty">No settings match “%1$s”.</string>
+    <string name="settings_section_library">Library</string>
+    <string name="settings_section_general">General</string>
+    <string name="settings_section_support">Support</string>
+    <string name="settings_sync">Sync</string>
+    <string name="settings_secure">Secure Snippets</string>
+    <string name="settings_backup">Backup</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_about">About</string>
+
+    <!-- Live supporting texts of the list -->
+    <string name="settings_secure_not_set_up">Not set up</string>
+    <string name="settings_secure_locked">Locked</string>
+    <string name="settings_secure_unlocked">Unlocked</string>
+    <string name="settings_backup_detail">Import, export, encrypted backup</string>
+    <string name="settings_appearance_detail">%1$s theme · %2$s</string>
+    <string name="settings_colors_snippets">Snippets colors</string>
+    <string name="settings_colors_wallpaper">Wallpaper colors</string>
+    <plurals name="diagnostics_files">
+        <item quantity="one">%1$d file, %2$s</item>
+        <item quantity="other">%1$d files, %2$s</item>
+    </plurals>
+    <string name="size_bytes">%1$d B</string>
+    <string name="size_kilobytes">%1$s kB</string>
+    <string name="size_megabytes">%1$s MB</string>
+
+    <!-- Search titles that differ from the row they lead to -->
+    <string name="settings_search_provider">Sync Provider</string>
+    <string name="settings_search_git">Git Repository</string>
+    <!-- Only in builds with Snippets Cloud. -->
+    <string name="settings_search_cloud">Cloud Account</string>
+    <string name="settings_search_sync_library">Sync This Library</string>
+    <string name="settings_search_sync_status">Sync Status</string>
+    <string name="settings_search_sync_now">Sync Now</string>
+    <string name="settings_search_sync_recovery">Sync Recovery</string>
+    <string name="settings_search_vault_setup">Set Up Secure Snippets</string>
+    <string name="settings_search_export_logs">Export Logs</string>
+    <string name="settings_search_delete_logs">Delete Logs</string>
+    <string name="settings_search_version">Version and Build</string>
+    <string name="settings_search_project">Project and License</string>
+
+    <!-- Secure Snippets -->
+    <string name="vault_status_title">Secure Snippets Status</string>
+    <string name="vault_status_none">Not set up. Make any snippet secure to create your encrypted vault.</string>
+    <string name="vault_status_none_icloud">Not set up. Secure snippets have to be set up on your Apple device first.</string>
+    <string name="vault_status_unlocked">Unlocked for this session. Copying a secure snippet still asks every time.</string>
+    <string name="vault_status_locked">Locked. Secure snippets stay encrypted until you authenticate.</string>
+    <string name="vault_status_no_screen_lock">A screen lock is required. Set one in system settings.</string>
+    <string name="vault_status_unreadable">The secure vault could not be read. It is preserved.</string>
+    <string name="vault_key_storage_title">Key Storage</string>
+    <string name="vault_key_storage_local">Stored on this device, protected by Android Keystore. It is not backed up and is removed when Snippets is uninstalled. A recovery key lets you restore it.</string>
+    <string name="vault_key_storage_git">Stored on this device, protected by Android Keystore. Other devices open this vault with your Git library’s recovery code.</string>
+    <string name="vault_key_storage_icloud">Stored on this device, protected by Android Keystore. Your Apple devices open the same vault.</string>
+    <string name="vault_key_storage_none">No vault key on this device yet.</string>
+    <string name="vault_git_setup">Set Up Secure Snippets…</string>
+    <string name="vault_git_setup_detail">This library has its own vault. Set it up in the Git repository screen.</string>
+    <string name="vault_icloud_setup_detail">The vault comes from your Apple device. Link this device again with a new code.</string>
+    <string name="vault_git_recovery">Recovery</string>
+    <string name="vault_git_recovery_detail">This vault belongs to your Git library. Its recovery code is managed in Sync.</string>
+    <string name="vault_lock_now">Lock Now</string>
+    <string name="vault_already_locked">Already locked.</string>
+    <string name="vault_locked_snackbar">Secure snippets locked.</string>
+    <string name="vault_add_recovery_key">Add Recovery Key</string>
+    <string name="vault_add_recovery_key_detail">Create the offline recovery key this vault does not have yet.</string>
+    <string name="vault_recovery_added">Recovery key added.</string>
+    <string name="vault_restore">Restore with Recovery Key</string>
+    <string name="vault_restored">Vault key restored.</string>
+    <string name="vault_remove">Remove Secure Snippets from This Device</string>
+    <string name="vault_remove_detail">This also removes the vault key stored on this device.</string>
+    <string name="vault_remove_title">Remove Secure Snippets?</string>
+    <string name="vault_remove_message">This removes every secure snippet stored on this device. This action cannot be undone.</string>
+    <string name="vault_remove_confirm">Remove</string>
+    <string name="vault_removed">Secure snippets removed from this device.</string>
+    <string name="vault_fact_locking">Locking</string>
+    <string name="vault_fact_locking_text">Revealed content locks after 5 minutes without use, after 30 minutes, and when you leave the app.</string>
+    <string name="vault_fact_copying">Copying</string>
+    <string name="vault_fact_copying_text">Copying a secure snippet asks every time. The clipboard entry is marked sensitive and cleared after 60 seconds.</string>
+    <string name="vault_fact_screen">Screen</string>
+    <string name="vault_fact_screen_text">Revealed content, recovery keys and recovery codes do not appear in screenshots, screen recordings or the recent-apps preview. Revealed content is not available to accessibility services.</string>
+    <string name="vault_error_add_title">Couldn’t Add Recovery Key</string>
+    <string name="vault_error_add_lost">The recovery key could not be shown, so it was not added. Try again.</string>
+    <string name="vault_error_restore_title">Couldn’t Restore Vault Key</string>
+    <string name="vault_error_remove_title">Couldn’t Remove Secure Snippets</string>
+
+    <!-- secure/restore -->
+    <string name="restore_title">Restore Vault Key</string>
+    <string name="restore_body">Enter the recovery key created when Secure Snippets was set up. It is checked on this device and not sent anywhere.</string>
+    <string name="restore_caption">Recovery key</string>
+    <string name="restore_placeholder">XXXX-XXXX-XXXX-…</string>
+    <string name="restore_submit">Restore</string>
+
+    <!-- Backup -->
+    <string name="backup_import">Import Library</string>
+    <string name="backup_import_detail">Add snippets from a JSON library or restore an encrypted archive.</string>
+    <string name="backup_export">Export for Sharing</string>
+    <string name="backup_export_detail">Create a readable JSON copy of the library.</string>
+    <string name="backup_encrypted">Export Encrypted Backup</string>
+    <string name="backup_encrypted_detail">Create a password-protected archive.</string>
+    <string name="backup_footer">Exports for sharing are readable JSON. Use an encrypted backup for safekeeping.</string>
+
+    <!-- Appearance -->
+    <string name="appearance_theme">Theme</string>
+    <string name="appearance_theme_system">System</string>
+    <string name="appearance_theme_light">Light</string>
+    <string name="appearance_theme_dark">Dark</string>
+    <string name="appearance_dynamic">Use Wallpaper Colors</string>
+    <string name="appearance_dynamic_detail">Use this device’s Material You palette instead of the Snippets colors. Tag, secure and warning colors do not change.</string>
+
+    <!-- Diagnostics. The privacy notice lists what `core.diagnostics` can write; change both together. -->
+    <string name="diagnostics_logs">Persistent Logs</string>
+    <string name="diagnostics_logs_detail">%1$s. Kept for up to 14 days.</string>
+    <string name="diagnostics_unavailable">The diagnostics folder is unavailable.</string>
+    <string name="diagnostics_export">Export Diagnostic Logs</string>
+    <string name="diagnostics_privacy">Plaintext JSON Lines. Operation counts and durations, sync states and failure codes, authentication and copy outcomes, text-action outcomes, and secure-snippet keywords may be included; bodies, clipboard contents, selected text, names, tags, IDs, paths, repository addresses, account keys, account IDs, tokens, recovery codes, keys and ciphertext are excluded.</string>
+    <string name="diagnostics_export_title">Export Diagnostic Logs?</string>
+    <string name="diagnostics_export_read">Read the file before you send it to anyone.</string>
+    <string name="diagnostics_export_confirm">Export</string>
+    <string name="diagnostics_exported">Diagnostic logs exported.</string>
+    <string name="diagnostics_delete">Delete Diagnostic Logs</string>
+    <string name="diagnostics_delete_title">Delete Diagnostic Logs?</string>
+    <string name="diagnostics_delete_message">This permanently removes retained diagnostics from this device.</string>
+    <string name="diagnostics_delete_confirm">Delete Logs</string>
+    <string name="diagnostics_deleted">Diagnostic logs deleted.</string>
+    <string name="diagnostics_error_export_title">Couldn’t Export Diagnostics</string>
+    <string name="diagnostics_error_delete_title">Couldn’t Delete Diagnostics</string>
+    <string name="diagnostics_error_invalid">A retained log contains something this version of Snippets does not recognize. Nothing was exported. Delete the logs to start over.</string>
+    <string name="diagnostics_error_too_large">The retained logs are too large for one export.</string>
+
+    <!-- About -->
+    <string name="about_version">Version %1$s (%2$d)</string>
+    <string name="about_version_copy">Snippets %1$s (%2$d) · Android %3$s</string>
+    <string name="about_version_copy_label">copy version</string>
+    <string name="about_version_copied">Copied version.</string>
+    <string name="about_github">View on GitHub</string>
+    <string name="about_github_detail">Source code, releases, and issue tracker</string>
+    <string name="about_license">MIT License</string>
+    <string name="about_license_detail">Open-source license</string>
+    <string name="about_notices">Open-Source Notices</string>
+    <string name="about_notices_detail">Licenses of the libraries and fonts in this app</string>
+    <string name="notices_license">%1$s. %2$s</string>
+    <string name="notices_expanded">expanded</string>
+    <string name="notices_collapsed">collapsed</string>
+</resources>

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Import, export and encrypted backup (screens-settings-data.md §8 to §11, screens-system.md §4). -->
+<resources>
+    <string name="action_discard">Discard</string>
+    <string name="action_share">Share</string>
+
+    <!-- Progress notes and results -->
+    <string name="transfer_reading">Reading import…</string>
+    <string name="transfer_preparing_backup">Preparing encrypted backup…</string>
+    <string name="transfer_opening_backup">Opening encrypted backup…</string>
+    <plurals name="transfer_imported">
+        <item quantity="one">Imported %d snippet.</item>
+        <item quantity="other">Imported %d snippets.</item>
+    </plurals>
+    <plurals name="transfer_exported">
+        <item quantity="one">Exported %d ordinary snippet. Secure snippets are excluded.</item>
+        <item quantity="other">Exported %d ordinary snippets. Secure snippets are excluded.</item>
+    </plurals>
+    <string name="transfer_backup_saved">Backup contains %1$d ordinary and %2$d secure snippets.</string>
+    <!-- The quantity is the number the noun follows. -->
+    <plurals name="transfer_imported_backup">
+        <item quantity="one">Imported %1$d ordinary and %2$d secure snippet.</item>
+        <item quantity="other">Imported %1$d ordinary and %2$d secure snippets.</item>
+    </plurals>
+    <plurals name="transfer_recovered_json">
+        <item quantity="one">Installed %d snippet as the recovery candidate. Review Sync and choose Check Again.</item>
+        <item quantity="other">Installed %d snippets as the recovery candidate. Review Sync and choose Check Again.</item>
+    </plurals>
+    <plurals name="transfer_recovered_backup">
+        <item quantity="one">Installed encrypted recovery with %1$d ordinary and %2$d secure snippet. Review Sync and choose Check Again.</item>
+        <item quantity="other">Installed encrypted recovery with %1$d ordinary and %2$d secure snippets. Review Sync and choose Check Again.</item>
+    </plurals>
+
+    <!-- Dialogs -->
+    <string name="transfer_raycast_title">Raycast Keywords</string>
+    <string name="transfer_raycast_message">Some imported keywords begin with !. Keep it as part of each keyword?</string>
+    <string name="transfer_raycast_remove">Remove !</string>
+    <string name="transfer_raycast_keep">Keep !</string>
+    <string name="transfer_document_title">Import Snippets from This File?</string>
+    <plurals name="transfer_document_message">
+        <item quantity="one">“%1$s” contains %2$d snippet. It is merged into your library by ID, then by keyword. Nothing is deleted.</item>
+        <item quantity="other">“%1$s” contains %2$d snippets. They are merged into your library by ID, then by keyword. Nothing is deleted.</item>
+    </plurals>
+    <string name="transfer_document_confirm">Import</string>
+    <string name="transfer_recover_json_title">Replace the Quarantined Library?</string>
+    <plurals name="transfer_recover_json_message">
+        <item quantity="one">The selected file contains %d ordinary snippet. It will completely replace the unreadable ordinary-snippet library. Use only a complete Snippets JSON export—a partial or Raycast export can omit data. Secure snippets are unchanged, and the unreadable file is preserved. Sync stays paused until you review it and choose Check Again.</item>
+        <item quantity="other">The selected file contains %d ordinary snippets. It will completely replace the unreadable ordinary-snippet library. Use only a complete Snippets JSON export—a partial or Raycast export can omit data. Secure snippets are unchanged, and the unreadable file is preserved. Sync stays paused until you review it and choose Check Again.</item>
+    </plurals>
+    <string name="transfer_recover_json_confirm">Use Complete Export</string>
+    <string name="transfer_recover_backup_title">Restore the Quarantined Library from This Backup?</string>
+    <plurals name="transfer_recover_backup_message">
+        <item quantity="one">The authenticated backup contains %1$d ordinary and %2$d secure snippet. Its ordinary library will completely replace the quarantined recovery candidate; compatible secure snippets will be restored in the same transaction. Whatever is left of the original remains preserved, and Sync stays paused until you choose Check Again.</item>
+        <item quantity="other">The authenticated backup contains %1$d ordinary and %2$d secure snippets. Its ordinary library will completely replace the quarantined recovery candidate; compatible secure snippets will be restored in the same transaction. Whatever is left of the original remains preserved, and Sync stays paused until you choose Check Again.</item>
+    </plurals>
+    <string name="transfer_recover_backup_confirm">Restore Encrypted Backup</string>
+
+    <!-- backup/new-password -->
+    <string name="backup_new_title">Protect Encrypted Backup</string>
+    <string name="backup_new_body_secure">This private backup includes secure snippets. Use a unique password of at least 12 characters and save it in a password manager; Snippets cannot recover it.</string>
+    <string name="backup_new_body">Use a unique password of at least 12 characters and save it in a password manager. Snippets cannot recover it.</string>
+    <string name="backup_password_caption">Backup password</string>
+    <string name="backup_confirm_caption">Confirm password</string>
+    <string name="backup_password_rule">At least 12 characters.</string>
+    <string name="backup_mismatch">The passwords do not match.</string>
+    <string name="backup_new_submit">Create Backup</string>
+
+    <!-- backup/open-password -->
+    <string name="backup_open_title">Open Encrypted Backup</string>
+    <string name="backup_open_body">Enter the password used when this backup was created.</string>
+    <string name="backup_open_submit">Open Backup</string>
+
+    <!-- Errors -->
+    <string name="transfer_error_import_title">Couldn’t Import Snippets</string>
+    <string name="transfer_error_export_title">Couldn’t Export Snippets</string>
+    <string name="transfer_error_backup_title">Couldn’t Create Encrypted Backup</string>
+    <string name="transfer_error_open_backup_title">Couldn’t Import Encrypted Backup</string>
+    <string name="transfer_error_recover_title">Couldn’t Recover Library</string>
+    <string name="transfer_error_unreadable">The selected file could not be read.</string>
+    <string name="transfer_error_format">Unsupported file format. Expected JSON exported from Snippets or Raycast.</string>
+    <string name="transfer_error_too_large">The selected file is too large. The maximum supported size is %1$s.</string>
+    <string name="transfer_size_mb">%1$d MB</string>
+    <string name="transfer_error_write">The document could not be written. Nothing was exported.</string>
+    <string name="transfer_error_wrong_password">That password does not unlock this backup.</string>
+    <string name="transfer_error_not_a_backup">This is not a Snippets encrypted backup.</string>
+    <string name="transfer_error_backup_version">This backup uses format version %1$d, which this version of Snippets cannot read.</string>
+    <string name="transfer_error_damaged">The backup is damaged or has been modified. Nothing was imported.</string>
+    <string name="transfer_error_other_vault">This backup belongs to a different secure-snippet vault. Import it into a fresh Snippets library or a device already using the same vault.</string>
+    <string name="transfer_error_other_keys">The backup and this device have different keys for the same secure-snippet vault. Nothing was imported.</string>
+    <string name="transfer_error_backup_quarantined">A new all-library backup cannot be created while the ordinary snippet library is missing or unreadable. You can still restore an existing encrypted backup, or use a complete Snippets JSON export.</string>
+
+    <!-- Import conflicts (SnippetStore.swift, BackupMerge) -->
+    <string name="error_import_empty">The selected file does not contain any snippets.</string>
+    <string name="error_recovery_not_required">The library no longer needs recovery. Import the file again to merge it normally.</string>
+    <string name="error_import_conflict">Import conflict: %1$s</string>
+    <string name="error_import_conflicts">Import conflicts:</string>
+    <string name="error_import_conflict_item">• %1$s</string>
+    <string name="import_conflict_duplicate_id">The file contains “%1$s” and “%2$s” with the same ID.</string>
+    <string name="import_conflict_duplicate_keyword">The file uses keyword \\%1$s for both “%2$s” and “%3$s”.</string>
+    <string name="import_conflict_id_secure">“%1$s” has the same ID as a secure snippet. Importing it would create a plaintext copy of something you chose to encrypt.</string>
+    <string name="import_conflict_keyword_secure">“%1$s” uses keyword \\%2$s, which belongs to the secure snippet “%3$s”.</string>
+    <string name="import_conflict_keyword_taken">“%1$s” matches the existing ID of “%2$s”, but keyword \\%3$s belongs to “%4$s”.</string>
+    <string name="import_conflict_secure_id">The secure snippet “%1$s” has the same ID as the ordinary snippet “%2$s”.</string>
+    <string name="import_conflict_belongs_to_secure">Keyword \\%1$s belongs to the secure snippet “%2$s”.</string>
+    <string name="import_conflict_belongs_to_ordinary">Keyword \\%1$s belongs to the ordinary snippet “%2$s”.</string>
+    <string name="import_conflict_secure_keyword">The secure snippet “%1$s” uses keyword \\%2$s, which belongs to “%3$s”.</string>
+</resources>
