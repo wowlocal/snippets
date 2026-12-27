@@ -73,7 +73,7 @@ Status: `specified` = same behaviour and presentation intent; `adapted` = capabi
 | 53 | P0 | Autosave; no Save button | LE §6.7 | Same; back never intercepted | specified |
 | 54 | P0 | Title follows the display name | LE §6.3 | Top app bar title | specified |
 | 55 | P0 | Name placeholder shows the first content line | LE §6.4 | Same | specified |
-| 56 | P0 | Body placeholder `Paste or type`; monospaced | LE §6.4, D §6.2 | JetBrains Mono `monoBody` | specified |
+| 56 | P0 | Body placeholder (`Snippet text`); monospaced | LE §6.4, D §6.2 | JetBrains Mono `monoBody` | specified |
 | 57 | P0 | Keyword sanitised; `\` shown, never stored | LE §6.5, C §11.4 | Prefix slot | specified |
 | 58 | P0 | Six keyword warnings | LE §6.5 | Supporting text, info or warning level | specified |
 | 59 | P1 | Warning indicator with a `Keyword Warning` dialog | LE §6.5 | Icon in the field, text under it, dot on the `Details` tab | adapted: the message is always visible, so no dialog |
@@ -85,14 +85,14 @@ Status: `specified` = same behaviour and presentation intent; `adapted` = capabi
 | 65 | P1 | Backspace on empty input removes the last tag | LE §6.5 | Same | specified |
 | 66 | P1 | Tag completion chips | LE §6.5 | Row of `SuggestionChip`s under the field | specified |
 | 67 | P0 | Tags normalised and de-duplicated | LE §6.5 | Same | specified |
-| 68 | P0 | Enabled switch, `Allow this keyword to expand on Mac.` | LE §6.5 | Switch row | specified |
+| 68 | P0 | Enabled switch, `Expands this keyword on Mac.` | LE §6.5 | Switch row | specified |
 | 69 | P0 | Placeholder preview with `[Clipboard content]` | LE §6.4 | `Preview Placeholders` disclosure | specified |
 | 70 | P0 | Footer `Saved <date> at <time>` | LE §6.4 | Same | specified |
 | 71 | P0 | Copy from the editor with footer feedback | LE §6.3, C §10 | Copy icon shows a check; snackbar on API 28–32; countdown row for secure | adapted: same copy-feedback rule as the list (D7, D8) |
 | 72 | P0 | Editor menu: Pin/Unpin, Share, Duplicate, Delete | LE §6.8 | `⋮` menu | adapted: Share is `Share Text` and `Share Link` (D29) |
 | 73 | P1 | Save failure in red, scrolled into view, announced | LE §6.7 | Pinned error banner plus red footer, assertive | adapted: pinned instead of scrolled to |
 | 74 | P1 | Remote changes merge without moving the caret | LE §6.7 | Same | specified |
-| 75 | P1 | Content / Details switch above the keyboard | LE §6.3 | `SecondaryTabRow` under the top app bar | adapted: tabs at the top, clear of the IME (D10) |
+| 75 | P1 | Content / Details switch above the keyboard | LE §6.3 | Text tabs in the bar | adapted: tabs at the top, clear of the IME (D10) |
 | 76 | P1 | Single-form editor on tablets with `Preview` | LE §6.9 | One form in the detail pane | specified |
 | 77 | P2 | One undo step per focus session | LE §6.7, §8 | Platform text undo (Ctrl+Z) | adapted: per-edit granularity of the platform |
 

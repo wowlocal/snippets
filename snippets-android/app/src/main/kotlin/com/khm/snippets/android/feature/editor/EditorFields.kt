@@ -302,6 +302,7 @@ private fun NameField(
                 imeAction = ImeAction.Next,
             ),
             modifier = Modifier
+                .heightIn(min = Dimens.touchTarget)
                 .tabMovesFocus()
                 .onPreviewKeyEvent { event ->
                     if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false

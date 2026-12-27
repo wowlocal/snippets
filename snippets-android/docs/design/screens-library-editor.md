@@ -285,32 +285,30 @@ Purpose: view and change one entry. Every change is stored as it is made; there 
 
 ```
 ┌────────────────────────────────────────────────┐
-│ [←]  Meeting notes                 [copy] [⋮]  │  TopAppBar (small); title = display name    topbar.title
-│ ┌───────────────────┬──────────────────────┐   │  SecondaryTabRow                             editor.tab.content
-│ │      Content      │      Details  •      │   │  • = warning dot (6 dp, `warning`)           editor.tab.details
-│ └━━━━━━━━━━━━━━━━━━━┴──────────────────────┘   │
+│ [←]  Content   Details •           [copy] [⋮]  │  bar, 64 dp; no title        editor.tab.content / .details
+│      ━━━━━━━                                   │  2 dp line, `primary`; • = warning dot (6 dp, `warning`)
 │ ┌ countdown row / save-error banner ─────────┐ │  only when active
-│ Name                                           │
-│ ┌────────────────────────────────────────────┐ │
-│ │ Meeting notes                              │ │  editor.name
-│ └────────────────────────────────────────────┘ │
-│ Snippet                                        │
-│ ┌────────────────────────────────────────────┐ │
-│ │ Meeting notes — {date:yyyy-MM-dd}          │ │  editor.body (monoBody, min height 200 dp,
-│ │                                            │ │  grows with content; the tab scrolls)
-│ │ Agenda                                     │ │
-│ └────────────────────────────────────────────┘ │
-│ [▸] Preview Placeholders                       │  editor.preview.toggle (only with placeholders)
+│                                                │
+│ Meeting notes                                  │  editor.name: the heading of the page, 24/30
+│                                                │
+│ Meeting notes — {date:yyyy-MM-dd}              │  editor.body: monoBody, no box, no caption;
+│                                                │  fills the height that is left, min 200 dp,
+│ Agenda                                         │  grows with the text; the page scrolls
+│                                                │
+│                                                │
+│ Preview Placeholders [▾]                       │  editor.preview.toggle (only with placeholders)
 │ ┌────────────────────────────────────────────┐ │
 │ │ Meeting notes — 2026-11-25                 │ │  editor.preview.text (when expanded)
 │ └────────────────────────────────────────────┘ │
-│ Saved Nov 25, 2026 at 9:04 PM                  │  editor.footer (bodySmall, onSurfaceVariant)
+│ Saved Nov 25 at 9:04 PM                        │  editor.footer (bodySmall, `quiet`)
 └────────────────────────────────────────────────┘
 ```
 
 ### 6.2 Phone layout: Details tab
 
 ```
+│ Meeting notes                                  │  editor.name: the same field, in the same place
+│                                                │
 │ Keyword                                        │
 │ ┌────────────────────────────────────────────┐ │
 │ │ \ notes                              [⚠]   │ │  editor.keyword
@@ -320,34 +318,33 @@ Purpose: view and change one entry. Every change is stored as it is made; there 
 │ ┌────────────────────────────────────────────┐ │
 │ │ (work ×) (notes ×) |                       │ │  editor.tags
 │ └────────────────────────────────────────────┘ │
-│ ────────────────────────────────────────────── │
 │ Enabled                               [  ●]    │  editor.enabled (switch row)
-│ Allow this keyword to expand on Mac.           │
-│ Secure                                [●  ]    │  editor.secure (switch row)
-│ Encrypt the body and require fingerprint, face │
-│ or screen lock to reveal or copy it.           │
+│ Expands this keyword on Mac.                   │
+│ Secure                                [○  ]    │  editor.secure (switch row)
+│ Encrypts the text. Opens with fingerprint,     │
+│ face or screen lock.                           │
 ```
 
 ### 6.3 Chrome
 
 | Element | Spec |
 |---|---|
-| Top bar | `TopAppBar`; navigation `arrow_back` (description `Back`); title = display name, `titleMedium`, one line; scrolled container `surfaceContainer` |
+| Bar | 64 dp on `surface`, in every scroll position; a 1 dp `outlineVariant` line under it once the page has scrolled. No title: the name is the heading of the page, and the pane title is still the display name. `arrow_back` (description `Back`), the tabs, Copy, More; icons in `onSurface` |
 | Copy | `IconButton` `content_copy`, description `Copy`; secure: icon `lock_open`, description `Authenticate and Copy`. After an ordinary copy the icon shows `check` for 1.5 s. Tag `editor.copy` |
 | More | `IconButton` `more_vert`, description `More`, opens §6.8. Tag `editor.more` |
-| Tabs | `SecondaryTabRow` with `Tab` `Content` and `Tab` `Details`; `labelLarge`; content switches with shared-axis X (`DESIGN.md` §9); no swipe paging. The selected tab is saved state. A new entry and every entry opened from the library start on `Content` |
+| Tabs | Text tabs `Content` and `Details` (`Role.Tab`), 15 sp: selected `onSurface` 600 with a 2 dp `primary` line, the other `onSurfaceVariant` 500; the width is that of the bolder label, so a selection moves nothing. They stand in the bar when they fit between Up and Copy (measured), otherwise, and above font scale 1.3, in a row of their own under it. Targets at least 48 dp high. Content switches with shared-axis X (`DESIGN.md` §9); no swipe paging. The selected tab is saved state; a tab opens at its top. A new entry and every entry opened from the library start on `Content` |
 | Warning dot | On the `Details` tab label while a warning-level keyword message applies (§6.5). Tab description then `Details, keyword warning` |
-| Field style | C§11.1: caption above, `surfaceContainerHigh` surface |
-| Scrolling | Each tab is one `verticalScroll` column with `imePadding()`; 16 dp margins; 16 dp between fields; 24 dp bottom |
+| Field style | Name and text: page fields (C§11.5). Keyword and tags: quiet fields (C§11.4) |
+| Scrolling | Name and tab content are one `verticalScroll` page that ends at the keyboard; 16 / 24 dp margins, which belong to the fields' touch targets; 24 dp between fields; at least 16 dp under the footer. The page is never shorter than the window: the text takes what is left, so a tap anywhere under it puts the cursor in it. The cursor is kept in view while typing, also above the keyboard (C§11.5) |
 
 ### 6.4 Content tab fields
 
 | Field | Spec |
 |---|---|
-| `Name` | Single line. Placeholder `First line is used when blank`; when the name is blank and the content is not, the placeholder is the first content line (cut to 50 characters + `…`); when both are blank, `Untitled Snippet`. For secure entries the content is never used for the placeholder. IME `Next` moves focus to the body |
-| `Snippet` | Multi-line `monoBody`, placeholder `Paste or type`, soft wrap, no line numbers. Placeholders that the resolver recognises (`{date…}`, `{time…}`, `{datetime…}`, `{clipboard}`) are tinted `primary` (visual only). Secure entries show the secure panel (C§8) here instead |
-| `Preview Placeholders` | Disclosure row (`expand_more` / `expand_less` + label in `primary`, `labelLarge`), shown only for ordinary entries whose body contains a resolvable placeholder. Collapsed by default. Expanded: the resolved text in `monoBody`, `onSurfaceVariant`, on `surfaceContainerLow` with a 1 dp `outlineVariant` border, shape medium; resolved with the real date and time; `{clipboard}` rendered as `[Clipboard content]` (the clipboard is not read). Never shown and never fed for secure entries |
-| Footer | Ordinary: `Saved %1$s at %2$s` (medium date, short time). Secure: the panel footer (C§8). Errors: §6.7 |
+| `Name` | Above both tabs. 24/30, 600, no box, no caption (description `Name`). One line of text that wraps, up to three lines on screen, then it scrolls: a typed or pasted line break becomes a space. Placeholder: the first content line (cut to 50 characters + `…`), which the library lists the entry under; without content `Name`. For secure entries the content is never used for the placeholder. IME `Next` and Enter move focus to the body on Content (a locked body takes none) and to the keyword on Details |
+| `Snippet` | Multi-line `monoBody` directly on the page, from edge to edge, no caption (description `Snippet`), placeholder `Snippet text`, soft wrap, no line numbers. Placeholders that the resolver recognises (`{date…}`, `{time…}`, `{datetime…}`, `{clipboard}`) are tinted `primary` (visual only). Secure entries show the secure panel (C§8) here instead |
+| `Preview Placeholders` | Disclosure row (`expand_more` / `expand_less` + label in `primary`, `labelLarge`), shown only for ordinary entries whose body contains a resolvable placeholder. Collapsed by default. Expanded: the resolved text in `monoBody`, `onSurfaceVariant`, on `surfaceContainerLow`, no border, shape medium; resolved with the real date and time; `{clipboard}` rendered as `[Clipboard content]` (the clipboard is not read). Never shown and never fed for secure entries |
+| Footer | `bodySmall`, `quiet`. Ordinary: `Saved %1$s at %2$s` (month and day, with the year only when it is not the current one; short time); nothing while the entry is empty. Secure: the panel footer (C§8). Errors: §6.7 |
 
 ### 6.5 Details tab fields
 
@@ -395,12 +392,12 @@ Help while the field has focus (a strip directly under the field, replacing the 
 
 | Row | Supporting text | Behaviour |
 |---|---|---|
-| `Enabled` | `Allow this keyword to expand on Mac.` | Toggles at once. Click label `Controls whether this keyword can expand on Mac.` |
-| `Secure` | `Encrypt the body and require fingerprint, face or screen lock to reveal or copy it.` | Starts the conversion flow (`screens-secure.md` §4). The switch shows the real state and changes only after the move succeeds |
+| `Enabled` | `Expands this keyword on Mac.` | Toggles at once. Click label `Controls whether this keyword can expand on Mac.` |
+| `Secure` | `Encrypts the text. Opens with fingerprint, face or screen lock.` | Starts the conversion flow (`screens-secure.md` §4). The switch shows the real state and changes only after the move succeeds |
 
 ### 6.6 Focus order
 
-Content: Name → (Next) body. Details: Keyword → (Next) Tags → (Done). Two-pane: Tab and Shift+Tab walk Name, Snippet, Keyword, Tags, Enabled, Secure. A new entry opens with the body focused. A secure entry does not take focus until it is revealed.
+Content: Name → (Next) body. Details: Name → (Next) Keyword → (Next) Tags → (Done). Two-pane: Tab and Shift+Tab walk Name, Snippet, Keyword, Tags, Enabled, Secure. A new entry opens with the body focused. A secure entry does not take focus until it is revealed.
 
 ### 6.7 Saving
 
@@ -409,7 +406,7 @@ Content: Name → (Next) body. Details: Keyword → (Next) Tags → (Done). Two-
 | Ordinary fields | Each change updates the store (debounced 300 ms for the body, at least every 2 s while typing goes on, immediate for switches and tags); a final flush on blur, on leaving the screen and on `onStop` |
 | Secure metadata (name, keyword, tags, enabled, pin) | Same, without unlocking |
 | Secure body | Saved 300 ms after the last keystroke and on blur, on leaving the screen and when the vault locks |
-| Failure | A banner pinned under the tab row (compact) or top bar (two-pane): `errorContainer`, `error` icon, `Couldn’t save: %s` or `Secure edit wasn’t saved: %s`; assertive announcement; the footer shows the same text in `error`. It clears on the next successful save. Tag `editor.save-error` |
+| Failure | A banner pinned under the bar and its tabs: `errorContainer`, `error` icon, `Couldn’t save: %s` or `Secure edit wasn’t saved: %s`; assertive announcement; the footer shows the same text in `error`. It clears on the next successful save. Tag `editor.save-error` |
 | Failure seen from the library *(Android)* | The same banner under the search bar and tag row, `Couldn’t save: %s`, tag `library.save-error`, for as long as accepted changes are not on disk |
 | Remote change to the open entry | Applied field by field, also to the field with focus, which keeps its caret (as iOS does). A field with typing that is not saved yet keeps it: the typing wins, and another version of the body is kept as a conflict copy (`(conflict …)`, disabled, no keyword, tag `conflict`). A revealed secure body locks instead, after its unsaved typing was saved the same way; without typing nothing is written |
 | Made secure on another device while text is unsaved *(Android)* | With the vault open the text becomes a secure conflict copy beside the snippet. If the open vault cannot write, the failure banner shows and the text is offered for a minute and once more by the lock, also after the editor closed; it is never put in the clear while the vault is open. With the vault locked it becomes an ordinary conflict copy, as in Swift, and a banner in the place of the failure banner (`warningContainer`, `warning` icon, assertive; announced 1 s after it appears, because TalkBack reads the element it goes to when the body field gives way to the secure panel, and that would cut it short) says so until the editor closes: `This snippet was made secure on another device while you were typing. The vault was locked, so your text was kept in an ordinary copy, which isn’t protected.` Tag `editor.kept-as-ordinary` |
@@ -436,16 +433,11 @@ Before any of these, and before Copy, a revealed secure body is locked.
 ### 6.9 Two-pane layout (detail pane)
 
 ```
-│  Project brief                                         [copy] [⋮]  │  TopAppBar, no Up arrow
-│ ────────────────────────────────────────────────────────────────── │
-│  Name                                                              │  one scrolling form,
-│  ┌──────────────────────────────────────────────────────────────┐  │  max width 720 dp
-│  │ Project brief                                                │  │
-│  └──────────────────────────────────────────────────────────────┘  │
-│  Snippet                                                           │
-│  ┌──────────────────────────────────────────────────────────────┐  │
-│  │ PROJECT ATLAS …                                              │  │  min height 240 dp
-│  └──────────────────────────────────────────────────────────────┘  │
+│                                                        [copy] [⋮]  │  bar: no Up arrow, no tabs, no title
+│  Project brief                                                     │  one scrolling form,
+│                                                                    │  max width 720 dp
+│  PROJECT ATLAS …                                                   │  no box, min height 240 dp
+│                                                                    │
 │  Preview                                                           │  always expanded when the body
 │  ┌──────────────────────────────────────────────────────────────┐  │  has placeholders (caption `Preview`)
 │  └──────────────────────────────────────────────────────────────┘  │
@@ -458,25 +450,26 @@ Before any of these, and before Copy, a revealed secure body is locked.
 │  │ (work ×) (notes ×) |                                         │  │
 │  └──────────────────────────────────────────────────────────────┘  │
 │  Enabled                                                  [  ●]    │
-│  Secure                                                   [●  ]    │
-│  Saved Nov 25, 2026 at 8:23 PM                                     │
+│  Secure                                                   [○  ]    │
+│  Saved Nov 25 at 8:23 PM                                           │
 ```
 
-- No tabs; the same field components in the order Name, Snippet, Preview, Keyword, Tags, Enabled, Secure, footer.
+- No tabs; the same field components in the order Name, Snippet, Preview, Keyword, Tags, Enabled, Secure, footer. The text takes the height the others leave.
 - Selecting another row flushes and locks, then cross-fades the form (fade through).
 - Esc moves focus back to the list.
 
 ### 6.10 Accessibility
 
 - Pane title = display name. Tabs are `Role.Tab` with `selected` state.
-- Captions label their fields; placeholders are hints, not labels.
+- Captions label their fields; the name and the text, which have none, are described as `Name` and `Snippet`. Placeholders are hints, not labels.
+- A page field that the keyboard focus reaches shows a 2 dp `primary` line at its start edge.
 - The preview block: description `Placeholder preview`, text readable.
 - Footer changes (`Saved …`) are not announced; save failures are.
 - Secure panel: C§8.
 
 ### 6.11 Test tags
 
-`editor.screen`, `topbar.title`, `topbar.back`, `editor.copy`, `editor.more`, `editor.tab.content`, `editor.tab.details`, `editor.tab.details.dot`, `editor.name`, `editor.body`, `editor.preview.toggle`, `editor.preview.text`, `editor.footer`, `editor.save-error`, `editor.keyword`, `editor.keyword.message`, `editor.keyword.warning-icon`, `editor.keyword.suggestion.<keyword>`, `editor.keyword.existing`, `editor.tags`, `editor.tags.input`, `editor.tag.<foldedTag>`, `editor.tag.<foldedTag>.remove`, `editor.tags.completion.<foldedTag>`, `editor.enabled`, `editor.secure`, `editor.secure-panel` (+ C§8), `editor.empty`, `countdown.*`.
+`editor.screen`, `topbar.back`, `editor.copy`, `editor.more`, `editor.tab.content`, `editor.tab.details`, `editor.tab.details.dot`, `editor.name`, `editor.body`, `editor.preview.toggle`, `editor.preview.text`, `editor.footer`, `editor.save-error`, `editor.keyword`, `editor.keyword.message`, `editor.keyword.warning-icon`, `editor.keyword.suggestion.<keyword>`, `editor.keyword.existing`, `editor.tags`, `editor.tags.input`, `editor.tag.<foldedTag>`, `editor.tag.<foldedTag>.remove`, `editor.tags.completion.<foldedTag>`, `editor.enabled`, `editor.secure`, `editor.secure-panel` (+ C§8), `editor.empty`, `countdown.*`.
 
 ---
 
@@ -567,7 +560,7 @@ Focus visuals: `DESIGN.md` §4 and C§1.3. Initial focus on a hardware-keyboard 
 | Filter hints `Shows the available tag filters`, `Removes every active tag filter`, `Double tap to remove/apply this filter` | Click labels `show tag filters`, `remove every tag filter`, `remove this filter` / `apply this filter` | TalkBack composes "Double-tap to …" itself |
 | Row hints `Double tap to copy`, `Double tap to authenticate and copy` | Click labels `copy`, `authenticate and copy` | Same |
 | Banner hints `Double-tap to \(buttonTitle)`, `Details are available in Settings` | Click labels: the button title in lower case, `show sync status` | Same; the row now opens the status sheet |
-| `Encrypt the body and require device-owner authentication to reveal or copy it.` | `Encrypt the body and require fingerprint, face or screen lock to reveal or copy it.` | D19 |
+| `Encrypt the body and require device-owner authentication to reveal or copy it.` | `Encrypts the text. Opens with fingerprint, face or screen lock.` | D19; one calm sentence each |
 | Hint `Moves the content between the encrypted vault and the ordinary library.` | Click label `move the content between the encrypted vault and the ordinary library` | TalkBack convention |
 | `Keyword Warning` alert with `OK`; label `Keyword warning: \(message)` | Supporting text under the field; description `Keyword, warning: %s` | The message is always visible; no dialog is needed |
 | Copy feedback in the editor footer | Top-bar icon `check` state, snackbar on API 28–32, countdown row for secure | One copy-feedback rule for list and editor (D7, D8) |

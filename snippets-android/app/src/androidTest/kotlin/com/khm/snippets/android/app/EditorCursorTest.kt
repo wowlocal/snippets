@@ -53,7 +53,8 @@ class EditorCursorTest {
 
     private fun lines(count: Int) = (1..count).joinToString("\n") { "Line $it" }
 
-    private val height get() = rule.onRoot().fetchSemanticsNode().size.height
+    /** Of the screen: the handle of a cursor is a window, and a root, of its own. */
+    private val height get() = rule.onNodeWithTag(EditorTags.SCREEN).fetchSemanticsNode().size.height
 
     private fun keyboard(share: Float) {
         val bottom = (height * share).toInt()

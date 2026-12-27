@@ -625,27 +625,29 @@ private fun FieldsSection(events: GalleryEvents) {
     var heading by remember { mutableStateOf(TextFieldValue("Meeting notes")) }
     var body by remember { mutableStateOf(TextFieldValue("Meeting notes — {date:yyyy-MM-dd}\n\nAgenda\n- != -> ==")) }
     Sample("The editor's page: the name and the text without a box") {
-        PageField(
-            value = heading,
-            onValueChange = { heading = it },
-            description = "Name",
-            placeholder = "Name",
-            textStyle = SnippetsEditorStyles.name,
-            contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Dimens.editorNamePaddingVertical),
-            keyboardOptions = KeyboardOptions.Default,
-            tag = "editor.name",
-            maxLines = Dimens.editorNameMaxLines,
-        )
-        PageField(
-            value = body,
-            onValueChange = { body = it },
-            description = "Snippet",
-            placeholder = "Snippet text",
-            textStyle = SnippetsTheme.typography.monoBody,
-            contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Spacing.s),
-            keyboardOptions = KeyboardOptions.Default,
-            tag = "editor.body",
-        )
+        Column {
+            PageField(
+                value = heading,
+                onValueChange = { heading = it },
+                description = "Name",
+                placeholder = "Name",
+                textStyle = SnippetsEditorStyles.name,
+                contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Dimens.editorNamePaddingVertical),
+                keyboardOptions = KeyboardOptions.Default,
+                tag = "editor.name",
+                maxLines = Dimens.editorNameMaxLines,
+            )
+            PageField(
+                value = body,
+                onValueChange = { body = it },
+                description = "Snippet",
+                placeholder = "Snippet text",
+                textStyle = SnippetsTheme.typography.monoBody,
+                contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Spacing.s),
+                keyboardOptions = KeyboardOptions.Default,
+                tag = "editor.body",
+            )
+        }
     }
     var keyword by rememberSaveable { mutableStateOf("notes") }
     Sample("Keyword field: warning message (focus hides it)", padded = true) {
