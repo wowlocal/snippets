@@ -1630,3 +1630,7 @@ pub use bootstrap_transport::{
 #[cfg(test)]
 #[path = "cloud_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tls_key_exchange_tests.rs"]
+mod tls_key_exchange_tests;
