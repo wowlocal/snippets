@@ -62,7 +62,7 @@ class FocusMovesTest {
             composition.launch(start = CoroutineStart.UNDISPATCHED) { answers["row"] = moves.onceAttached(row) }
             effects.launch { answers["search"] = moves.onceAttached(search) }
         }
-        rule.waitUntil(5_000) { answers.size == 2 }
+        rule.waitUntil(15_000) { answers.size == 2 }
         rule.onNodeWithTag("search").assertIsFocused()
         assertEquals(mapOf("search" to true, "row" to false), answers)
     }
@@ -74,7 +74,7 @@ class FocusMovesTest {
             composition.launch(start = CoroutineStart.UNDISPATCHED) { answers["row"] = moves.onceAttached(row) }
             answers["search"] = moves.to(search)
         }
-        rule.waitUntil(5_000) { answers.size == 2 }
+        rule.waitUntil(15_000) { answers.size == 2 }
         rule.onNodeWithTag("search").assertIsFocused()
     }
 }

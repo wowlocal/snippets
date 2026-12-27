@@ -267,7 +267,7 @@ class SecureBodyPanelTest {
             automation.windows.forEach { visit(it.root) }
             return found
         }
-        rule.waitUntil(5_000) { "Paste" in labels() }
+        rule.waitUntil(15_000) { "Paste" in labels() }
         val offered = labels()
         assertTrue(offered.toString(), "Copy" !in offered && "Cut" !in offered && "Share" !in offered)
     }

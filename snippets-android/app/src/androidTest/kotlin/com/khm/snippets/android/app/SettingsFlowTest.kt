@@ -214,7 +214,7 @@ class SettingsFlowTest {
         openPane(SettingsPane.About)
         app.waitFor(SettingsTags.ABOUT)
         node(SettingsTags.ABOUT_VERSION).performTouchInput { longClick() }
-        rule.waitUntil(3_000) { app.clipboardText()?.startsWith("Snippets ") == true }
+        rule.waitUntil(15_000) { app.clipboardText()?.startsWith("Snippets ") == true }
         row("notices").performScrollTo().performClick()
         app.waitFor(SettingsTags.NOTICES)
         for (notice in OpenSourceNotices) node(SettingsTags.notice(notice.id)).performScrollTo().assertIsDisplayed()
@@ -311,9 +311,9 @@ class SettingsFlowTest {
         node(SettingsTags.BACKUP_FOOTER).assertTextEquals("Exports for sharing are readable JSON. Use an encrypted backup for safekeeping.")
         IntentTrap().use { trap ->
             row("import").performClick()
-            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.action == Intent.ACTION_OPEN_DOCUMENT }
+            rule.waitUntil(15_000) { trap.intents.lastOrNull()?.action == Intent.ACTION_OPEN_DOCUMENT }
             row("export").performClick()
-            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.action == Intent.ACTION_CREATE_DOCUMENT }
+            rule.waitUntil(15_000) { trap.intents.lastOrNull()?.action == Intent.ACTION_CREATE_DOCUMENT }
         }
         row("encrypted-backup").performClick()
         app.waitFor(TransferTags.NEW_PASSWORD_SCREEN)

@@ -34,7 +34,7 @@ class ScreenCaptureFlowTest {
     /** The window's flag reaches the compositor a moment after the content does. */
     private fun assertCaptured(tag: String, isCaptured: Boolean) {
         app.waitFor(tag)
-        rule.waitUntil(5_000) { coloursOnScreenshot(node(tag).fetchSemanticsNode()).let { if (isCaptured) it > PLAIN else it <= PLAIN } }
+        rule.waitUntil(15_000) { coloursOnScreenshot(node(tag).fetchSemanticsNode()).let { if (isCaptured) it > PLAIN else it <= PLAIN } }
     }
 
     private fun flag() = rule.runOnIdle { rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }

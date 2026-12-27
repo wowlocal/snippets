@@ -157,7 +157,8 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
         val PHONE = DpSize(411.dp, 891.dp)
         val PHONE_LANDSCAPE = DpSize(891.dp, 411.dp)
         val TABLET = DpSize(1280.dp, 800.dp)
-        const val TIMEOUT = 5_000L
+        /** Only a failing test waits this long. A busy computer has needed six seconds for one step. */
+        const val TIMEOUT = 15_000L
         val GIT_ONLY = SyncOffer(hasICloud = false, hasSnippetsCloud = false)
 
         /** `library.row.<id>` of demo entry [number] (see [DemoLibrary]). */

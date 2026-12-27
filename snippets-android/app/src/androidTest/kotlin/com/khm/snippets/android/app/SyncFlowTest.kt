@@ -228,7 +228,7 @@ class SyncFlowTest {
         tap(SyncTags.option("icloud"))
         tap(ICloudTags.SIGN_IN)
         // No browser in this test: the address comes from the fake.
-        rule.waitUntil(5_000) { app.container.iCloudFlow!!.state.value.isBrowserOpen }
+        rule.waitUntil(15_000) { app.container.iCloudFlow!!.state.value.isBrowserOpen }
         rule.runOnIdle { app.container.iCloudFlow!!.onCallback(FakeICloudLinking.CALLBACK) }
         app.waitFor(hasTestTag(ICloudTags.STATUS_AREA) and isFocused())
         type(ICloudTags.CODE_FIELD, FakeICloudLinking.CODE)
@@ -301,7 +301,7 @@ class SyncFlowTest {
             app.waitFor(hasText("Use a fine-grained token limited to this repository, with Contents: Read and write."))
             app.waitFor(hasText("Create a Token on github.com…"))
             press(GitTags.TOKEN_LINK)
-            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.data?.host == "github.com" }
+            rule.waitUntil(15_000) { trap.intents.lastOrNull()?.data?.host == "github.com" }
             type(GitTags.REPOSITORY, "https://gitlab.com/me/library")
             app.waitFor(hasText("Create a Token on gitlab.com…"))
             type(GitTags.REPOSITORY, "https://git.example.com/me/library")
@@ -318,12 +318,12 @@ class SyncFlowTest {
         app.waitFor(GitTags.SSH_PUBLIC_KEY)
         val key = app.container.fakes.git.publicKey
         press(GitTags.SSH_COPY)
-        rule.waitUntil(3_000) { app.clipboardText() == key }
+        rule.waitUntil(15_000) { app.clipboardText() == key }
         IntentTrap().use { trap ->
             press(GitTags.SSH_SHARE)
-            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT) == key }
+            rule.waitUntil(15_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT) == key }
             tap(GitTags.SSH_DEPLOY_LINK)
-            rule.waitUntil(3_000) { trap.intents.lastOrNull()?.data?.toString()?.startsWith("https://github.com/me/library/settings/keys") == true }
+            rule.waitUntil(15_000) { trap.intents.lastOrNull()?.data?.toString()?.startsWith("https://github.com/me/library/settings/keys") == true }
         }
     }
 }

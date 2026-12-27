@@ -458,9 +458,9 @@ class ComponentsTest {
             shell("settings put global animator_duration_scale 1")
             var isReduced: Boolean? = null
             rule.setThemedContent { isReduced = com.khm.snippets.android.ui.theme.SnippetsTheme.reducedMotion }
-            rule.waitUntil(3_000) { isReduced == false }
+            rule.waitUntil(15_000) { isReduced == false }
             shell("settings put global animator_duration_scale 0")
-            rule.waitUntil(5_000) { isReduced == true }
+            rule.waitUntil(15_000) { isReduced == true }
         } finally {
             if (before == "null") shell("settings delete global animator_duration_scale") else shell("settings put global animator_duration_scale $before")
         }
@@ -487,9 +487,9 @@ class ComponentsTest {
         try {
             rule.setThemedContent { com.khm.snippets.android.feature.secure.RecoveryKeyHost(presenter, service) }
             scope.launch { presenter.present(com.khm.snippets.android.data.PendingRecoveryKey("7K2M9QXD4FTRHV3NP8WC6YABCDE", 4), com.khm.snippets.android.feature.shared.RecoveryKeyMode.Add) }
-            rule.waitUntil(5_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("secret.copy")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("secret.copy")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("secret.copy").performClick()
-            rule.waitUntil(3_000) { deadlines.isNotEmpty() }
+            rule.waitUntil(15_000) { deadlines.isNotEmpty() }
             assertEquals(listOf(301_000L), deadlines)
         } finally {
             scope.cancel()

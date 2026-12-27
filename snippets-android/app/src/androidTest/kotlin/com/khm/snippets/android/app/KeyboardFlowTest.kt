@@ -54,7 +54,7 @@ class KeyboardFlowTest {
     }
 
     private fun waitForFocus(tag: String) =
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(tag) and isFocused(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(tag) and isFocused(), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun edit(number: Int) {
         app.row(number)
@@ -68,7 +68,7 @@ class KeyboardFlowTest {
         edit(Demo.QUICK_REPLY)
         val before = snapshot.entries.size
         assertTrue(press(AppShortcut.NewSnippet))
-        rule.waitUntil(3_000) { snapshot.entries.size == before + 1 }
+        rule.waitUntil(15_000) { snapshot.entries.size == before + 1 }
         app.waitFor(EditorTags.BODY)
         rule.onNodeWithTag(EditorTags.BODY).performTextInput("New over an editor")
 
@@ -108,7 +108,7 @@ class KeyboardFlowTest {
         app.start()
         press(AppShortcut.Settings)
         app.waitFor(SettingsTags.SCREEN)
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(LibraryTags.SCREEN)).fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(LibraryTags.SCREEN)).fetchSemanticsNodes().isEmpty() }
         assertFalse(press(AppShortcut.ReturnToList))
         assertFalse(press(AppShortcut.DeleteSnippet))
     }
@@ -142,7 +142,7 @@ class KeyboardFlowTest {
         press(AppShortcut.ReturnToList)
         waitForFocus(AppHarness.rowTag(Demo.QUICK_REPLY))
         press(AppShortcut.DeleteSnippet)
-        rule.waitUntil(3_000) { DemoLibrary.id(Demo.QUICK_REPLY) !in snapshot }
+        rule.waitUntil(15_000) { DemoLibrary.id(Demo.QUICK_REPLY) !in snapshot }
     }
 
     @Test
@@ -174,7 +174,7 @@ class KeyboardFlowTest {
         app.waitFor(EditorTags.tagCompletion("work"))
         rule.onNodeWithTag(input).requestFocus()
         key(KeyEvent.KEYCODE_TAB)
-        rule.waitUntil(3_000) { "work" in snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.snippet.tags }
+        rule.waitUntil(15_000) { "work" in snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.snippet.tags }
         rule.onNodeWithTag(input).assertIsFocused()
         key(KeyEvent.KEYCODE_TAB)
         rule.onNodeWithTag(EditorTags.ENABLED).assertIsFocused()
@@ -193,7 +193,7 @@ class KeyboardFlowTest {
         rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { click() }
         assertEquals("a tap leaves it", 0, keyboard.hides)
         rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeUp() }
-        rule.waitUntil(3_000) { keyboard.hides > 0 }
+        rule.waitUntil(15_000) { keyboard.hides > 0 }
     }
 
     @Test
@@ -205,7 +205,7 @@ class KeyboardFlowTest {
         rule.onNodeWithTag(EditorTags.KEYWORD).performTextReplacement("atl")
         rule.onNodeWithTag(EditorTags.KEYWORD).requestFocus()
         key(KeyEvent.KEYCODE_TAB)
-        rule.waitUntil(3_000) { snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.keyword.startsWith("atlas") }
+        rule.waitUntil(15_000) { snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.keyword.startsWith("atlas") }
         rule.onNodeWithTag(EditorTags.KEYWORD).assertIsFocused()
     }
 
@@ -217,6 +217,6 @@ class KeyboardFlowTest {
         app.clearClipboard()
         app.row(Demo.MEETING_ROOM).requestFocus()
         key(KeyEvent.KEYCODE_ENTER)
-        rule.waitUntil(3_000) { app.clipboardText() == "https://meet.example.com/design-review" }
+        rule.waitUntil(15_000) { app.clipboardText() == "https://meet.example.com/design-review" }
     }
 }

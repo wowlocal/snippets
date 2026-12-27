@@ -69,7 +69,7 @@ class LibraryFlowTest {
         app.waitFor(EditorTags.BODY)
         rule.onNodeWithTag(EditorTags.BODY).performTextInput("Hello from the test")
         // Autosave: written after 300 ms of quiet, no Save button.
-        rule.waitUntil(3_000) { snapshot.entries.singleOrNull()?.snippet?.content == "Hello from the test" }
+        rule.waitUntil(15_000) { snapshot.entries.singleOrNull()?.snippet?.content == "Hello from the test" }
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)
         val created = snapshot.entries.single().id
@@ -82,7 +82,7 @@ class LibraryFlowTest {
         rule.onNodeWithTag("library.empty.action").performClick()
         app.waitFor(EditorTags.BODY)
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
-        rule.waitUntil(3_000) { snapshot.entries.isEmpty() && snapshot.revision > 1 }
+        rule.waitUntil(15_000) { snapshot.entries.isEmpty() && snapshot.revision > 1 }
         app.waitFor("library.empty.title")
     }
 
@@ -135,7 +135,7 @@ class LibraryFlowTest {
     fun copyResolvesPlaceholders() {
         app.start()
         app.row(Demo.MEETING_NOTES).performClick()
-        rule.waitUntil(3_000) { app.clipboardText()?.startsWith("Meeting notes — 2") == true }
+        rule.waitUntil(15_000) { app.clipboardText()?.startsWith("Meeting notes — 2") == true }
         assertFalse(app.clipboardText()!!.contains("{date"))
     }
 
@@ -148,7 +148,7 @@ class LibraryFlowTest {
         assertEquals("sk-live-9f3c2a7e41b8d6c0e5", app.clipboardText())
         assertTrue(app.container.fakes.authenticator.requests.isNotEmpty())
         rule.onNodeWithTag(TestTags.COUNTDOWN_CLEAR).performClick()
-        rule.waitUntil(3_000) { rule.onAllNodes(hasText("Clipboard cleared.")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasText("Clipboard cleared.")).fetchSemanticsNodes().isNotEmpty() }
         assertNull(app.clipboardText())
         app.waitUntilGone(TestTags.COUNTDOWN_ROW, timeoutMillis = 6_000)
     }
@@ -158,7 +158,7 @@ class LibraryFlowTest {
         app.start { clipboard.secureClipLifetimeMillis = 2_000 }
         app.row(Demo.ATLAS_TOKEN).performClick()
         app.waitFor(TestTags.COUNTDOWN_ROW)
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Clipboard cleared.")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasText("Clipboard cleared.")).fetchSemanticsNodes().isNotEmpty() }
         assertNull(app.clipboardText())
     }
 
@@ -167,7 +167,7 @@ class LibraryFlowTest {
         app.start { fakes.authenticator.answer = AuthResult.Cancelled }
         app.clearClipboard()
         app.row(Demo.ATLAS_TOKEN).performClick()
-        rule.waitUntil(3_000) { app.container.fakes.authenticator.requests.isNotEmpty() }
+        rule.waitUntil(15_000) { app.container.fakes.authenticator.requests.isNotEmpty() }
         rule.waitForIdle()
         rule.onAllNodesWithTag(TestTags.COUNTDOWN_ROW).assertCountEquals(0)
         rule.onAllNodesWithTag(TestTags.DIALOG_ERROR).assertCountEquals(0)
@@ -179,7 +179,7 @@ class LibraryFlowTest {
     fun swipeRightEditsAndSwipeLeftPins() {
         app.start()
         app.row(Demo.QUICK_REPLY).performTouchInput { swipeLeft() }
-        rule.waitUntil(3_000) { snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.snippet.isPinned }
+        rule.waitUntil(15_000) { snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.snippet.isPinned }
         app.row(Demo.QUICK_REPLY).performTouchInput { swipeRight() }
         app.waitFor(EditorTags.SCREEN)
         rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Quick reply")
@@ -190,7 +190,7 @@ class LibraryFlowTest {
         app.start()
         app.row(Demo.TRAVEL).performTouchInput { longClick() }
         rule.onNodeWithTag(TestTags.menuItem("pin")).performClick()
-        rule.waitUntil(3_000) { snapshot.entry(DemoLibrary.id(Demo.TRAVEL))!!.snippet.isPinned }
+        rule.waitUntil(15_000) { snapshot.entry(DemoLibrary.id(Demo.TRAVEL))!!.snippet.isPinned }
         app.row(Demo.TRAVEL).performTouchInput { longClick() }
         rule.onNodeWithTag(TestTags.menuItem("duplicate")).performClick()
         app.waitFor(EditorTags.SCREEN)
@@ -219,7 +219,7 @@ class LibraryFlowTest {
         rule.onNodeWithTag(TestTags.SNACKBAR, useUnmergedTree = true).assertTextEquals("Deleted “Quick reply”.")
         assertFalse(DemoLibrary.id(Demo.QUICK_REPLY) in snapshot)
         rule.onNodeWithTag(TestTags.SNACKBAR_ACTION).performClick()
-        rule.waitUntil(3_000) { DemoLibrary.id(Demo.QUICK_REPLY) in snapshot }
+        rule.waitUntil(15_000) { DemoLibrary.id(Demo.QUICK_REPLY) in snapshot }
         assertEquals(before, snapshot.entries.map { it.id })
     }
 
@@ -263,7 +263,7 @@ class LibraryFlowTest {
     fun newFromClipboardOpensWhatWasCopied() {
         app.start()
         app.row(Demo.MEETING_ROOM).performClick()
-        rule.waitUntil(3_000) { app.clipboardText() == "https://meet.example.com/design-review" }
+        rule.waitUntil(15_000) { app.clipboardText() == "https://meet.example.com/design-review" }
         rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem("new-from-clipboard")).performClick()
         app.waitFor(EditorTags.BODY)
@@ -288,7 +288,7 @@ class LibraryFlowTest {
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)
         rule.runOnIdle { app.container.shortcuts.dispatch(AppShortcut.Search) }
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(TestTags.LIBRARY_SEARCH) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(TestTags.LIBRARY_SEARCH) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
         val created = snapshot.entries.single { it.snippet.content == "From Ctrl+N" }
         assertNotEquals(0, created.snippet.content.length)
     }
@@ -300,7 +300,7 @@ class LibraryFlowTest {
         rule.onNodeWithTag(TestTags.menuItem("delete")).performClick()
         app.waitFor(TestTags.SNACKBAR_ACTION)
         rule.runOnIdle { app.container.shortcuts.dispatch(AppShortcut.Undo) }
-        rule.waitUntil(3_000) { DemoLibrary.id(Demo.QUICK_REPLY) in snapshot }
+        rule.waitUntil(15_000) { DemoLibrary.id(Demo.QUICK_REPLY) in snapshot }
     }
 
     @Test
@@ -353,11 +353,11 @@ class LibraryFlowTest {
         }
         val id = DemoLibrary.id(Demo.QUICK_REPLY)
         choose("copy-link")
-        rule.waitUntil(3_000) { app.clipboardText()?.startsWith("snippets://") == true }
+        rule.waitUntil(15_000) { app.clipboardText()?.startsWith("snippets://") == true }
         choose("enabled")
-        rule.waitUntil(3_000) { !snapshot.entry(id)!!.snippet.isEnabled }
+        rule.waitUntil(15_000) { !snapshot.entry(id)!!.snippet.isEnabled }
         choose("secure")
-        rule.waitUntil(3_000) { snapshot.entry(id)!!.isSecure }
+        rule.waitUntil(15_000) { snapshot.entry(id)!!.isSecure }
     }
 
     private companion object {

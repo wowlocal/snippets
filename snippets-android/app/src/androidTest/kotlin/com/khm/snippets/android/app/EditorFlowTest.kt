@@ -58,7 +58,7 @@ class EditorFlowTest {
         open(Demo.QUICK_REPLY)
         rule.onNodeWithTag(EditorTags.NAME).performTextReplacement("Fast reply")
         rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Fast reply")
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).name == "Fast reply" }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).name == "Fast reply" }
         rule.onNodeWithTag(EditorTags.FOOTER).assertIsDisplayed()
     }
 
@@ -70,7 +70,7 @@ class EditorFlowTest {
         val body = rule.onNodeWithTag(EditorTags.BODY)
         body.performClick()
         body.performTextReplacement("one two")
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "one two" }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).content == "one two" }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             app.container.fakes.store.mutate {
@@ -78,9 +78,9 @@ class EditorFlowTest {
                 ordinary[index] = ordinary[index].copy(content = "zero one two")
             }
         }
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("zero one two")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("zero one two")).fetchSemanticsNodes().isNotEmpty() }
         instrumentation.sendStringSync("!")
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == "zero one two!" }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).content == "zero one two!" }
     }
 
     /** The vault is locked, so what was typed has to stay readable, and the editor has to say so. */
@@ -113,7 +113,7 @@ class EditorFlowTest {
         // "atl" + space completes to the existing keyword part "atlas-".
         rule.onNodeWithTag(EditorTags.KEYWORD).performTextReplacement("atl")
         rule.onNodeWithTag(EditorTags.KEYWORD).performTextInput(" ")
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.KEYWORD) and hasText("atlas-", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.KEYWORD) and hasText("atlas-", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         app.waitFor(EditorTags.KEYWORD_EXISTING)
         // A duplicate of an enabled keyword warns once the field has lost focus.
         rule.onNodeWithTag(EditorTags.KEYWORD).performTextReplacement("meet")
@@ -121,7 +121,7 @@ class EditorFlowTest {
         app.waitFor(EditorTags.KEYWORD + TestTags.Field.MESSAGE)
         rule.onNodeWithTag(EditorTags.KEYWORD + TestTags.Field.MESSAGE, useUnmergedTree = true).assertTextEquals("\\meet is already used by Meeting room.")
         app.waitFor(EditorTags.TAB_DETAILS_DOT)
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).keyword == "meet" }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).keyword == "meet" }
     }
 
     @Test
@@ -131,11 +131,11 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
         rule.onNodeWithTag(EditorTags.TAGS + TestTags.Field.INPUT).performTextInput("Alpha, wo")
         app.waitFor(EditorTags.tagCompletion("work"))
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("Alpha") }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).tags == listOf("Alpha") }
         rule.onNodeWithTag(EditorTags.tagCompletion("work")).performClick()
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("Alpha", "work") }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).tags == listOf("Alpha", "work") }
         rule.onNodeWithTag(TestTags.editorTag("alpha") + TestTags.Field.REMOVE, useUnmergedTree = true).performClick()
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).tags == listOf("work") }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).tags == listOf("work") }
     }
 
     @Test
@@ -145,7 +145,7 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
         rule.onNodeWithTag(EditorTags.TAGS + TestTags.Field.INPUT).performTextInput("Omega")
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
-        rule.waitUntil(3_000) { "Omega" in snippet(Demo.QUICK_REPLY).tags }
+        rule.waitUntil(15_000) { "Omega" in snippet(Demo.QUICK_REPLY).tags }
     }
 
     @Test
@@ -154,7 +154,7 @@ class EditorFlowTest {
         open(Demo.QUICK_REPLY)
         rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
         rule.onNodeWithTag(EditorTags.ENABLED).assertIsOn().performClick()
-        rule.waitUntil(2_000) { !snippet(Demo.QUICK_REPLY).isEnabled }
+        rule.waitUntil(15_000) { !snippet(Demo.QUICK_REPLY).isEnabled }
         rule.onNodeWithTag(EditorTags.ENABLED).assertIsOff()
     }
 
@@ -165,7 +165,7 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.PREVIEW_TOGGLE).performClick()
         app.waitFor(EditorTags.PREVIEW_TEXT)
         rule.onNodeWithTag(EditorTags.BODY).performTextInput("{clipboard}")
-        rule.waitUntil(3_000) {
+        rule.waitUntil(15_000) {
             rule.onAllNodes(hasTestTag(EditorTags.PREVIEW_TEXT) and hasText("[Clipboard content]", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -203,7 +203,7 @@ class EditorFlowTest {
         app.waitFor(TestTags.SECURE_BODY)
         // The vault holds the edit after a lock and a second reveal (checked through the copy).
         rule.onNodeWithTag(EditorTags.COPY).performClick()
-        rule.waitUntil(3_000) { app.clipboardText()?.let { it.contains("NEW") && it.length == "sk-live-9f3c2a7e41b8d6c0e5".length + 3 } == true }
+        rule.waitUntil(15_000) { app.clipboardText()?.let { it.contains("NEW") && it.length == "sk-live-9f3c2a7e41b8d6c0e5".length + 3 } == true }
     }
 
     @Test
@@ -212,7 +212,7 @@ class EditorFlowTest {
         open(Demo.QUICK_REPLY)
         rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
         rule.onNodeWithTag(EditorTags.SECURE).assertIsOff().performClick()
-        rule.waitUntil(3_000) { app.container.library.snapshot.value.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.isSecure }
+        rule.waitUntil(15_000) { app.container.library.snapshot.value.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.isSecure }
         rule.onNodeWithTag(EditorTags.SECURE).assertIsOn()
         app.waitFor(TestTags.SNACKBAR)
         rule.onNodeWithTag(TestTags.SNACKBAR, useUnmergedTree = true).assertTextEquals("The body is now in the encrypted vault.")
@@ -228,7 +228,7 @@ class EditorFlowTest {
         rule.onNodeWithTag(EditorTags.SECURE).performClick()
         rule.onNodeWithTag(TestTags.DIALOG_TITLE).assertTextEquals("Make This Snippet Ordinary?")
         rule.onNodeWithTag(TestTags.DIALOG_CONFIRM).performClick()
-        rule.waitUntil(3_000) { !app.container.library.snapshot.value.entry(DemoLibrary.id(Demo.ATLAS_TOKEN))!!.isSecure }
+        rule.waitUntil(15_000) { !app.container.library.snapshot.value.entry(DemoLibrary.id(Demo.ATLAS_TOKEN))!!.isSecure }
         assertEquals("sk-live-9f3c2a7e41b8d6c0e5", snippet(Demo.ATLAS_TOKEN).content)
     }
 
@@ -241,7 +241,7 @@ class EditorFlowTest {
         app.waitFor(LibraryTags.LIST)
         app.waitFor(TestTags.SNACKBAR_ACTION)
         rule.onNodeWithTag(TestTags.SNACKBAR_ACTION).performClick()
-        rule.waitUntil(3_000) { DemoLibrary.id(Demo.QUICK_REPLY) in app.container.library.snapshot.value }
+        rule.waitUntil(15_000) { DemoLibrary.id(Demo.QUICK_REPLY) in app.container.library.snapshot.value }
     }
 
     @Test
@@ -250,7 +250,7 @@ class EditorFlowTest {
         open(Demo.PROJECT_BRIEF)
         rule.onNodeWithTag(EditorTags.MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_DUPLICATE)).performClick()
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(TestTags.TOPBAR_TITLE) and hasText("Project brief Copy")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(TestTags.TOPBAR_TITLE) and hasText("Project brief Copy")).fetchSemanticsNodes().isNotEmpty() }
         // Up returns to the library, not to the source (the copy replaced it on the stack).
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)
@@ -316,9 +316,9 @@ class EditorFlowTest {
         val before = snippet(Demo.QUICK_REPLY).content
         rule.onNodeWithTag(EditorTags.BODY).performClick()
         InstrumentationRegistry.getInstrumentation().sendStringSync("zz")
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
         repeat(2) { ctrl(android.view.KeyEvent.KEYCODE_Z) }
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content == before }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).content == before }
     }
 
     /** The field with its history goes when the body becomes a secret, so nothing of it comes back later. */
@@ -330,7 +330,7 @@ class EditorFlowTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         rule.onNodeWithTag(EditorTags.BODY).performClick()
         instrumentation.sendStringSync("zz")
-        rule.waitUntil(3_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
+        rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).content.contains("zz") }
         instrumentation.runOnMainSync {
             app.container.fakes.store.mutate { ordinary.removeAt(ordinaryIndex(id)).let { secure[id] = FakeSecureRecord(it.copy(content = ""), it.content) } }
         }
@@ -338,7 +338,7 @@ class EditorFlowTest {
         instrumentation.runOnMainSync {
             app.container.fakes.store.mutate { secure.remove(id)!!.let { ordinary += it.shell.copy(content = "ordinary again") } }
         }
-        rule.waitUntil(3_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("ordinary again")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("ordinary again")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag(EditorTags.BODY).performClick()
         rule.waitForIdle()
         repeat(3) { ctrl(android.view.KeyEvent.KEYCODE_Z) }
@@ -362,10 +362,10 @@ class EditorFlowTest {
         IntentTrap().use { trap ->
             rule.onNodeWithTag(EditorTags.MORE).performClick()
             rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_SHARE_TEXT)).performClick()
-            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("Meeting notes — 2") == true }
+            rule.waitUntil(15_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("Meeting notes — 2") == true }
             rule.onNodeWithTag(EditorTags.MORE).performClick()
             rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_SHARE_LINK)).performClick()
-            rule.waitUntil(3_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("snippets://") == true }
+            rule.waitUntil(15_000) { trap.shared()?.getStringExtra(android.content.Intent.EXTRA_TEXT)?.startsWith("snippets://") == true }
         }
     }
 }

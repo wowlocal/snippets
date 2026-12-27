@@ -53,7 +53,7 @@ class AdaptiveAndStateTest {
         app.waitFor(EditorTags.PREVIEW_TEXT)
         app.clearClipboard()
         rule.onNodeWithTag(AppHarness.rowTag(Demo.MEETING_ROOM) + TestTags.Row.COPY, useUnmergedTree = true).performClick()
-        rule.waitUntil(3_000) { app.clipboardText() == "https://meet.example.com/design-review" }
+        rule.waitUntil(15_000) { app.clipboardText() == "https://meet.example.com/design-review" }
     }
 
     @Test
@@ -64,7 +64,7 @@ class AdaptiveAndStateTest {
         app.waitFor(EditorTags.SCREEN)
         rule.runOnIdle { app.size = AppHarness.PHONE }
         // Compact: the selected entry is the editor on top of the library.
-        rule.waitUntil(3_000) { rule.onAllNodesWithTag(TestTags.TOPBAR_BACK).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag(TestTags.TOPBAR_BACK).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Project brief")
         rule.onAllNodesWithTag(LibraryTags.SCREEN).assertCountEquals(0)
         rule.runOnIdle { app.size = AppHarness.TABLET }

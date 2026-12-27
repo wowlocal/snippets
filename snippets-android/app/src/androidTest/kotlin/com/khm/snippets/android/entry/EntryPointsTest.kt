@@ -62,7 +62,7 @@ class EntryPointsTest {
     }
 
     private fun waitFor(tag: String) =
-        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun rowTag(number: Int) = ProcessTextTags.row(DemoLibrary.id(number).toString())
 
@@ -168,7 +168,7 @@ class EntryPointsTest {
         instrumentation.runOnMainSync { container.clipboard.copyOrdinary("from the clipboard") }
         main(Intent(IncomingIntents.ACTION_NEW_FROM_CLIPBOARD)).use {
             waitFor(EditorTags.BODY)
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("from the clipboard")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY) and hasText("from the clipboard")).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 

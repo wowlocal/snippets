@@ -36,7 +36,7 @@ class MainActivityTest {
     @Test
     fun theDemoExtraSeedsTheLibrary() {
         launch(demo = true).use {
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(TestTags.LIBRARY_COUNT)).fetchSemanticsNodes().isNotEmpty() || rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(TestTags.LIBRARY_COUNT)).fetchSemanticsNodes().isNotEmpty() || rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).assertIsDisplayed()
             rule.onNodeWithTag(TestTags.tagChip("links")).assertIsDisplayed()
         }
@@ -45,31 +45,31 @@ class MainActivityTest {
     @Test
     fun withoutExtrasTheLibraryStartsEmpty() {
         launch(demo = false).use {
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("library.empty.title")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag("library.empty.title")).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 
     @Test
     fun ctrlNFromTheHardwareKeyboardCreatesASnippet() {
         launch(demo = true).use {
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
             val down = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_N, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
             val up = KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_N, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
             instrumentation.sendKeySync(down)
             instrumentation.sendKeySync(up)
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY)).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY)).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 
     @Test
     fun recreationKeepsTheOpenEditor() {
         launch(demo = true).use { scenario ->
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
             val down = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_N, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
             instrumentation.sendKeySync(down)
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY)).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY)).fetchSemanticsNodes().isNotEmpty() }
             scenario.recreate()
-            rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY)).fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.BODY)).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 }

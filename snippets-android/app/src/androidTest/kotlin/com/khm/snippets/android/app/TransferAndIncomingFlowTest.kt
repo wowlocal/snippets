@@ -194,7 +194,7 @@ class TransferAndIncomingFlowTest {
         snackbar("Snippet created from shared text.")
         node(TestTags.SNACKBAR_ACTION).assertTextEquals("Discard").performClick()
         app.waitFor(LibraryTags.SCREEN)
-        rule.waitUntil(3_000) { entries().size == 9 }
+        rule.waitUntil(15_000) { entries().size == 9 }
     }
 
     @Test
