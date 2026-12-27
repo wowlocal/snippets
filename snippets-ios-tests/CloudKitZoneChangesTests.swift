@@ -179,20 +179,25 @@ final class CloudKitZoneChangesTests: XCTestCase {
         XCTAssertEqual(fixture.driver.zoneRequests.count, 5)
     }
 
-    /// The direct request lags behind values Core learned from a conflict. Repeating one
-    /// while a write based on it has no answer yet made Core give up the frozen offer;
-    /// the write then committed and the next keystroke became a conflict copy.
+    /// A push does not advance the direct request's token, so after a relaunch the first
+    /// request repeats what that push delivered. Repeating it while a write based on it
+    /// has no answer yet made Core give up the frozen offer; the write then committed
+    /// and the next keystroke became a conflict copy.
     func testAnUnansweredWriteStaysFrozenWhenItsBaseIsRepeated() async throws {
-        let fixture = try establishedAdapter()
-        let core = try makeCore(fixture)
-        let id = try core.remoteEdit("base", in: zone)
-        try await fixture.driver.push()
-        _ = await core.engine.sync()
-        XCTAssertNotNil(try core.base().envelope(id))
+        let beforeRelaunch = try establishedAdapter()
+        let old = try makeCore(beforeRelaunch)
+        let id = try old.remoteEdit("base", in: zone)
+        try await beforeRelaunch.driver.push()
+        _ = await old.engine.sync()
+        XCTAssertNotNil(try old.base().envelope(id))
 
+        let fixture = try makeAdapter()
+        fixture.driver.enginePosition = zone.position
+        let core = try makeCore(fixture, relaunching: old)
         fixture.driver.holdsWrites = true
         core.library.edit(id, "typed")
         _ = await core.engine.sync(bypassingBackoff: true)
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 1)
         XCTAssertNotNil(try core.journal().entry(id)?.offered)
 
         fixture.driver.commitHeldWrites()
@@ -270,6 +275,30 @@ final class CloudKitZoneChangesTests: XCTestCase {
         XCTAssertEqual(repeated.records, [changed], "a token that is behind repeats records")
         let idle = try await restarted.adapter.fetchChanges(since: repeated.cursor)
         XCTAssertEqual(idle.records, [])
+    }
+
+    func testTheTokenIsStoredOnlyAfterItsRecords() throws {
+        _ = try establishedAdapter()
+        let changed = zone.save(id: 1, "changed")
+        let oldToken = store().zoneChangeToken(for: account)
+        let before = try files()
+        func seal(failingOn field: String) throws {
+            _ = try CloudKitSyncCheckpointStore(
+                url: checkpointURL,
+                temporaryDirectory: rootURL.appendingPathComponent("Tmp", isDirectory: true),
+                cryptor: InterruptedCryptor(base: cryptor, field: field)
+            ).sealZoneChanges(
+                records: [changed], token: zone.head, isFullResync: false, for: account,
+                isSameGeneration: CloudKitRecordVersion.isSameGeneration)
+        }
+
+        XCTAssertThrowsError(try seal(failingOn: "\"generations\""))
+        XCTAssertEqual(try files(), before)
+
+        // A failed token write is no reason to refuse records that are already durable.
+        try seal(failingOn: "\"token\"")
+        XCTAssertEqual(try checkpoint().generations.flatMap(\.records), [changed])
+        XCTAssertEqual(store().zoneChangeToken(for: account), oldToken)
     }
 
     func testATokenAheadOfTheCheckpointIsIgnored() async throws {
@@ -806,11 +835,12 @@ final class CloudKitZoneChangesTests: XCTestCase {
 
     // MARK: Core
 
-    private func makeCore(_ fixture: Fixture) throws -> Core {
-        let directory = rootURL.appendingPathComponent("Core-\(UUID().uuidString)")
+    private func makeCore(_ fixture: Fixture, relaunching old: Core? = nil) throws -> Core {
+        let directory = old?.directory
+            ?? rootURL.appendingPathComponent("Core-\(UUID().uuidString)")
         let temporary = directory.appendingPathComponent("Tmp")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-        let library = TypedLibrary()
+        let library = old?.library ?? TypedLibrary()
         let engine = SyncEngine(
             transport: fixture.adapter,
             library: library,
@@ -1131,6 +1161,21 @@ private nonisolated final class FakeZoneDriver: CloudKitSyncDriving, @unchecked 
         try await afterZoneRequest?()
         return reply
     }
+}
+
+/// Fails while writing the one file whose content has `field`.
+private nonisolated struct InterruptedCryptor: CloudKitSyncCheckpointCrypting {
+    let base: TestCloudKitSyncCheckpointCryptor
+    let field: String
+
+    func seal(_ plaintext: Data) throws -> Data {
+        guard plaintext.range(of: Data(field.utf8)) == nil else {
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        return try base.seal(plaintext)
+    }
+
+    func open(_ sealed: Data) throws -> Data { try base.open(sealed) }
 }
 
 private nonisolated struct PlainSealer: SyncBlobSealing {
