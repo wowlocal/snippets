@@ -216,21 +216,13 @@ final class PhoneLibraryUXTests: XCTestCase {
             library.view.descendant(withAccessibilityIdentifier: "phone-sync-status")
         )
         let syncHeader = try XCTUnwrap(table.tableHeaderView)
-        let moreButton = try XCTUnwrap(
-            root.view.descendant(withAccessibilityIdentifier: "phone-library-more") as? UIButton
-        )
-        let moreFrameAtScrollEdge = moreButton.convert(moreButton.bounds, to: root.navigationBar)
+        let more = try XCTUnwrap(library.navigationItem.rightBarButtonItem)
 
         XCTAssertEqual(library.title, "Snippets")
-        XCTAssertTrue(moreButton.superview === root.navigationBar)
-        XCTAssertNil(library.navigationItem.rightBarButtonItem)
+        XCTAssertEqual(more.accessibilityIdentifier, "phone-library-more")
+        XCTAssertEqual(more.accessibilityLabel, "More")
+        XCTAssertNil(more.customView, "UIKit must lay the More button out, not the library")
         XCTAssertGreaterThan(root.navigationBar.bounds.height, 80)
-        XCTAssertEqual(
-            root.navigationBar.bounds.maxY - moreFrameAtScrollEdge.maxY,
-            4,
-            accuracy: 1,
-            "The expanded More control must follow the large-title row at the bar's lower edge"
-        )
         XCTAssertEqual(table.style, .grouped)
         XCTAssertTrue(table.isScrollEnabled)
         XCTAssertEqual(table.frame.minY, library.view.bounds.minY, accuracy: 0.5)
@@ -524,6 +516,25 @@ final class PhoneLibraryUXTests: XCTestCase {
 
         XCTAssertEqual(invocationCount, 1)
         XCTAssertFalse(action.isEnabled)
+    }
+
+    func testMoreButtonStaysTheSameItemWhileItsMenuFollowsTheSyncState() throws {
+        let environment = AppEnvironment()
+        let library = PhoneLibraryViewController(environment: environment)
+        library.loadViewIfNeeded()
+        let more = try XCTUnwrap(library.navigationItem.rightBarButtonItem)
+        let menu = try XCTUnwrap(more.menu)
+        let titles = { library.navigationMenuElements().map(\.title) }
+        XCTAssertEqual(titles(), ["New from Clipboard", "Transfer", "Connect iCloud", "Settings"])
+
+        // Only the preference changes, so nothing starts CloudKit.
+        UserDefaults.standard.set(true, forKey: SyncCoordinator.enabledDefaultsKey)
+        _ = try environment.store.addSnippet(name: "New", content: "Row")
+        library.reload()
+
+        XCTAssertTrue(library.navigationItem.rightBarButtonItem === more)
+        XCTAssertTrue(more.menu === menu, "A menu that is open must not be replaced")
+        XCTAssertEqual(titles(), ["New from Clipboard", "Transfer", "Sync Now", "Settings"])
     }
 
     func testPullToRefreshDoesNotEnableSyncWithoutConfirmation() throws {

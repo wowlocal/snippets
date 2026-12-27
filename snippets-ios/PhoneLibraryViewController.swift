@@ -41,18 +41,6 @@ final class PhoneLibraryViewController: UIViewController {
     private let syncStatusHeader = UIView()
     private let syncStatusBanner = PhoneSyncStatusBanner()
     private let filterButton = UIButton(type: .system)
-    private let moreButton: UIButton = {
-        var configuration = UIButton.Configuration.glass()
-        configuration.image = UIImage(systemName: "ellipsis.circle")
-        configuration.baseForegroundColor = .label
-        configuration.contentInsets = .zero
-        let button = UIButton(configuration: configuration)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.showsMenuAsPrimaryAction = true
-        button.accessibilityIdentifier = "phone-library-more"
-        button.accessibilityLabel = "More"
-        return button
-    }()
     private let toastPresenter = AppToastPresenter()
     private lazy var copyFeedbackGenerator = UIImpactFeedbackGenerator(style: .soft)
     private var filterItem: UIBarButtonItem?
@@ -61,8 +49,6 @@ final class PhoneLibraryViewController: UIViewController {
     private var syncObservation: UUID?
     private var pendingCoachingWorkItem: DispatchWorkItem?
     private var hasCompletedSync: Bool
-    private weak var moreButtonNavigationBar: UINavigationBar?
-    private var moreButtonBottomConstraint: NSLayoutConstraint?
     private let searchIndex = SnippetSearchIndex()
     private lazy var searchPipeline = SnippetSearchPipeline(index: searchIndex)
     private weak var activeSwipeCell: PhoneSnippetCell?
@@ -97,7 +83,6 @@ final class PhoneLibraryViewController: UIViewController {
             if case .idle(let lastSync) = state, lastSync != nil {
                 self.hasCompletedSync = true
             }
-            self.configureNavigationMenu()
             self.updateSyncPresentation()
             self.updateEmptyState()
         }
@@ -109,21 +94,18 @@ final class PhoneLibraryViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setToolbarHidden(false, animated: animated)
-        installMoreButton()
         reload()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         closeActiveSwipe(animated: false)
-        removeMoreButton()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateSyncHeaderLayout()
         pinEmptyLibraryToScrollEdge()
-        updateMoreButtonPosition()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -194,7 +176,6 @@ final class PhoneLibraryViewController: UIViewController {
         closeActiveSwipe(animated: false)
         tableView.reloadData()
         updateFilterItem()
-        configureNavigationMenu()
         updateSyncPresentation()
         updateEmptyState()
     }
@@ -244,7 +225,24 @@ final class PhoneLibraryViewController: UIViewController {
         definesPresentationContext = true
     }
 
+    /// UIKit owns this item's place in the bar through scrolling, search, rotation and
+    /// navigation. It is installed once: the menu asks for its elements when it opens,
+    /// so a sync state change never replaces the button or a menu that is on screen.
     private func configureNavigationMenu() {
+        let more = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis"),
+            menu: UIMenu(children: [
+                UIDeferredMenuElement.uncached { [weak self] completion in
+                    completion(self?.navigationMenuElements() ?? [])
+                },
+            ])
+        )
+        more.accessibilityIdentifier = "phone-library-more"
+        more.accessibilityLabel = "More"
+        navigationItem.rightBarButtonItem = more
+    }
+
+    func navigationMenuElements() -> [UIMenuElement] {
         let providerName = environment.backendSelection.provider.displayName
         let recoveryAction = environment.syncCoordinator.recoveryAction
         let needsSettings = environment.syncCoordinator.requiresSyncSettingsAttention
@@ -260,7 +258,7 @@ final class PhoneLibraryViewController: UIViewController {
         let syncImage = recoveryAction != nil ? "exclamationmark.shield"
             : needsSettings ? "exclamationmark.triangle"
             : (SyncCoordinator.isEnabled ? "arrow.triangle.2.circlepath" : "icloud")
-        let menu = UIMenu(children: [
+        return [
             UIAction(title: "New from Clipboard", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in
                 guard let self else { return }
                 self.delegate?.phoneLibraryRequestedClipboardSnippet(self)
@@ -298,52 +296,7 @@ final class PhoneLibraryViewController: UIViewController {
                 guard let self else { return }
                 self.delegate?.phoneLibraryRequestedSettings(self)
             },
-        ])
-        moreButton.menu = menu
-        navigationItem.rightBarButtonItem = nil
-    }
-
-    /// UIKit keeps ordinary bar-button items in the compact row while a large title is
-    /// expanded. The library's only navigation action belongs with the title instead,
-    /// so it is hosted by the navigation bar and follows the bar's lower edge. As the
-    /// large title collapses, that same lower edge becomes the compact navigation row.
-    private func installMoreButton() {
-        guard let navigationBar = navigationController?.navigationBar else { return }
-        if moreButtonNavigationBar !== navigationBar {
-            removeMoreButton()
-            navigationBar.addSubview(moreButton)
-            let bottom = moreButton.bottomAnchor.constraint(equalTo: navigationBar.bottomAnchor)
-            NSLayoutConstraint.activate([
-                moreButton.widthAnchor.constraint(equalToConstant: 44),
-                moreButton.heightAnchor.constraint(equalToConstant: 44),
-                moreButton.trailingAnchor.constraint(
-                    equalTo: navigationBar.layoutMarginsGuide.trailingAnchor
-                ),
-                bottom,
-            ])
-            moreButtonNavigationBar = navigationBar
-            moreButtonBottomConstraint = bottom
-        }
-        navigationBar.bringSubviewToFront(moreButton)
-        updateMoreButtonPosition()
-    }
-
-    private func removeMoreButton() {
-        moreButton.removeFromSuperview()
-        moreButtonNavigationBar = nil
-        moreButtonBottomConstraint = nil
-    }
-
-    private func updateMoreButtonPosition() {
-        guard let navigationBar = moreButtonNavigationBar,
-              let moreButtonBottomConstraint else { return }
-        // The expanded large-title glyphs sit a few points above the bottom of their
-        // row, while the compact controls are vertically centered. Interpolate that
-        // small optical correction as UIKit collapses the navigation bar.
-        let expansion = min(max((navigationBar.bounds.height - 44) / 52, 0), 1)
-        let desiredConstant = -4 * expansion
-        guard moreButtonBottomConstraint.constant != desiredConstant else { return }
-        moreButtonBottomConstraint.constant = desiredConstant
+        ]
     }
 
     private func configureToolbar() {
@@ -774,10 +727,6 @@ extension PhoneLibraryViewController: UISearchResultsUpdating {
 }
 
 extension PhoneLibraryViewController: UITableViewDataSource, UITableViewDelegate {
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        updateMoreButtonPosition()
-    }
-
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         closeActiveSwipe(animated: true)
     }

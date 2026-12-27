@@ -7,6 +7,8 @@ final class AppEnvironment {
     #if DEBUG
     static let emptyLibraryLaunchArgument = "--empty-library"
     static let launchPerformanceArgument = "--ui-testing-launch-performance"
+    /// With `--ui-testing-reset`: starts with a filled library instead of an empty one.
+    static let sampleLibraryArgument = "--ui-testing-sample-library"
     private var isIsolatedCloudIntegrationHost: Bool {
         let environment = ProcessInfo.processInfo.environment
         return environment["SNIPPETS_CLOUD_E2E"] == "1"
@@ -79,6 +81,15 @@ final class AppEnvironment {
         diagnostics = DiagnosticsService.shared
         store = SnippetStore(configuration: .iOS)
         #if DEBUG
+        if isUITestReset, CommandLine.arguments.contains(Self.sampleLibraryArgument) {
+            for number in (1...30).reversed() {
+                _ = try? store.addSnippet(
+                    name: "Sample \(number)",
+                    content: "Text of sample \(number)",
+                    tags: [number.isMultiple(of: 2) ? "Even" : "Odd"]
+                )
+            }
+        }
         // UI fixtures already isolate files and disable sync. Isolate their keys
         // too: unsigned simulator builds cannot use the app's shared access group.
         self.keychain = keychain ?? KeychainSecretStore(inMemory: isUITestReset)
