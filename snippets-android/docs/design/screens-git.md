@@ -95,9 +95,9 @@ Shown instead of the token fields when the address is SSH.
 │ │ snippets-android                         │ │
 │ └──────────────────────────────────────────┘ │
 │ Suggested title: snippets-android            │  bodySmall *(Android)*
-│ Copy Public Key                              │  action row                         git.ssh.copy
+│ Copy Public Key                              │  plain row                          git.ssh.copy
 │ Add Deploy Key on github.com…          [↗]   │  link row (GitHub, GitLab)          git.ssh.deploy-link
-│ Share Public Key…                            │  action row → Sharesheet            git.ssh.share
+│ Share Public Key…                            │  plain row → Sharesheet             git.ssh.share
 │ Each device has its own key. The private     │  footer, bodySmall
 │ half never leaves this device.               │
 ```
@@ -255,26 +255,27 @@ Tags: `git.code-show` (root) + `secret.*`, `git.code-show.warning`.
 ```
 ┌──────────────────────────────────────────────┐
 │ [←]  Git Repository                          │
-│ Connected Library                            │  section header
-│ ┌──────────────────────────────────────────┐ │
-│ │ github.com/me/library · main             │ │  titleMedium                        git.summary.title
-│ │ Encrypted · HTTPS                        │ │  bodyMedium                         git.summary.mode
-│ │ [warning] Access token missing. Enter it │ │  attention lines, `warning`         git.summary.attention
-│ │ below and tap Update.                    │ │
-│ │ On. Last synced at 9:04 PM.              │ │  status sentence                    git.summary.status
-│ └──────────────────────────────────────────┘ │  Card, surfaceContainerLow, shape medium
-│ Reconnect…                                   │  git.row.reconnect
+│ github.com/me/library · main                 │  rowName                            git.summary.title
+│ Encrypted · HTTPS                            │  bodyMedium                         git.summary.mode
+│ [warning] Access token missing. Enter it     │  attention lines                    git.summary.attention
+│ below and tap Update.                        │
+│ On. Last synced at 9:04 PM.                  │  status sentence                    git.summary.status
+│ (status area)                                │
+│ Reconnect…                                   │  git.row.reconnect (coloured while it is needed)
 │ Set Up Secure Snippets…                      │  git.row.secure-setup
-│ Sync Now                                     │  git.row.sync
+│ Sync Now                                     │  git.row.sync (else the coloured row)
+│                                              │  24 dp
 │ New Recovery Code…                           │  git.row.new-code
 │   For a lost code.                           │
 │ Replace Keys…                                │  git.row.replace-keys
 │   For a leaked code or a lost device.        │
 │ Change Address or Token…                     │  git.row.change
+│                                              │  24 dp
 │ Remove from This Device…                     │  git.row.remove (destructive)
-│ (status area)                                │
 └──────────────────────────────────────────────┘
 ```
+
+The summary stands on the page, without a box and without a heading. The steps of an operation go when all are done; its outcome line stays.
 
 ### 8.1 Summary
 

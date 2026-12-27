@@ -26,7 +26,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,6 +99,9 @@ data class ICloudFlowState(
     val asksForAccount: Boolean = false,
 ) {
     val isBlocking: Boolean get() = isRunning && !isBrowserOpen
+
+    /** The steps while there is something to follow or to put right. That all of them went well the screen shows by itself. */
+    val visibleSteps: List<ICloudStepState> get() = if (isRunning || steps.any { it.state != StepState.Done }) steps else emptyList()
     override fun toString(): String = "ICloudFlowState(isRunning=$isRunning, steps=$steps)"
 }
 
@@ -299,7 +301,7 @@ class ICloudFlow(
         }
         if (linking.state.value is ICloudState.Linked) {
             // The keys are still here; only the sign-in had ended.
-            showFinishedSteps()
+            finishSteps()
             sync.connectionsChanged()
         } else {
             goOn()
@@ -369,7 +371,7 @@ class ICloudFlow(
 
     private suspend fun linked() {
         ready = null
-        showFinishedSteps()
+        finishSteps()
         sync.connectionsChanged()
         if (!sync.status.value.isActive(SyncProviderKind.ICloud)) switcher.request(SyncProviderKind.ICloud)
     }
@@ -395,18 +397,6 @@ class ICloudFlow(
     }
 
     private fun finishSteps() = current.update { state -> state.copy(steps = state.steps.map { it.copy(state = StepState.Done) }) }
-
-    /** The end of linking is worth a look, once: a moment after its last question the steps are gone. */
-    private fun showFinishedSteps() {
-        finishSteps()
-        val finished = current.value.steps
-        scope.launch {
-            // The question whether to sync with iCloud lies over them.
-            switcher.state.first { it == null }
-            delay(FINISHED_STEPS_MILLIS)
-            current.update { if (it.steps === finished) it.copy(steps = emptyList()) else it }
-        }
-    }
 
     private fun finish(@StringRes outcome: Int) = current.update { state ->
         state.copy(outcome = uiText(outcome), steps = state.steps.filter { it.state == StepState.Done })
@@ -504,7 +494,6 @@ class ICloudFlow(
     private companion object {
         /** Of a sign-in that waits for its return, and of a code that waits for a sign-in (§3.4, §5). */
         const val LIFETIME_MILLIS = 10 * 60_000L
-        const val FINISHED_STEPS_MILLIS = 4_000L
         const val DOUBLE_TAP_MILLIS = 2_000L
 
         val ICloudError.isAboutTheCode: Boolean

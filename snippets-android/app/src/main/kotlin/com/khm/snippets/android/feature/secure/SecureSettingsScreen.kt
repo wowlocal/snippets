@@ -1,8 +1,6 @@
 package com.khm.snippets.android.feature.secure
 
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -34,11 +32,11 @@ import com.khm.snippets.android.ui.components.CodeField
 import com.khm.snippets.android.ui.components.ConfirmDialog
 import com.khm.snippets.android.ui.components.FullScreenDialogHost
 import com.khm.snippets.android.ui.components.FullScreenDialogScaffold
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.rememberClipboardPaste
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
-import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.core.crypto.RecoveryKey
 
 @Composable
@@ -98,23 +96,22 @@ private fun SecureSettingsScreen(
         title: Int,
         detail: String?,
         kind: SettingsRowKind,
-        icon: SnippetsIcon? = null,
         working: Boolean = false,
         onClick: () -> Unit = {},
     ) = FlashableRow(key, flashed) { highlighted ->
-        SettingsRow(key, stringResource(title), kind = kind, icon = icon, detail = detail, working = working, highlighted = highlighted, onClick = onClick)
+        SettingsRow(key, stringResource(title), kind = kind, detail = detail, working = working, highlighted = highlighted, onClick = onClick)
     }
 
     SettingsPaneScaffold(stringResource(R.string.settings_secure), SettingsTags.SECURE, layout, onBack) {
-        Row(SettingsRows.VAULT_STATUS, R.string.vault_status_title, state.status.resolve(), SettingsRowKind.Value, SnippetsIcon.Lock)
-        Row(SettingsRows.KEY_STORAGE, R.string.vault_key_storage_title, state.keyStorage.resolve(), SettingsRowKind.Value, SnippetsIcon.Key)
+        Row(SettingsRows.VAULT_STATUS, R.string.vault_status_title, state.status.resolve(), SettingsRowKind.Value)
+        Row(SettingsRows.KEY_STORAGE, R.string.vault_key_storage_title, state.keyStorage.resolve(), SettingsRowKind.Value)
         if (state.showGitRecovery) {
             Row(
                 SettingsRows.GIT_RECOVERY, R.string.vault_git_recovery, stringResource(R.string.vault_git_recovery_detail),
                 SettingsRowKind.Navigation, onClick = actions::onOpenGit,
             )
         }
-        if (rows.size > 2) RowDivider()
+        if (rows.size > 2) SettingsGroupSpace()
         if (state.showGitSetup) {
             Row(
                 SettingsRows.GIT_SETUP, R.string.vault_git_setup, stringResource(R.string.vault_git_setup_detail),
@@ -138,18 +135,18 @@ private fun SecureSettingsScreen(
         if (state.showAddRecoveryKey) {
             Row(
                 SettingsRows.ADD_RECOVERY_KEY, R.string.vault_add_recovery_key, stringResource(R.string.vault_add_recovery_key_detail),
-                SettingsRowKind.Action, working = state.isAddingRecoveryKey, onClick = actions::onAddRecoveryKey,
+                SettingsRowKind.Navigation, working = state.isAddingRecoveryKey, onClick = actions::onAddRecoveryKey,
             )
         }
         if (state.showRestore) {
             Row(SettingsRows.RESTORE, R.string.vault_restore, null, SettingsRowKind.Navigation, onClick = actions::onRestore)
         }
-        RowDivider()
+        SettingsGroupSpace()
         Row(SettingsRows.FACT_LOCKING, R.string.vault_fact_locking, stringResource(R.string.vault_fact_locking_text), SettingsRowKind.Value)
         Row(SettingsRows.FACT_COPYING, R.string.vault_fact_copying, stringResource(R.string.vault_fact_copying_text), SettingsRowKind.Value)
         Row(SettingsRows.FACT_SCREEN, R.string.vault_fact_screen, stringResource(R.string.vault_fact_screen_text), SettingsRowKind.Value)
         if (state.showRemove) {
-            RowDivider()
+            SettingsGroupSpace()
             Row(
                 SettingsRows.REMOVE_VAULT, R.string.vault_remove, stringResource(R.string.vault_remove_detail),
                 SettingsRowKind.Destructive, onClick = actions::onRemove,
@@ -157,9 +154,6 @@ private fun SecureSettingsScreen(
         }
     }
 }
-
-@Composable
-private fun RowDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
 /** SEC-RESTORE-KEY (screens-secure.md §8.1). `FLAG_SECURE` as soon as the field holds anything. */
 @Composable

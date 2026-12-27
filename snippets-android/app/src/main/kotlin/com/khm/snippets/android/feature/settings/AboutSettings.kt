@@ -1,16 +1,14 @@
 package com.khm.snippets.android.feature.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -31,8 +28,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.khm.snippets.android.R
@@ -43,12 +40,14 @@ import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.AppInfo
 import com.khm.snippets.android.platform.openWebPage
+import com.khm.snippets.android.ui.components.PlainRow
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.settingsFlash
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.Spacing
 import kotlinx.coroutines.withContext
 
@@ -111,7 +110,7 @@ fun AboutSettingsScreen(
                     modifier = Modifier
                         .padding(top = Spacing.m)
                         .testTag(SettingsTags.ABOUT_NAME),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = SnippetsPageStyles.title,
                 )
                 Text(
                     text = stringResource(R.string.about_version, app.versionName, app.versionCode),
@@ -177,21 +176,20 @@ fun NoticesDestination(container: AppContainer, layout: WindowLayout, onBack: ()
 private fun NoticeItem(notice: OpenSourceNotice, container: AppContainer) {
     var expanded by rememberSaveable(notice.id) { mutableStateOf(false) }
     val state = stringResource(if (expanded) R.string.notices_expanded else R.string.notices_collapsed)
-    ListItem(
-        headlineContent = { Text(notice.name) },
+    PlainRow(
+        title = notice.name,
         modifier = Modifier
             .clickable(role = Role.Button) { expanded = !expanded }
             .semantics { stateDescription = state }
             .testTag(SettingsTags.notice(notice.id)),
-        supportingContent = { Text(stringResource(R.string.notices_license, notice.license.shortName, notice.copyright)) },
-        trailingContent = {
+        detail = stringResource(R.string.notices_license, notice.license.shortName, notice.copyright),
+        trailing = {
             Glyph(
                 if (expanded) SnippetsIcon.ExpandLess else SnippetsIcon.ExpandMore,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
     AnimatedVisibility(visible = expanded) {
         val resources = LocalResources.current

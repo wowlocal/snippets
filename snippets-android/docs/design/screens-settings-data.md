@@ -12,21 +12,17 @@ Full-screen destination (D26). Reached from More ▸ `Settings` and Ctrl+,.
 
 ```
 ┌──────────────────────────────────────────────┐
-│ [←]  Settings                                │  TopAppBar                          topbar.title
-│ ┌──────────────────────────────────────────┐ │
-│ │ [search] Search Settings            [×]  │ │  always visible                     settings.search
-│ └──────────────────────────────────────────┘ │
-│ Library                                      │  section header (C§5)
+│ [←]  Settings                       [search] │  title 20 sp, 600    topbar.title, settings.search.open
 │ [sync]   Sync                                │  settings.row.sync
 │          On. Last synced at 9:04 PM.         │
 │ [lock]   Secure Snippets                     │  settings.row.secure
 │          Locked                              │
 │ [hard_drive] Backup                          │  settings.row.backup
 │          Import, export, encrypted backup    │
-│ General                                      │
+│                                              │  24 dp
 │ [palette] Appearance                         │  settings.row.appearance
 │          System theme · Snippets colors      │
-│ Support                                      │
+│                                              │  24 dp
 │ [troubleshoot] Diagnostics                   │  settings.row.diagnostics
 │          37 files, 1.2 MB                    │
 │ [info]   About                               │  settings.row.about
@@ -45,18 +41,16 @@ Rows are navigation `SettingsRow`s (C§12) with live supporting text:
 | `Diagnostics` | `%1$d file(s), %2$s` (plural), or `The diagnostics folder is unavailable.` | `settings/diagnostics` |
 | `About` | `Version %1$s (%2$s)` | `settings/about` |
 
-Section headers: `Library`, `General` *(Android)*, `Support`.
+The three groups have no headings: six rows do not need them. `Library`, `General` *(Android)* and `Support` are only the names of the groups in the search index. Bars keep the colour of the page; a 1 dp `outlineVariant` line appears under them once something has scrolled below.
 
 ### 1.2 Two-pane layout (expanded and larger)
 
 ```
 ┌───────────────────────────┬─────────────────────────────────────────────────┐
-│ [←]  Settings             │  Sync                                           │  pane title, titleLarge
-│ [search] Search Settings  │ ─────────────────────────────────────────────── │
-│ Library                   │  (settings/sync content, max width 640 dp)      │
+│ [←]  Settings    [search] │  Sync                                           │  both titles 20 sp, 600
 │ ╭───────────────────────╮ │                                                 │
-│ │ [sync] Sync           │ │  selected row: secondaryContainer, shape medium │
-│ ╰───────────────────────╯ │                                                 │
+│ │ [sync] Sync           │ │  (settings/sync content, max width 640 dp)      │
+│ ╰───────────────────────╯ │                                                 │  selected row: secondaryContainer, shape medium
 │ [lock] Secure Snippets    │                                                 │
 │ …                         │                                                 │
 └───────────────────────────┴─────────────────────────────────────────────────┘
@@ -71,9 +65,11 @@ Section headers: `Library`, `General` *(Android)*, `Support`.
 
 ## 2. SET-SEARCH
 
-- Field: `SearchBar`-styled field (C§4.1 visuals, no More button), placeholder `Search Settings`, always visible at the top of the settings list.
+- The `search` icon in the bar (`Search Settings`) turns the bar into the field (C§4.1 visuals, no More button), focused, with the keyboard; placeholder `Search Settings`. The bar keeps its height, so the list does not move. With an empty query the list stays as it is.
+- The arrow in the field (`Close search`) and system back close the search and forget the query; focus returns to the icon. In two panes a screen pushed inside the detail pane goes first.
+- The open field and its query survive process death and are still there when the user comes back from a result; the field then takes no focus.
 - Searches a fixed vocabulary only, never user content. Every whitespace-separated token must appear in the entry's title, its pane title or its keywords (case- and diacritic-insensitive). Ranking per token: exact title 100, title prefix 60, title contains 35, pane prefix 20, keyword prefix 12, otherwise 1; ties by pane order, then title.
-- With a non-empty query the sections are replaced by the header `Search Results` and one `ListItem` per entry: headline = title, supporting = pane name.
+- With a non-empty query the groups are replaced by the header `Search Results` and one row (C§12) per entry: name = title, supporting = pane name.
 - No match: `No settings match “%s”.` *(Android)* (`bodyMedium`, centred, 24 dp top).
 - Choosing a result opens its pane (phone: push; two-pane: select), scrolls the target row into view and flashes it for 700 ms (C§12). The query is kept; back returns to the results.
 
@@ -107,7 +103,7 @@ Catalog (title → pane; keywords):
 | `Project and License` | About | github, source, mit | GitHub row |
 | `Open-Source Notices` *(Android)* | About | licenses, third party, fonts | row |
 
-Tags: `settings.search`, `settings.search.clear`, `settings.search.header`, `settings.search.result.<key>` (key = lower-case title with hyphens), `settings.search.empty`.
+Tags: `settings.search.open`, `settings.search`, `settings.search.close`, `settings.search.clear`, `settings.search.header`, `settings.search.result.<key>` (key = lower-case title with hyphens), `settings.search.empty`.
 
 ---
 
@@ -116,16 +112,18 @@ Tags: `settings.search`, `settings.search.clear`, `settings.search.header`, `set
 ```
 ┌──────────────────────────────────────────────┐
 │ [←]  Sync                                    │
-│ [commit] Sync Provider                       │  settings.row.provider
-│          Git · github.com/me/library         │
+│ Sync Provider                                │  settings.row.provider
+│   Git · github.com/me/library                │
 │ Sync This Library                    [●  ]   │  settings.row.sync-enabled (switch row)
 │   Encrypted before it is sent to your Git    │
 │   repository.                                │
+│                                              │  24 dp
 │ Status                                       │  settings.row.status
 │   On. Last synced at 9:04 PM.                │
 │ Sync Now                                     │  settings.row.sync-now (action)  — or —
 │ [warning] Confirm Deletions                  │  settings.row.recovery (attention)
 │   No up-to-date Snippets app has confirm…    │
+│                                              │  24 dp
 │ Background Sync                              │  settings.row.background (static fact)
 │   Snippets syncs when you open it and after  │
 │   changes. Android may delay sync in the     │
@@ -150,16 +148,17 @@ Exactly one of 4a / 4b / 4c shows.
 `ModalBottomSheet`.
 
 ```
-│ Sync Provider                                │  titleLarge                              provider.title
+│ Sync Provider                                │  page title (20 sp, 600)                 provider.title
 │ Switching keeps your snippets and the other  │  bodyMedium                              provider.message
 │ provider’s copy.                             │
-│ [commit] Git Repository…               [✓]   │  ListItem                                provider.option.git
-│          github.com/me/library (main)        │
-│ [cloud]  Snippets Cloud…                     │                                          provider.option.cloud
-│          Not connected                       │
-│ ──────────────────────────────────────────── │
-│ Sign Out of Snippets Cloud on This Device    │  destructive ListItem, at most one       provider.maintenance
+│ Git Repository…                        [✓]   │  row (C§12): name and one line           provider.option.git
+│   github.com/me/library (main)               │
+│ Snippets Cloud…                              │                                          provider.option.cloud
+│   Not connected                              │
+│ Sign Out of Snippets Cloud on This Device    │  destructive row, at most one            provider.maintenance
 ```
+
+No icons: two of the three providers would have the same cloud.
 
 | Option | Supporting text | Tap |
 |---|---|---|
@@ -464,10 +463,11 @@ Changes apply at once without restarting the activity (theme cross-fade 200 ms; 
 │ [←]  Diagnostics                             │
 │ Persistent Logs                              │  settings.row.logs (status)
 │   37 files, 1.2 MB. Kept for up to 14 days.  │
-│ [file_save] Export Diagnostic Logs           │  settings.row.export-logs (action)
+│ Export Diagnostic Logs                       │  settings.row.export-logs (navigation: opens a dialog)
 │   Plaintext JSON Lines. Operation counts and │
 │   durations, … are excluded.                 │
-│ [delete] Delete Diagnostic Logs              │  settings.row.delete-logs (destructive)
+│                                              │  24 dp
+│ Delete Diagnostic Logs                       │  settings.row.delete-logs (destructive)
 ```
 
 | Row | Detail | Behaviour |
@@ -494,7 +494,7 @@ After deleting: snackbar `Diagnostic logs deleted.` *(Android)*. Retention: 14 d
 ```
 │ [←]  About                                   │
 │              [app icon 72 dp]                │
-│                 Snippets                     │  titleLarge                         about.name
+│                 Snippets                     │  page title (20 sp, 600)            about.name
 │            Version 2.0.0 (210)               │  bodyMedium, onSurfaceVariant       about.version
 │ View on GitHub                         [↗]   │  settings.row.github (link)
 │   Source code, releases, and issue tracker   │

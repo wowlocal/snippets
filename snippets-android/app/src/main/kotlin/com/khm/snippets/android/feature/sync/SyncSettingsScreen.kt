@@ -9,8 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -18,7 +16,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,7 +41,9 @@ import com.khm.snippets.android.feature.shared.LocalAppSnackbars
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
+import com.khm.snippets.android.ui.components.PlainRow
 import com.khm.snippets.android.ui.components.SectionHeader
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.SettingsSwitchRow
@@ -52,6 +51,7 @@ import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.Spacing
 
 @Composable
@@ -98,7 +98,7 @@ fun SyncSettingsScreen(
     SettingsPaneScaffold(stringResource(R.string.settings_sync), SyncTags.SCREEN, layout, onBack) {
         FlashableRow(SettingsRows.PROVIDER, flashed) { highlighted ->
             SettingsRow(
-                SettingsRows.PROVIDER, stringResource(R.string.settings_search_provider), icon = state.providerIcon,
+                SettingsRows.PROVIDER, stringResource(R.string.settings_search_provider),
                 detail = state.provider.resolve(), highlighted = highlighted, onClick = onProvider,
             )
         }
@@ -108,6 +108,7 @@ fun SyncSettingsScreen(
                 onCheckedChange = onEnabledChange, detail = state.enabledDetail.resolve(), highlighted = highlighted,
             )
         }
+        SettingsGroupSpace()
         FlashableRow(SettingsRows.SYNC_STATUS, flashed) { highlighted ->
             SelectionContainer {
                 SettingsRow(
@@ -140,6 +141,7 @@ fun SyncSettingsScreen(
                 detail = held.reason.resolve(), onClick = { held.snippetId?.let(onHeldSnippet) },
             )
         }
+        SettingsGroupSpace()
         SettingsRow(
             SettingsRows.BACKGROUND_SYNC, stringResource(R.string.sync_background_title), kind = SettingsRowKind.Value,
             detail = stringResource(R.string.sync_background_detail),
@@ -177,7 +179,7 @@ private fun ProviderSheet(
                     .padding(horizontal = Dimens.marginCompact)
                     .testTag(SyncTags.PROVIDER_TITLE)
                     .semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
+                style = SnippetsPageStyles.title,
             )
             Text(
                 text = stringResource(R.string.sync_chooser_message),
@@ -188,26 +190,24 @@ private fun ProviderSheet(
                 style = MaterialTheme.typography.bodyMedium,
             )
             for (option in options) {
-                ListItem(
-                    headlineContent = { Text(option.title.resolve()) },
+                PlainRow(
+                    title = option.title.resolve(),
                     modifier = Modifier
                         .clickable(role = Role.Button) { onChoose(option.kind) }
                         .semantics { selected = option.isCurrent }
                         .testTag(option.tag),
-                    supportingContent = { Text(option.detail.resolve()) },
-                    leadingContent = { Glyph(option.icon, contentDescription = null, tint = colors.onSurfaceVariant) },
-                    trailingContent = if (option.isCurrent) {
+                    detail = option.detail.resolve(),
+                    trailing = if (option.isCurrent) {
                         { Glyph(SnippetsIcon.Check, contentDescription = null, tint = colors.primary) }
                     } else {
                         null
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
             if (maintenance != null) {
                 SettingsRow(
                     key = SyncTags.PROVIDER_MAINTENANCE, title = stringResource(maintenance.label),
-                    kind = if (maintenance == CloudMaintenance.RetrySignOut) SettingsRowKind.Action else SettingsRowKind.Destructive,
+                    kind = if (maintenance == CloudMaintenance.RetrySignOut) SettingsRowKind.Navigation else SettingsRowKind.Destructive,
                     tag = SyncTags.PROVIDER_MAINTENANCE, onClick = { onMaintenance(maintenance) },
                 )
             }

@@ -1,15 +1,19 @@
 package com.khm.snippets.android.ui.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
@@ -19,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.ProblemSeverity
@@ -170,7 +175,7 @@ class ComponentsTest {
             )
         }
         rule.onNodeWithTag("tags.title").assertTextEquals("Filter by Tags")
-        rule.onNodeWithTag("tags.clear").assertIsNotEnabled()
+        rule.onNodeWithTag("tags.clear").assertDoesNotExist() // nothing to clear
         rule.onNodeWithTag("tags.search").assertExists() // more than 12 tags
         rule.onNodeWithText("No tags match “zz”.").assertExists()
         libraryTags = 0
@@ -412,6 +417,35 @@ class ComponentsTest {
         assertEquals(listOf("sync", "switch:true"), events)
         assertNull(rule.onNodeWithTag("settings.row.status").fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick))
         rule.onNodeWithTag("settings.row.sync-library.switch", useUnmergedTree = true).assertExists()
+    }
+
+    /** One pattern for every row: 64 dp with one line or two, and more only when the text needs it. */
+    @Test
+    fun settingsRowsShareOneHeightAndGrowWithTheirText() {
+        rule.setThemedContent {
+            Column(Modifier.width(360.dp)) {
+                SettingsRow(key = "one", title = "Lock Now")
+                SettingsRow(key = "two", title = "Backup", icon = SnippetsIcon.HardDrive, detail = "Import, export")
+                SettingsSwitchRow(key = "switch", title = "Sync", checked = true, onCheckedChange = {}, detail = "On")
+                SettingsRow(key = "long", title = "Key Storage", detail = "Stored on this device, protected by Android Keystore. ".repeat(3))
+            }
+        }
+        for (key in listOf("one", "two", "switch")) rule.onNodeWithTag("settings.row.$key").assertHeightIsEqualTo(64.dp)
+        rule.onNodeWithTag("settings.row.long").assertHeightIsAtLeast(65.dp)
+    }
+
+    @Test
+    fun aLinkSaysItsNameAndRunsOnce() {
+        rule.setThemedContent {
+            SettingsRow(key = "github", title = "Snippets on GitHub", kind = SettingsRowKind.Link, detail = "Source code", onClick = { events += "link" })
+        }
+        val link = rule.onNodeWithTag("settings.row.github")
+        val config = link.fetchSemanticsNode().config
+        assertEquals(listOf("Snippets on GitHub", "Source code"), config[SemanticsProperties.Text].map { it.text })
+        assertEquals(Role.Button, config[SemanticsProperties.Role])
+        assertNull(config.getOrNull(SemanticsProperties.ContentDescription))
+        link.performClick()
+        assertEquals(listOf("link"), events)
     }
 
     // Buttons, snackbar

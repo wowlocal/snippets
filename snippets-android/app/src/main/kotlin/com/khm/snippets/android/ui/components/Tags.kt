@@ -20,8 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -55,6 +52,7 @@ import com.khm.snippets.android.ui.model.TagFilterUi
 import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.android.ui.model.highlightedString
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.android.ui.theme.TagColor
@@ -285,6 +283,8 @@ fun TagFilterSheetContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                // The height of the button, so the list keeps its place when it comes and goes.
+                .heightIn(min = Dimens.touchTarget)
                 .padding(start = Dimens.marginCompact, end = Spacing.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -298,20 +298,21 @@ fun TagFilterSheetContent(
                     .weight(1f)
                     .testTag(TestTags.TAGS_TITLE)
                     .semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
+                style = SnippetsPageStyles.title,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            TextButton(
-                onClick = {
-                    onClear()
-                    announcer.announce(clearedAnnouncement)
-                },
-                modifier = Modifier
-                    .testTag(TestTags.TAGS_CLEAR)
-                    .semantics { onClick(label = clearClickLabel, action = null) },
-                enabled = activeFilterCount > 0,
-            ) {
-                Text(stringResource(R.string.tags_clear))
+            if (activeFilterCount > 0) {
+                TextButton(
+                    onClick = {
+                        onClear()
+                        announcer.announce(clearedAnnouncement)
+                    },
+                    modifier = Modifier
+                        .testTag(TestTags.TAGS_CLEAR)
+                        .semantics { onClick(label = clearClickLabel, action = null) },
+                ) {
+                    Text(stringResource(R.string.tags_clear))
+                }
             }
         }
         if (libraryTagCount == 0) {
@@ -382,8 +383,8 @@ private fun TagSheetRow(
     val clickLabel = stringResource(
         if (filter.selected) R.string.tags_row_click_remove else R.string.tags_row_click_apply,
     )
-    ListItem(
-        headlineContent = { Text(text = tag.name, modifier = Modifier.clearAndSetSemantics { }) },
+    // The name alone: a label icon on every row of a list of tags says nothing.
+    Row(
         modifier = Modifier
             .testTag(TestTags.tagsRow(tag.folded))
             .toggleable(value = filter.selected, role = Role.Checkbox, onValueChange = { onToggle() })
@@ -391,24 +392,28 @@ private fun TagSheetRow(
                 contentDescription = tag.name
                 stateDescription = value
                 onClick(label = clickLabel, action = null)
-            },
-        leadingContent = {
-            Glyph(SnippetsIcon.Label, contentDescription = null, tint = tagColorOf(tag).text)
-        },
-        trailingContent = {
-            Row(
-                modifier = Modifier.clearAndSetSemantics { },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = filter.count.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(Spacing.m))
-                Checkbox(checked = filter.selected, onCheckedChange = null)
             }
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+            .fillMaxWidth()
+            .heightIn(min = Dimens.touchTarget)
+            .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = tag.name,
+            modifier = Modifier
+                .weight(1f)
+                .clearAndSetSemantics { },
+            style = SnippetsPageStyles.rowName,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = filter.count.toString(),
+            modifier = Modifier
+                .padding(horizontal = Spacing.l)
+                .clearAndSetSemantics { },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Checkbox(checked = filter.selected, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics { })
+    }
 }

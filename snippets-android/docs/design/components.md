@@ -152,13 +152,13 @@ Accessibility: each chip `Role.Checkbox`; label `Filter by tag %1$s`; state `on`
 ```
 ┌──────────────────────────────────────────────┐
 │                    ───                       │
-│ Filter by Tags (2)                    Clear  │  titleLarge · TextButton (disabled with no filters)
+│ Filter by Tags (2)                    Clear  │  page title (20 sp, 600) · TextButton, only with filters
 │ ┌──────────────────────────────────────────┐ │
 │ │ 🔍 Search tags                           │ │  shown when the library has more than 12 tags
 │ └──────────────────────────────────────────┘ │
-│ [label] links                        7   [✓] │  ListItem · leading `label` in the tag colour
-│ [label] messages                     1   [ ] │  trailing: count (labelMedium) + Checkbox
-│ [label] work                        12   [✓] │
+│ links                                7   [✓] │  row at least 48 dp · name (rowName)
+│ messages                             1   [ ] │  count (bodyMedium, onSurfaceVariant) + Checkbox
+│ work                                12   [✓] │
 │ …                                            │
 │ A snippet must match every selected tag.     │  bodySmall, onSurfaceVariant, 16 dp padding
 └──────────────────────────────────────────────┘
@@ -166,7 +166,8 @@ Accessibility: each chip `Role.Checkbox`; label `Filter by tag %1$s`; state `on`
 
 - Title `Filter by Tags`, or `Filter by Tags (%d)` with active filters.
 - Rows alphabetical (case-insensitive); tapping anywhere on a row toggles and applies immediately; the library behind updates live. There is no Done or Apply button: handle, scrim and back dismiss.
-- `Clear` removes every filter, keeps the sheet open, announces `Tag filters cleared`.
+- The rows have no icon: a label on every row of a list of tags says nothing.
+- `Clear` is there only while a filter is active; the title row keeps its height. It removes every filter, keeps the sheet open, announces `Tag filters cleared`.
 - `Search tags` filters the rows by folded substring; no match: `No tags match “%s”.` (bodyMedium, centred).
 - Empty library of tags: `label` glyph 40 dp, `No Tags Yet`, `Add tags to a snippet, then return here to filter your library.` (empty-state component, §6).
 - Row accessibility: `Role.Checkbox`; label = tag; value `%d snippet(s), selected` / `not selected`; click label `remove this filter` / `apply this filter`.
@@ -215,7 +216,7 @@ Search runs on every change, off the main thread; stale results are dropped. Ctr
 ```
 
 - `Pinned` appears above pinned matches when at least one visible entry is pinned. It is not sticky. The rest of the list has no header; a full-width `HorizontalDivider` (`outlineVariant`) with 8 dp space above and below separates the two groups.
-- Settings sections (`Library`, `General`, `Support`, `Search Results`) and form sections use the same header style.
+- `Search Results` in Settings, `Not Synced` and form sections use the same header style. Groups of settings rows have no header: 24 dp of space separates them (§12).
 - List footer (`library.count`): centred `bodySmall`, `onSurfaceVariant`, 16 dp above and below. Unfiltered: `%d snippet(s)` (plural). With a query or filters: `%1$d of %2$d snippets`. *(Android)*
 
 ---
@@ -483,22 +484,27 @@ its documentation; `TextFieldGuardTest` checks it).
 ## 12. Settings rows (`SettingsRow`)
 
 ```
- [icon 24]  Sync                                              headline: bodyLarge
+ [icon 22]  Sync                                              name: 16 / 22, weight 500
             On. Last synced at 9:04 PM.                       supporting: bodyMedium, onSurfaceVariant (live state)
 ```
 
-`ListItem` with leading icon (`onSurfaceVariant`), headline, supporting text and an optional trailing element. No chevrons. Min height 56 dp (one line) / 72 dp (two lines); supporting text wraps freely.
+`PlainRow` draws every row of a settings page and of a sheet: at least 64 dp high, 16 dp at the sides, 10 dp above and below, 18 dp between icon and text. No chevrons. Supporting text wraps freely; the icon and a trailing element stand in the middle of up to two lines and beside the name when the text is longer.
 
-| Variant | Headline colour | Trailing | Behaviour |
+- **Icons** only where they tell a row from its neighbours: the Settings list and Backup. A page whose rows are all of one kind has none, and none is repeated.
+- **Groups** are 24 dp apart (`SettingsGroupSpace`), without a line and without a heading.
+- **One action** of a page may be coloured: what the page is for (`Sync Now`), or what the state asks for (`Reconnect…`). Everything else is a plain row in `onSurface`.
+- **State** stands on the page itself: name, then lines in `bodyMedium`, never in a box.
+
+| Variant | Name colour | Trailing | Behaviour |
 |---|---|---|---|
-| Navigation | `onSurface` | none | Opens a screen, sheet or dialog. Titles that open another step end with `…` only where the iOS title does |
+| Navigation | `onSurface` | none | Opens a screen, sheet or dialog, or runs something that is not the page’s one action (`Copy Public Key`). Titles that open another step end with `…` only where the iOS title does |
 | Value / status (not clickable) | `onSurface` | none | Supporting text is the live value; long values can be selected by long-press where noted |
-| Switch | `onSurface` | `Switch` | §11.4 switch row |
-| Action | `primary` | optional 16 dp spinner while running | Runs at once (`Sync Now`, `Lock Now`, `Copy Public Key`) |
+| Switch | `onSurface` | `Switch` | The whole row toggles (§11.4) |
+| Action | `primary` | optional 16 dp spinner while running | The page’s one action; runs at once (`Sync Now`, `Lock Now`) |
 | Attention | `warning`, leading `warning` icon | none | A recovery action; supporting text = its explanation |
-| Destructive | `error`, leading icon `error`-tinted | none | Always opens a confirmation |
+| Destructive | `error` | none | Always opens a confirmation. Last of its page, after a space where the page has groups |
 | Disabled | M3 disabled colours | none | Supporting text states why (`Turn off Sync This Library first.`) in `onSurfaceVariant` at full opacity |
-| Link | `primary`, trailing `open_in_new` 18 dp | | Opens the browser (Custom Tabs) |
+| Link | `onSurface` | `open_in_new` 18 dp, `onSurfaceVariant` | Opens the browser (Custom Tabs) |
 
 Live state: supporting texts observe their source and update in place; changes are not announced unless the row is focused. Error states use `error` colour plus a leading `error` icon on the supporting line, never colour alone.
 
@@ -519,6 +525,7 @@ Tags: `settings.row.<key>`, with `.title`, `.detail`, `.switch`.
 
 - `Column` of rows: 24 dp icon slot, 12 dp gap, label `bodyLarge` (`onSurface`; pending steps `onSurfaceVariant`), 40 dp row height.
 - Only real steps, in the order the operation runs them; a step is ticked when the operation reports it complete. Steps that do not apply to this run are not listed. When the operation exposes no phases, show a single running row.
+- Shown while an operation runs, and after it when a step has failed. When all of them went well the list goes: the page says what is connected now.
 - The list is a polite live region: each transition announces the new running label (the status line that iOS announces).
 - While any step is running the owning screen blocks back and disables its close and Up controls (`DESIGN.md` §3.3).
 - Tags: `progress.step.<n>` (1-based), `stateDescription` = `pending` / `running` / `done` / `failed`.

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,11 +50,13 @@ import com.khm.snippets.android.platform.openWebPage
 import com.khm.snippets.android.ui.components.ButtonLevel
 import com.khm.snippets.android.ui.components.CodeField
 import com.khm.snippets.android.ui.components.ConfirmDialog
+import com.khm.snippets.android.ui.components.Footnote
 import com.khm.snippets.android.ui.components.FullScreenDialogHost
 import com.khm.snippets.android.ui.components.FullScreenDialogScaffold
 import com.khm.snippets.android.ui.components.ProblemCard
 import com.khm.snippets.android.ui.components.ProgressSteps
 import com.khm.snippets.android.ui.components.SectionHeader
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.SnippetsButton
@@ -73,6 +72,7 @@ import com.khm.snippets.android.ui.model.ProblemUi
 import com.khm.snippets.android.ui.model.StepState
 import com.khm.snippets.android.ui.model.StepUi
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.core.crypto.RecoveryKey
@@ -115,7 +115,7 @@ private fun ICloudScreen(state: ICloudUiState, actions: ICloudViewModel, layout:
 
 /** What to know before signing in, and the button (§3). What iCloud cannot do is said here, not after it failed. */
 @Composable
-private fun ColumnScope.SetUp(state: ICloudUiState, actions: ICloudViewModel) {
+private fun SetUp(state: ICloudUiState, actions: ICloudViewModel) {
     Text(
         text = stringResource(R.string.icloud_intro),
         modifier = Modifier
@@ -137,27 +137,18 @@ private fun ColumnScope.SetUp(state: ICloudUiState, actions: ICloudViewModel) {
             .testTag(ICloudTags.SIGN_IN),
         working = state.flow.isRunning,
     )
+    Spacer(Modifier.height(Spacing.s))
     if (state.canChangeAccount) {
-        SnippetsButton(
-            label = stringResource(R.string.icloud_action_sign_in_other),
-            onClick = actions::onUseAnotherAccount,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .padding(top = Spacing.xs)
-                .testTag(ICloudTags.OTHER_ACCOUNT),
-            level = ButtonLevel.Tertiary,
-            enabled = !state.flow.isRunning,
+        SettingsRow(
+            key = ICloudTags.OTHER_ACCOUNT, title = stringResource(R.string.icloud_action_sign_in_other),
+            kind = if (state.flow.isRunning) SettingsRowKind.Disabled else SettingsRowKind.Navigation,
+            tag = ICloudTags.OTHER_ACCOUNT, onClick = actions::onUseAnotherAccount,
         )
     }
-    SnippetsButton(
-        label = stringResource(R.string.icloud_use_git),
-        onClick = actions::onUseGit,
-        modifier = Modifier
-            .align(Alignment.CenterHorizontally)
-            .padding(top = Spacing.xs)
-            .testTag(ICloudTags.USE_GIT),
-        level = ButtonLevel.Tertiary,
-        enabled = !state.flow.isBlocking,
+    SettingsRow(
+        key = ICloudTags.USE_GIT, title = stringResource(R.string.icloud_use_git),
+        kind = if (state.flow.isBlocking) SettingsRowKind.Disabled else SettingsRowKind.Navigation,
+        tag = ICloudTags.USE_GIT, onClick = actions::onUseGit,
     )
     StatusArea(state, actions)
 }
@@ -171,49 +162,52 @@ private fun Need(icon: SnippetsIcon, text: Int, tag: String, isWarning: Boolean 
         .testTag(tag),
     verticalAlignment = Alignment.Top,
 ) {
-    Glyph(icon, contentDescription = null, tint = if (isWarning) SnippetsTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.width(Spacing.l))
+    Glyph(icon, contentDescription = null, tint = if (isWarning) SnippetsTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant, size = Dimens.settingsRowIcon)
+    Spacer(Modifier.width(Dimens.settingsRowIconGap))
     Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
 }
 
+/** What is linked in two lines, the one thing to do, and the rest as plain rows (§7). */
 @Composable
 private fun Linked(linked: ICloudLinkedUi, state: ICloudUiState, actions: ICloudViewModel) {
     val colors = MaterialTheme.colorScheme
     val isBusy = state.flow.isBlocking
 
     @Composable
-    fun Row(tag: String, title: Int, onClick: () -> Unit, kind: SettingsRowKind = SettingsRowKind.Action, working: Boolean = false) = SettingsRow(
+    fun Row(tag: String, title: Int, onClick: () -> Unit, kind: SettingsRowKind = SettingsRowKind.Navigation, working: Boolean = false) = SettingsRow(
         key = tag, title = stringResource(title), kind = if (isBusy) SettingsRowKind.Disabled else kind, working = working, tag = tag, onClick = onClick,
     )
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s)
             .testTag(ICloudTags.SUMMARY),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface),
     ) {
-        Row(modifier = Modifier.padding(Dimens.cardPadding), verticalAlignment = Alignment.Top) {
-            Glyph(SnippetsIcon.Cloud, contentDescription = null, tint = colors.onSurfaceVariant)
-            Spacer(Modifier.width(Spacing.l))
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Text(
-                    stringResource(R.string.icloud_linked), modifier = Modifier.testTag(ICloudTags.SUMMARY_STATE),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = linked.status.resolve(),
-                    modifier = Modifier
-                        .testTag(ICloudTags.SUMMARY_SYNC)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    linked.vault.resolve(), modifier = Modifier.testTag(ICloudTags.SUMMARY_VAULT),
-                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+        Text(
+            stringResource(R.string.icloud_linked), modifier = Modifier.testTag(ICloudTags.SUMMARY_STATE),
+            style = SnippetsPageStyles.rowName,
+        )
+        val card = state.card?.takeIf { state.isCardTheStatus }
+        if (card != null) {
+            StandingProblem(card, actions, Modifier.padding(vertical = Spacing.s), hasActions = false)
+        } else {
+            Text(
+                text = linked.status.resolve(),
+                modifier = Modifier
+                    .testTag(ICloudTags.SUMMARY_SYNC)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (linked.isVaultMissing) {
+            Text(
+                linked.vault.resolve(),
+                modifier = Modifier
+                    .padding(top = Spacing.s)
+                    .testTag(ICloudTags.SUMMARY_VAULT),
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
     if (linked.needsSignIn) {
@@ -227,20 +221,21 @@ private fun Linked(linked: ICloudLinkedUi, state: ICloudUiState, actions: ICloud
             working = state.flow.isRunning,
         )
     }
+    // Without a sign-in there is nothing to sync yet: the button above is the thing to do.
+    val main = if (linked.needsSignIn) SettingsRowKind.Navigation else SettingsRowKind.Action
     if (linked.isActive) {
-        Row(ICloudTags.SYNC_NOW, R.string.sync_action_sync_now, actions::onSyncNow, working = linked.isSyncing)
+        Row(ICloudTags.SYNC_NOW, R.string.sync_action_sync_now, actions::onSyncNow, main, working = linked.isSyncing)
     } else {
-        Row(ICloudTags.SWITCH, R.string.dialog_switch_confirm, actions::onSwitch)
+        Row(ICloudTags.SWITCH, R.string.dialog_switch_confirm, actions::onSwitch, main)
     }
+    SettingsGroupSpace()
     if (!linked.needsSignIn) Row(ICloudTags.SIGN_IN_AGAIN, R.string.icloud_sign_in_again, actions::onSignInAgain)
     Row(ICloudTags.RELINK, R.string.icloud_relink, actions::onRelink)
     Row(ICloudTags.UNLINK, R.string.icloud_unlink, actions::onUnlink, SettingsRowKind.Destructive)
-    Text(
-        text = stringResource(R.string.icloud_footer),
-        modifier = Modifier.padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
-        color = colors.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall,
-    )
+    Column(modifier = Modifier.padding(horizontal = Dimens.marginCompact, vertical = Spacing.l)) {
+        if (!linked.isVaultMissing) Footnote(linked.vault.resolve(), Modifier.testTag(ICloudTags.SUMMARY_VAULT))
+        Footnote(stringResource(R.string.icloud_footer))
+    }
     StatusArea(state, actions)
 }
 
@@ -254,9 +249,9 @@ private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
         .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
     verticalArrangement = Arrangement.spacedBy(Spacing.s),
 ) {
-    if (state.flow.steps.isNotEmpty()) {
+    if (state.flow.visibleSteps.isNotEmpty()) {
         ProgressSteps(
-            state.flow.steps.map { (step, stepState) ->
+            state.flow.visibleSteps.map { (step, stepState) ->
                 StepUi(stringResource(if (stepState == StepState.Running) step.running else step.label), stepState)
             },
         )
@@ -270,24 +265,30 @@ private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
             style = MaterialTheme.typography.bodyMedium,
         )
     }
-    state.card?.let { card ->
-        ProblemCard(
-            problem = ProblemUi(
-                code = card.code,
-                title = card.title.resolve(),
-                message = card.message.resolve(),
-                severity = card.severity,
-                primaryAction = card.actions.getOrNull(0)?.let { stringResource(it.label) },
-                secondaryAction = card.actions.getOrNull(1)?.let { stringResource(it.label) },
-                tertiaryAction = card.actions.getOrNull(2)?.let { stringResource(it.label) },
-            ),
-            tagArea = ICloudTags.AREA,
-            onCopyCode = { actions.onCopyCode(card.code) },
-            onPrimaryAction = { card.actions.getOrNull(0)?.let(actions::onCardAction) },
-            onSecondaryAction = { card.actions.getOrNull(1)?.let(actions::onCardAction) },
-            onTertiaryAction = { card.actions.getOrNull(2)?.let(actions::onCardAction) },
-        )
-    }
+    state.card?.takeIf { !state.isCardTheStatus }?.let { StandingProblem(it, actions) }
+}
+
+/** @param hasActions Without them the screen has a button of its own for what [card] asks. */
+@Composable
+private fun StandingProblem(card: ICloudCardUi, actions: ICloudViewModel, modifier: Modifier = Modifier, hasActions: Boolean = true) {
+    val offered = if (hasActions) card.actions else emptyList()
+    ProblemCard(
+        problem = ProblemUi(
+            code = card.code,
+            title = card.title.resolve(),
+            message = card.message.resolve(),
+            severity = card.severity,
+            primaryAction = offered.getOrNull(0)?.let { stringResource(it.label) },
+            secondaryAction = offered.getOrNull(1)?.let { stringResource(it.label) },
+            tertiaryAction = offered.getOrNull(2)?.let { stringResource(it.label) },
+        ),
+        tagArea = ICloudTags.AREA,
+        onCopyCode = { actions.onCopyCode(card.code) },
+        modifier = modifier,
+        onPrimaryAction = { offered.getOrNull(0)?.let(actions::onCardAction) },
+        onSecondaryAction = { offered.getOrNull(1)?.let(actions::onCardAction) },
+        onTertiaryAction = { offered.getOrNull(2)?.let(actions::onCardAction) },
+    )
 }
 
 /** Coming back from Apple's page (§10): a screen reader goes on at the status, not at the top of the screen. */

@@ -43,6 +43,7 @@ import com.khm.snippets.android.ui.components.TagFilterSheetContent
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.core.model.SnippetTagging
@@ -111,7 +112,7 @@ private fun SyncSheet(sheet: SyncSheetUi, actions: LibraryActions) {
                 .padding(horizontal = Dimens.marginCompact)
                 .testTag(LibraryTags.SYNC_SHEET_TITLE)
                 .semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
+            style = SnippetsPageStyles.title,
         )
         Row(
             modifier = Modifier.padding(horizontal = Dimens.marginCompact, vertical = Spacing.m),

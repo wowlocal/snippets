@@ -28,28 +28,28 @@ Title `Snippets Cloud`. Reached from the provider chooser.
 │ Account connected. Unlock the encrypted      │  stage line (bodyLarge)              cloud.stage
 │ library to continue.                         │
 │ (problem card, when any)                     │  cloud.error.<code>
-│ Account                                      │  section header
-│   Account connected                          │  cloud.row.account
+│                                              │  24 dp between groups, no headings
+│ Account connected                            │  cloud.row.account
 │   Account ID 4F7K…                           │
-│   Selected library                           │  cloud.row.library
+│ Selected library                             │  cloud.row.library
 │   Library ID 9QXD… · Used for support        │
-│ Sync                                         │
-│   Active storage                             │  cloud.row.active-storage
+│                                              │
+│ Active storage                               │  cloud.row.active-storage
 │   Snippets Cloud                             │
-│   Up to date                                 │  cloud.row.sync
+│ Up to date                                   │  cloud.row.sync
 │   On. Last synced at 9:04 PM.                │
-│   On this device                             │  cloud.row.on-device
+│ On this device                               │  cloud.row.on-device
 │   128 snippets                               │
-│ Security                                     │
-│   Library access                             │  cloud.row.library-access
+│                                              │
+│ Library access                               │  cloud.row.library-access
 │   Unlocked on this device                    │
-│   Recovery kit                               │  cloud.row.recovery-kit
+│ Recovery kit                                 │  cloud.row.recovery-kit
 │   Verified against the current cloud …       │
-│ Account Actions                              │
-│   Sync now                                   │  cloud.action.<key>
-│   Scan a new device invitation               │
-│   …                                          │
-│   Disconnect this device                     │  destructive
+│                                              │
+│ Sync now                                     │  cloud.action.<key>: the first is coloured
+│ Scan a new device invitation                 │  the others are plain rows
+│ …                                            │
+│ Disconnect this device                       │  destructive
 └──────────────────────────────────────────────┘
 ```
 
@@ -72,21 +72,21 @@ The first-sync results are inline (no alert, no celebration screen).
 
 ### 2.2 Rows
 
-| Section | Row (headline) | Supporting text |
+| Group | Row (name) | Supporting text |
 |---|---|---|
-| `Account` | `Not connected` / `Account connected` / `Account needs review` | `Account ID %s` or `Not signed in` |
+| Account | `Not connected` / `Account connected` / `Account needs review` | `Account ID %s` or `Not signed in` |
 | | `Selected library` (when one is selected) | `Library ID %s · Used for support` |
-| `Sync` | `Active storage` | `Snippets Cloud` / `Git` / `On device` |
+| Sync | `Active storage` | `Snippets Cloud` / `Git` / `On device` |
 | | `Snippets Cloud is not the active storage` / `Up to date` / `Syncing your library…` / `Sync needs attention` | The status sentence (`screens-settings-data.md` §4) |
 | | `On this device` | `%d snippets` (plural) |
-| `Security` | `Library access` | `Unlocked on this device` / `Use an approved device or recovery kit` / `Library setup needs to be completed` |
+| Security | `Library access` | `Unlocked on this device` / `Use an approved device or recovery kit` / `Library setup needs to be completed` |
 | | `Recovery kit` | `Verified against the current cloud recovery envelope` / `The previously saved recovery kit was replaced and no longer works` / `Saved verification has not yet been confirmed against the current cloud envelope` / `Not saved on this device. Sync is available; save a kit before losing access to your devices.` / `Replacement still needs to be saved and checked` |
 
 Account ID and Library ID values can be selected by long-press (they are support identifiers, not secrets).
 
 ### 2.3 Account actions
 
-Action `SettingsRow`s under `Account Actions`; only the ones valid for the current state are listed, in this order.
+`SettingsRow`s after the last group; only the ones valid for the current state are listed, in this order. The first is what the state asks for and the only coloured one.
 
 | Action | Tag key | When | Leads to |
 |---|---|---|---|
