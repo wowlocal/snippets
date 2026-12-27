@@ -92,7 +92,8 @@ class FakeICloudLinking(private val controls: FakeControls = FakeControls()) : I
     }
 
     companion object {
-        const val CODE = "7K2M-9QXD-4FTR-HV3N-P8WC-6YJA-B5G"
+        /** With a right check symbol, as a scanned code must have one. */
+        const val CODE = "7K2M-9QXD-4FTR-HV3N-P8WC-6YJA-B44"
         const val PAGE = "https://example.invalid/sign-in"
         const val CALLBACK = "cloudkit-icloud.com.khm.snippets://signed-in-dev?ckWebAuthToken=fake"
     }

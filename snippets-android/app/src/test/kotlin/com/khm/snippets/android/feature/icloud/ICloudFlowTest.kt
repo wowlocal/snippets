@@ -57,7 +57,7 @@ class ICloudFlowTest {
         val linking = fakes.iCloud
         val overlays = Overlays()
         val switcher = ProviderSwitcher(fakes.sync, fakes.library, overlays, app)
-        val flow = ICloudFlow(linking, fakes.sync, switcher, overlays, clock, app)
+        val flow = ICloudFlow(linking, fakes.sync, switcher, overlays, clock, null, app)
         val opened = mutableListOf<Any>()
         val pages = mutableListOf<String>()
 
@@ -176,9 +176,9 @@ class ICloudFlowTest {
         assertEquals("Sign in first. Your code is ready.", SourceStrings.resolve(h.flow.state.value.outcome!!))
         h.signIn(viewModel)
         assertEquals(ICloudDecision.LinkCode(), h.decision)
-        assertEquals(FakeICloudLinking.CODE.replace("-", ""), viewModel.readyCode())
+        assertEquals(FakeICloudLinking.CODE.replace("-", ""), viewModel.code)
         advanceTimeBy(10 * 60_000)
-        assertEquals("", viewModel.readyCode())
+        assertNull(h.flow.readyCode())
     }
 
     /** Without an Auth Tab the way back would be an intent, which anybody can send. */
@@ -224,7 +224,12 @@ class ICloudFlowTest {
         val viewModel = h.viewModel()
         h.signIn(viewModel)
         h.flow.offerCode(FakeICloudLinking.CODE)
-        assertEquals(FakeICloudLinking.CODE.replace("-", ""), viewModel.readyCode())
+        // The link that brings it closes the code screen, which comes back with it.
+        h.overlays.dismissAll()
+        h.settle()
+        assertEquals(ICloudDecision.LinkCode(), h.decision)
+        assertEquals(FakeICloudLinking.CODE.replace("-", ""), viewModel.code)
+        assertTrue("it never submits itself", h.linking.state.value is ICloudState.NotLinked)
     }
 
     @Test
@@ -317,7 +322,7 @@ class ICloudFlowTest {
         assertEquals(listOf<Any>(SettingsBackupRoute), h.opened)
         val codes = listOf(
             ICloudError.CodeInvalid, ICloudError.CodeIncorrect, ICloudError.CodeMissing, ICloudError.CodeExpired, ICloudError.CodeTooNew,
-            ICloudError.CodeOtherAccount,
+            ICloudError.CodeOtherAccount, ICloudError.ScannedSomethingElse, ICloudError.ScannerDownloading, ICloudError.ScannerUnavailable,
         )
         assertEquals(codes.size, codes.map { SourceStrings.resolve(ICloudText.codeProblem(it)) }.distinct().size)
     }
@@ -370,7 +375,7 @@ class ICloudFlowTest {
         }
         h.linking.setState(ICloudState.Linked())
         h.fakes.sync.connect(SyncProvider.ICloud)
-        val flow = ICloudFlow(linking, h.fakes.sync, h.switcher, h.overlays, testScheduler.monotonicClock(), h.app)
+        val flow = ICloudFlow(linking, h.fakes.sync, h.switcher, h.overlays, testScheduler.monotonicClock(), null, h.app)
         flow.unlink()
         h.settle()
         flow.answer(ICloudAnswer.Confirm)

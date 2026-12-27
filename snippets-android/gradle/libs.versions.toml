@@ -23,7 +23,7 @@ biometric = "1.1.0"
 # Auth Tab: Apple's sign-in page for iCloud sync.
 browser = "1.9.0"
 work = "2.12.0"
-# Only in builds with Snippets Cloud, for QR codes without a camera permission.
+# Only in builds with iCloud or Snippets Cloud, for QR codes without a camera permission.
 codeScanner = "16.1.0"
 coreSplashscreen = "1.2.0"
 benchmark = "1.5.0"

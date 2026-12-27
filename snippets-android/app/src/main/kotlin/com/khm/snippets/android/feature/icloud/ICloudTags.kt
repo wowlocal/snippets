@@ -14,6 +14,7 @@ object ICloudTags {
     const val STATUS = "icloud.status"
     const val STATUS_AREA = "icloud.status-area"
     const val CODE = "icloud.link-code"
+    const val CODE_SCAN = "icloud.link-code.scan"
     const val CODE_FIELD = "icloud.link-code.field"
     const val CODE_SUBMIT = "icloud.link-code.submit"
     const val CODE_OTHER_ACCOUNT = "icloud.link-code.other-account"

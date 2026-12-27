@@ -109,7 +109,12 @@ class ICloudViewModel(
 
     fun onCopyCode(code: String) = clipboard.copyOrdinary(code)
 
-    fun readyCode(): String = flow.readyCode().orEmpty()
+    val canScan: Boolean get() = flow.canScan
+
+    /** What is in the code field. */
+    val code: String get() = flow.code
+
+    fun onCodeChange(text: String) = flow.onCodeChange(text)
 
     fun onCardAction(action: ICloudCardAction) {
         when (action) {

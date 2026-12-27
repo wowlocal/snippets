@@ -40,7 +40,7 @@ class ICloudReviewTest {
         val fakes = FakeBackends(app, clock, offer = SyncOffer(hasICloud = true, hasSnippetsCloud = false))
         private val sync = syncOf(fakes.sync)
         private val overlays = Overlays()
-        val flow = ICloudFlow(linkingOf(fakes.iCloud), sync, ProviderSwitcher(sync, fakes.library, overlays, app), overlays, clock, app)
+        val flow = ICloudFlow(linkingOf(fakes.iCloud), sync, ProviderSwitcher(sync, fakes.library, overlays, app), overlays, clock, null, app)
 
         /** Not `advanceUntilIdle`, which would let the ten minutes of a waiting sign-in pass. */
         fun settle() = scope.advanceTimeBy(2_000)

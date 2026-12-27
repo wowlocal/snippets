@@ -95,7 +95,7 @@ fun ICloudDestination(container: AppContainer, navigator: AppNavigator, layout: 
     CollectEffects(viewModel.webPages) { context.openWebPage(it) }
     BackHandler(enabled = state.flow.isBlocking) {}
     ICloudScreen(state, viewModel, layout, onBack)
-    ICloudDecisions(state, viewModel::readyCode, viewModel::onAnswer)
+    ICloudDecisions(state, viewModel)
 }
 
 @Composable
@@ -303,10 +303,13 @@ private fun Modifier.focusAfterBrowser(isBrowserOpen: Boolean): Modifier {
 }
 
 @Composable
-private fun ICloudDecisions(state: ICloudUiState, readyCode: () -> String, onAnswer: (ICloudAnswer) -> Unit) {
+private fun ICloudDecisions(state: ICloudUiState, actions: ICloudViewModel) {
+    val onAnswer = actions::onAnswer
     when (val decision = state.flow.decision) {
         null -> Unit
-        is ICloudDecision.LinkCode -> LinkCodeDialog(decision, state.canChangeAccount, readyCode, onAnswer)
+        is ICloudDecision.LinkCode -> LinkCodeDialog(
+            decision, state.canChangeAccount, canScan = actions.canScan, symbols = actions.code, onChange = actions::onCodeChange, onAnswer = onAnswer,
+        )
         is ICloudDecision.MoveVault -> ConfirmDialog(
             tag = ICloudTags.DIALOG_MOVE_VAULT,
             title = stringResource(R.string.icloud_move_title),
@@ -329,20 +332,24 @@ private fun ICloudDecisions(state: ICloudUiState, readyCode: () -> String, onAns
     }
 }
 
-/** ICLOUD-LINK-CODE (§5). What is typed lives in this composition and is never saved. */
+/**
+ * ICLOUD-LINK-CODE (§5). With a scanner, scanning comes first and typing second. What is in the field
+ * ([symbols]) lives in [ICloudFlow] and is never saved.
+ */
 @Composable
-private fun LinkCodeDialog(
+internal fun LinkCodeDialog(
     decision: ICloudDecision.LinkCode,
     canChangeAccount: Boolean,
-    readyCode: () -> String,
+    canScan: Boolean,
+    symbols: String,
+    onChange: (String) -> Unit,
     onAnswer: (ICloudAnswer) -> Unit,
 ) {
-    var symbols by remember { mutableStateOf(readyCode()) }
     var problem by remember(decision) { mutableStateOf(decision.problem) }
     val haptics = rememberSnippetsHaptics()
     val hasInput = symbols.isNotEmpty()
     val change = { text: String ->
-        symbols = CodeFormat.sanitize(text)
+        onChange(text)
         problem = null
     }
     val submit = { if (hasInput && !decision.isChecking) onAnswer(ICloudAnswer.Code(CodeFormat.grouped(symbols))) }
@@ -364,12 +371,26 @@ private fun LinkCodeDialog(
             },
         ) {
             Spacer(Modifier.height(Spacing.s))
-            Text(stringResource(R.string.icloud_code_body), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(if (canScan) R.string.icloud_code_body_scan else R.string.icloud_code_body), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(Spacing.xl))
+            if (canScan) {
+                SnippetsButton(
+                    label = stringResource(R.string.icloud_code_scan),
+                    onClick = { onAnswer(ICloudAnswer.Scan) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(ICloudTags.CODE_SCAN),
+                    // One filled button at a time: with something in the field that is `Link`.
+                    level = if (hasInput) ButtonLevel.Secondary else ButtonLevel.Primary,
+                    icon = SnippetsIcon.QrCodeScanner,
+                    enabled = !decision.isChecking,
+                )
+                Spacer(Modifier.height(Spacing.xl))
+            }
             CodeField(
                 value = symbols,
                 onValueChange = change,
-                caption = stringResource(R.string.icloud_code_caption),
+                caption = stringResource(if (canScan) R.string.icloud_code_caption_scan else R.string.icloud_code_caption),
                 modifier = Modifier.bringIntoViewWhen(problem),
                 expectedLength = RecoveryKey.CHARACTER_COUNT,
                 onPasteClick = rememberClipboardPaste(change),
@@ -387,11 +408,13 @@ private fun LinkCodeDialog(
                     level = ButtonLevel.Tertiary,
                 )
             }
-            Spacer(Modifier.height(Spacing.m))
-            Text(
-                stringResource(R.string.icloud_code_qr), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
+            if (!canScan) {
+                Spacer(Modifier.height(Spacing.m))
+                Text(
+                    stringResource(R.string.icloud_code_qr), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

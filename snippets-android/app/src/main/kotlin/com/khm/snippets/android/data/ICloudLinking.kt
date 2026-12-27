@@ -51,6 +51,12 @@ sealed class ICloudError(val code: String) {
     /** The Apple device uses another Apple Account than this device signed in with. */
     data object CodeOtherAccount : ICloudError("link_code_other_account")
 
+    // Scanning it
+    /** The QR code is not that of a link code, or it is damaged. */
+    data object ScannedSomethingElse : ICloudError("scanned_something_else")
+    data object ScannerDownloading : ICloudError("scanner_downloading")
+    data object ScannerUnavailable : ICloudError("scanner_unavailable")
+
     /** Not a failure: the secure snippets here were never synced and can move under the library's key, if the user agrees. */
     data class VaultMoveRequired(val secureCount: Int) : ICloudError("vault_move_required")
     data object KeyMismatch : ICloudError("key_mismatch")

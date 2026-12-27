@@ -2,6 +2,9 @@ package com.khm.snippets.android.feature.icloud
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.ICloudError
@@ -15,10 +18,14 @@ import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.feature.shared.ProviderSwitcher
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.feature.shared.uiText
+import com.khm.snippets.android.platform.QrScan
+import com.khm.snippets.android.platform.QrScanner
 import com.khm.snippets.android.ui.model.CodeFormat
 import com.khm.snippets.android.ui.model.StepState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The steps of linking (screens-icloud.md §3), each with its running form. */
@@ -67,6 +75,9 @@ sealed interface ICloudAnswer {
     /** `Use Another Apple Account` under a code that is not in this one. */
     data object SignInAgain : ICloudAnswer
 
+    /** `Scan QR Code`. */
+    data object Scan : ICloudAnswer
+
     class Code(val text: String) : ICloudAnswer {
         override fun toString(): String = "Code(<hidden>)"
     }
@@ -100,6 +111,8 @@ data class ICloudFlowState(
  * §3.4). What ties it is the way it comes: from an Auth Tab this app has opened, as a result that no
  * other app can send or read. There is no other way in, so without a browser that has Auth Tabs there
  * is no sign-in. An address counts while a sign-in waits for one, for ten minutes, once.
+ *
+ * @param scanner Null in a build without one: the code is typed, or comes from the camera app.
  */
 class ICloudFlow(
     private val linking: ICloudLinking,
@@ -107,6 +120,7 @@ class ICloudFlow(
     private val switcher: ProviderSwitcher,
     private val overlays: Overlays,
     private val clock: MonotonicClock,
+    private val scanner: QrScanner?,
     private val scope: CoroutineScope,
 ) {
     private sealed interface Return {
@@ -117,12 +131,35 @@ class ICloudFlow(
 
     private class ReadyCode(val symbols: String, val receivedAt: Long)
 
+    /** What came of the code screen: an answer of the user, or the end of the scan the user had begun. */
+    private sealed interface CodeEvent {
+        class Answered(val answer: ICloudAnswer) : CodeEvent
+        class Scanned(val scan: QrScan) : CodeEvent
+    }
+
+    private inner class Scanning(scanner: QrScanner) {
+        private val startedAt = clock.nowMillis()
+        val result: Deferred<QrScan> = scope.async { scanner.scan() }
+
+        /** A second tap on the button, and not a user who came back from a scanner that says nothing any more. */
+        val isFresh: Boolean get() = clock.nowMillis() - startedAt < DOUBLE_TAP_MILLIS
+    }
+
     private val current = MutableStateFlow(ICloudFlowState())
     private var pending: CompletableDeferred<ICloudAnswer>? = null
     private var browser: CompletableDeferred<Return>? = null
     private var ready: ReadyCode? = null
 
     val state: StateFlow<ICloudFlowState> = current.asStateFlow()
+
+    val canScan: Boolean get() = scanner != null
+
+    /**
+     * The symbols in the code field, typed or scanned. Here and not in the screen, which is made
+     * again by a rotation or while the scanner is open; in memory only, and gone with the code screen.
+     */
+    var code: String by mutableStateOf("")
+        private set
 
     init {
         scope.launch {
@@ -132,8 +169,20 @@ class ICloudFlow(
         }
     }
 
+    /** A tap that comes late does not answer the question that has come in the meantime. */
     fun answer(answer: ICloudAnswer) {
-        pending?.complete(answer)
+        val isAboutTheCode = current.value.decision is ICloudDecision.LinkCode
+        val fits = when (answer) {
+            ICloudAnswer.Dismiss -> true
+            ICloudAnswer.Confirm -> !isAboutTheCode
+            ICloudAnswer.SignInAgain, ICloudAnswer.Scan, is ICloudAnswer.Code -> isAboutTheCode
+        }
+        if (fits) pending?.complete(answer)
+    }
+
+    /** What the user typed or pasted. */
+    fun onCodeChange(text: String) {
+        code = CodeFormat.sanitize(text)
     }
 
     /** What an earlier attempt said is not news any more; a stored sign-in goes on where it was. */
@@ -205,8 +254,8 @@ class ICloudFlow(
     }
 
     /**
-     * A code from the QR code, or from anybody who can open a link: it fills the field, for ten
-     * minutes, and never submits itself. In the user's own account a stranger's code opens nothing.
+     * A code from a link that another app opened: the camera app, which has read the QR code, or
+     * anybody else. It fills the field, for ten minutes, and never submits itself. In the user's own account a stranger's code opens nothing.
      * It is not kept while the user is on Apple's page: nobody scans a code there.
      */
     fun offerCode(code: String) {
@@ -269,37 +318,36 @@ class ICloudFlow(
     }
 
     private suspend fun enterCode() {
+        code = readyCode().orEmpty()
         var problem: ICloudError? = null
         while (true) {
-            val code = when (val answer = askForCode(problem)) {
-                is ICloudAnswer.Code -> answer.text
-                ICloudAnswer.SignInAgain -> {
-                    closeCode()
-                    return signInAndGoOn(anotherAccount = true)
-                }
-                else -> {
-                    closeCode()
-                    val wasLinked = linking.state.value is ICloudState.Linked
-                    return if (wasLinked) finishSteps() else finish(R.string.icloud_outcome_not_linked)
-                }
+            val answer = askForCode(problem)
+            if (answer !is ICloudAnswer.Code) {
+                closeCode()
+                code = ""
+                if (answer == ICloudAnswer.SignInAgain) return signInAndGoOn(anotherAccount = true)
+                val wasLinked = linking.state.value is ICloudState.Linked
+                return if (wasLinked) finishSteps() else finish(R.string.icloud_outcome_not_linked)
             }
-            var error = link(code, movesVault = false)
+            var error = link(answer.text, movesVault = false)
             if (error is ICloudError.VaultMoveRequired) {
                 closeCode()
-                if (ask(ICloudDecision.MoveVault(error.secureCount)) != ICloudAnswer.Confirm) return finish(R.string.icloud_outcome_unchanged)
-                error = link(code, movesVault = true)
-            }
-            when {
-                error == null -> return linked()
-                error.isAboutTheCode -> problem = error
-                error == ICloudError.Cancelled -> {
-                    closeCode()
+                if (ask(ICloudDecision.MoveVault(error.secureCount)) != ICloudAnswer.Confirm) {
+                    code = ""
                     return finish(R.string.icloud_outcome_unchanged)
                 }
-                else -> {
-                    closeCode()
-                    return fail(error)
-                }
+                error = link(answer.text, movesVault = true)
+            }
+            if (error?.isAboutTheCode == true) {
+                problem = error
+                continue
+            }
+            closeCode()
+            code = ""
+            return when (error) {
+                null -> linked()
+                ICloudError.Cancelled -> finish(R.string.icloud_outcome_unchanged)
+                else -> fail(error)
             }
         }
     }
@@ -321,7 +369,6 @@ class ICloudFlow(
 
     private suspend fun linked() {
         ready = null
-        closeCode()
         showFinishedSteps()
         sync.connectionsChanged()
         if (!sync.status.value.isActive(SyncProviderKind.ICloud)) switcher.request(SyncProviderKind.ICloud)
@@ -387,18 +434,68 @@ class ICloudFlow(
         }
     }
 
-    /** The code screen stays while its code is checked, and comes back with what was wrong with it. */
+    /**
+     * The code screen stays while its code is checked, and comes back with what was wrong with it.
+     *
+     * It can be used while the scanner is open: whoever comes back from it another way than by a scan
+     * finds everything as it was. A link code that was scanned is an answer without another tap, unlike
+     * one that another app brought: the user asked for it here.
+     */
     private suspend fun askForCode(problem: ICloudError?): ICloudAnswer {
-        val answer = CompletableDeferred<ICloudAnswer>()
-        pending = answer
-        val before = (current.value.decision as? ICloudDecision.LinkCode)?.refusals ?: 0
-        val refusals = if (problem == null) before else before + 1
-        current.update { it.copy(decision = ICloudDecision.LinkCode(problem, refusals = refusals)) }
-        return answer.await().also {
-            pending = null
-            if (it is ICloudAnswer.Code) current.update { state -> state.copy(decision = ICloudDecision.LinkCode(isChecking = true, refusals = refusals)) }
+        var shown = problem
+        var scanning: Scanning? = null
+        try {
+            while (true) {
+                val scan = when (val event = awaitCode(shown, scanning)) {
+                    is CodeEvent.Scanned -> event.scan
+                    is CodeEvent.Answered -> {
+                        if (event.answer != ICloudAnswer.Scan) return event.answer.also { if (it is ICloudAnswer.Code) showChecking() }
+                        shown = null
+                        if (scanning?.isFresh != true) {
+                            scanning?.result?.cancel()
+                            scanning = scanner?.let(::Scanning)
+                        }
+                        continue
+                    }
+                }
+                scanning = null
+                shown = when (scan) {
+                    is QrScan.Found -> {
+                        val symbols = ICloudLinkAddress.codeIn(scan.text)
+                        if (symbols != null) {
+                            code = symbols
+                            showChecking()
+                            return ICloudAnswer.Code(CodeFormat.grouped(symbols))
+                        }
+                        ICloudError.ScannedSomethingElse
+                    }
+                    QrScan.Cancelled -> null
+                    QrScan.Downloading -> ICloudError.ScannerDownloading
+                    QrScan.Unavailable -> ICloudError.ScannerUnavailable
+                }
+            }
+        } finally {
+            scanning?.result?.cancel()
         }
     }
+
+    private suspend fun awaitCode(problem: ICloudError?, scanning: Scanning?): CodeEvent {
+        val answer = CompletableDeferred<ICloudAnswer>()
+        pending = answer
+        current.update { it.copy(decision = ICloudDecision.LinkCode(problem, refusals = if (problem == null) refusals else refusals + 1)) }
+        try {
+            return select {
+                answer.onAwait { CodeEvent.Answered(it) }
+                scanning?.result?.onAwait { CodeEvent.Scanned(it) }
+            }
+        } finally {
+            pending = null
+        }
+    }
+
+    private fun showChecking() = current.update { it.copy(decision = ICloudDecision.LinkCode(isChecking = true, refusals = refusals)) }
+
+    private val refusals: Int get() = (current.value.decision as? ICloudDecision.LinkCode)?.refusals ?: 0
 
     private fun closeCode() = current.update { it.copy(decision = null) }
 
@@ -408,6 +505,7 @@ class ICloudFlow(
         /** Of a sign-in that waits for its return, and of a code that waits for a sign-in (§3.4, §5). */
         const val LIFETIME_MILLIS = 10 * 60_000L
         const val FINISHED_STEPS_MILLIS = 4_000L
+        const val DOUBLE_TAP_MILLIS = 2_000L
 
         val ICloudError.isAboutTheCode: Boolean
             get() = this == ICloudError.CodeInvalid || this == ICloudError.CodeIncorrect || this == ICloudError.CodeMissing ||

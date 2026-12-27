@@ -39,10 +39,13 @@ require(snippetsCloudUrl.isEmpty() || Regex("https://[A-Za-z0-9.\\-\\[\\]:]+").m
 }
 
 /**
- * Google's code scanner, so far in every build with Snippets Cloud. `false` leaves it out of the app
- * altogether: whatever could be scanned is then typed or pasted, and no screen offers to scan.
+ * Whether a build with the iCloud of [environment] contains Google's code scanner: it does when it
+ * has something to scan, which is iCloud's link code or an invitation of Snippets Cloud.
+ * `snippets.scanner=false` leaves the scanner out all the same: codes are then typed or pasted, and
+ * no screen offers to scan.
  */
-val hasCodeScanner = hasSnippetsCloud
+fun hasCodeScanner(environment: String): Boolean =
+    localProperties.getProperty("snippets.scanner")?.trim() != "false" && (hasSnippetsCloud || iCloudToken(environment).isNotEmpty())
 
 android {
     namespace = "com.khm.snippets.android"
@@ -81,10 +84,16 @@ android {
         compose = true
         buildConfig = true
     }
+}
 
-    // The scanner of Google Play services starts a component of its own with the app. A build that
-    // has nothing to scan does not contain it.
-    sourceSets["main"].kotlin.directories += "src/scanner/${if (hasCodeScanner) "google" else "none"}/kotlin"
+// The token decides per build type, so the scanner does too (also in the build types of the baseline
+// profile, which are made from `release`).
+androidComponents {
+    onVariants { variant ->
+        val hasScanner = hasCodeScanner(if (variant.buildType == "debug") "development" else "production")
+        variant.sources.kotlin?.addStaticSourceDirectory("src/scanner/${if (hasScanner) "google" else "none"}/kotlin")
+        if (hasScanner) variant.sources.manifests.addStaticManifestFile("src/scanner/google/AndroidManifest.xml")
+    }
 }
 
 dependencies {
@@ -113,7 +122,8 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.core.splashscreen)
-    if (hasCodeScanner) implementation(libs.play.services.code.scanner)
+    if (hasCodeScanner("development")) debugImplementation(libs.play.services.code.scanner)
+    if (hasCodeScanner("production")) releaseImplementation(libs.play.services.code.scanner)
     // Hands the baseline profile to the system on devices where the store does not.
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))

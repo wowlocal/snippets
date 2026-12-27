@@ -358,7 +358,7 @@ class CoreSyncReviewTest {
         val fakes = FakeBackends(h.scope, MonotonicClock { 0 }, offer = SyncOffer(hasICloud = true, hasSnippetsCloud = false))
         fakes.iCloud.setState(ICloudState.Linked())
         val overlays = Overlays()
-        val flow = ICloudFlow(fakes.iCloud, h.sync, ProviderSwitcher(h.sync, h.library, overlays, h.scope), overlays, h.clock, h.scope)
+        val flow = ICloudFlow(fakes.iCloud, h.sync, ProviderSwitcher(h.sync, h.library, overlays, h.scope), overlays, h.clock, null, h.scope)
         val inFetch = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         iCloud.beforeFetch = { withContext(NonCancellable) { inFetch.complete(Unit); release.await() } }

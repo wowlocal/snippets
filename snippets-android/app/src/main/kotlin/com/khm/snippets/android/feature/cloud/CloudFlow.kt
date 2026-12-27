@@ -153,7 +153,7 @@ class CloudFlow(
             null -> pasteNow()
             is QrScan.Found -> approve(scan.text)
             QrScan.Cancelled -> Unit
-            QrScan.Unavailable -> if (ask(CloudOverlay.NoCamera(isForKit = false)) == CloudAnswer.Confirm) pasteNow()
+            QrScan.Downloading, QrScan.Unavailable -> if (ask(CloudOverlay.NoCamera(isForKit = false)) == CloudAnswer.Confirm) pasteNow()
         }
     }
 
@@ -441,7 +441,7 @@ class CloudFlow(
                         null -> return enterKit()
                         is QrScan.Found -> return if (attempt { account.restore(scan.text) }) opened() else Unit
                         QrScan.Cancelled -> Unit
-                        QrScan.Unavailable -> return if (ask(CloudOverlay.NoCamera(isForKit = true)) == CloudAnswer.Confirm) enterKit() else Unit
+                        QrScan.Downloading, QrScan.Unavailable -> return if (ask(CloudOverlay.NoCamera(isForKit = true)) == CloudAnswer.Confirm) enterKit() else Unit
                     }
                 }
                 else -> return
@@ -457,7 +457,7 @@ class CloudFlow(
                 CloudAnswer.Scan -> when (val scan = scanner?.scan()) {
                     is QrScan.Found -> scan.text
                     null, QrScan.Cancelled -> continue
-                    QrScan.Unavailable -> {
+                    QrScan.Downloading, QrScan.Unavailable -> {
                         ask(overlay.copy(hasNoCamera = true))
                         continue
                     }

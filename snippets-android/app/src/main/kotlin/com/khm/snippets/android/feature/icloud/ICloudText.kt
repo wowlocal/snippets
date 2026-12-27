@@ -48,6 +48,9 @@ object ICloudText {
             ICloudError.CodeExpired -> R.string.icloud_code_expired
             ICloudError.CodeTooNew -> R.string.icloud_code_too_new
             ICloudError.CodeOtherAccount -> R.string.icloud_code_other_account
+            ICloudError.ScannedSomethingElse -> R.string.icloud_scan_something_else
+            ICloudError.ScannerDownloading -> R.string.icloud_scan_downloading
+            ICloudError.ScannerUnavailable -> R.string.icloud_scan_unavailable
             else -> R.string.icloud_code_incorrect
         },
     )
@@ -109,7 +112,8 @@ object ICloudText {
                 card(R.string.icloud_error_unlink_title, uiText(R.string.icloud_error_unlink), ICloudCardAction.UnlinkAgain)
             // Answered at the code's field, with a question, or with silence.
             ICloudError.CodeInvalid, ICloudError.CodeIncorrect, ICloudError.CodeMissing, ICloudError.CodeExpired, ICloudError.CodeTooNew,
-            ICloudError.CodeOtherAccount, is ICloudError.VaultMoveRequired, ICloudError.Cancelled,
+            ICloudError.CodeOtherAccount, ICloudError.ScannedSomethingElse, ICloudError.ScannerDownloading, ICloudError.ScannerUnavailable,
+            is ICloudError.VaultMoveRequired, ICloudError.Cancelled,
             -> card(R.string.icloud_error_save_title, codeProblem(error), ICloudCardAction.EnterCode)
         }
     }

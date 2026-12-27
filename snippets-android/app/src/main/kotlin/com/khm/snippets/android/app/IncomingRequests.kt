@@ -1,6 +1,7 @@
 package com.khm.snippets.android.app
 
 import android.content.Intent
+import com.khm.snippets.android.feature.icloud.ICloudLinkAddress
 import kotlinx.coroutines.channels.Channel
 
 /** Something another app, a link or a launcher shortcut asked of this one. */
@@ -45,10 +46,6 @@ object IncomingIntents {
     const val ACTION_NEW_FROM_CLIPBOARD = "com.khm.snippets.android.action.NEW_FROM_CLIPBOARD"
     const val ACTION_SEARCH = "com.khm.snippets.android.action.SEARCH"
     private const val LINK_SCHEME = "snippets"
-    private const val ICLOUD_LINK_HOST = "icloud-link"
-
-    /** Generous for 27 symbols with separators. */
-    private const val MAXIMUM_CODE_LENGTH = 64
 
     /** Opened again from Recents after it was finished: the request was handled then. */
     internal fun isReplay(flags: Int): Boolean = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
@@ -68,8 +65,8 @@ object IncomingIntents {
                 val url = intent.dataString
                 when {
                     url == null -> null
-                    intent.scheme.equals(LINK_SCHEME, ignoreCase = true) && intent.data?.host.equals(ICLOUD_LINK_HOST, ignoreCase = true) ->
-                        intent.data?.getQueryParameter("code")?.takeIf { it.length <= MAXIMUM_CODE_LENGTH }?.let(IncomingRequest::ICloudLinkCode)
+                    intent.scheme.equals(LINK_SCHEME, ignoreCase = true) && intent.data?.host.equals(ICloudLinkAddress.HOST, ignoreCase = true) ->
+                        ICloudLinkAddress.codeIn(url)?.let(IncomingRequest::ICloudLinkCode)
                     intent.scheme.equals(LINK_SCHEME, ignoreCase = true) -> IncomingRequest.Link(url)
                     else -> IncomingRequest.Document(url)
                 }

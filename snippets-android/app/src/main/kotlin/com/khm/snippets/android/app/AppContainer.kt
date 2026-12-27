@@ -196,7 +196,7 @@ class AppContainer(
     val switcher = ProviderSwitcher(sync, library, overlays, appScope)
     val gitCodes = GitCodePresenter()
     val gitFlow = GitFlow(gitSetup, sync, switcher, gitCodes, gitFlowStore, overlays, appScope, dispatchers.io) { authenticator.isDeviceSecure }
-    val iCloudFlow: ICloudFlow? = iCloud?.let { ICloudFlow(it, sync, switcher, overlays, clock, appScope) }
+    val iCloudFlow: ICloudFlow? = iCloud?.let { ICloudFlow(it, sync, switcher, overlays, clock, scanner, appScope) }
     val cloudFlow: CloudFlow? = snippetsCloud?.let {
         CloudFlow(it, sync, switcher, scanner, overlays, appScope, lastPrompt = vaultAuthenticator::lastResult)
     }
