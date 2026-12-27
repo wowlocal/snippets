@@ -144,7 +144,7 @@ Disabled entries can be copied. An entry that no longer exists when the action r
 | Swipe left | Pin / Unpin (C§1.4) | — |
 | Long-press, right-click | Row menu (§4) | Row menu (§4) |
 | Pull down from the top | §2.8 | §2.8 (list pane) |
-| Scroll | Closes a row mid-swipe; a drag dismisses the IME (`imeNestedScroll` off; `keyboardController.hide()` on drag start) and closes a search without a query; the title row leaves and comes back (C§4.1) | Same |
+| Scroll | Closes a row mid-swipe; a drag dismisses the IME (`imeNestedScroll` off; `keyboardController.hide()` on drag start) and closes a search without a query; the title row leaves and comes back with the finger (C§4.1), never with a scroll that brings a row into view | Same |
 | Tap sync row / card | `library/sync` sheet / card action | Same |
 
 No multi-select and no drag reordering.

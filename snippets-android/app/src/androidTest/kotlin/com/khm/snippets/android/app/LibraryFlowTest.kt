@@ -1,5 +1,7 @@
 package com.khm.snippets.android.app
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -174,6 +177,43 @@ class LibraryFlowTest {
         rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeDown(startY = centerY, endY = centerY + 120.dp.toPx()) }
         rule.waitUntil(AppHarness.TIMEOUT) { rule.showsLibraryTitle() }
         rule.onNodeWithTag(TestTags.LIBRARY_TITLE).assertIsDisplayed()
+    }
+
+    /**
+     * What brings a cut row into view scrolls the list by a little. The title row must not take that and
+     * then come back: the row would stay cut, and whoever asked would ask for ever.
+     */
+    @Test
+    fun aShortScrollThatNoFingerMadeMovesTheListAndNotTheTitle() {
+        app.size = DpSize(411.dp, 600.dp)
+        app.start()
+        val list = rule.onNodeWithTag(LibraryTags.LIST)
+        val row = rule.onNodeWithTag(AppHarness.rowTag(Demo.PROJECT_BRIEF))
+        val before = row.fetchSemanticsNode().positionInRoot.y
+        val distance = with(rule.density) { 24.dp.toPx() }
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }
+        rule.waitForIdle()
+        assertEquals(before - distance, row.fetchSemanticsNode().positionInRoot.y, 2f)
+        assertTrue(rule.showsLibraryTitle())
+    }
+
+    /** A drag of the same length is the finger's: the title row springs back and the list stands. */
+    @Test
+    fun aShortDragSpringsBack() {
+        app.size = DpSize(411.dp, 600.dp)
+        app.start()
+        val row = rule.onNodeWithTag(AppHarness.rowTag(Demo.PROJECT_BRIEF))
+        val before = row.fetchSemanticsNode().positionInRoot.y
+        rule.onNodeWithTag(LibraryTags.LIST).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -(viewConfiguration.touchSlop + 12.dp.toPx())))
+            advanceEventTime(500)
+            moveBy(Offset.Zero)
+            up()
+        }
+        rule.waitForIdle()
+        assertTrue(rule.showsLibraryTitle())
+        assertEquals(before, row.fetchSemanticsNode().positionInRoot.y, 1f)
     }
 
     /** The area above the list opens and closes; what the user looks at stays where it is. */
