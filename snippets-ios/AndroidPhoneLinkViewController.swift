@@ -141,8 +141,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
     /// On iPad the sheet is as tall as its content. Its size class is compact, like an
     /// iPhone's; there the preferred size changes nothing.
     private func updateSheetHeight() {
-        guard traitCollection.userInterfaceIdiom == .pad, let navigationController,
-              !content.arrangedSubviews.isEmpty else { return }
+        guard traitCollection.userInterfaceIdiom == .pad, !content.arrangedSubviews.isEmpty else { return }
         // Two short lines on the way to the code: the sheet would shrink and grow again.
         if case .publishing = link.state { return }
         // Measured, because the scroll view learns its content's size only after this.
@@ -151,12 +150,10 @@ final class AndroidPhoneLinkViewController: UIViewController {
             height: UIView.layoutFittingCompressedSize.height)
         let measured = content.systemLayoutSizeFitting(
             column, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        let height = ceil(
-            view.safeAreaInsets.top + Layout.topSpace + measured.height + Layout.margin
-                + view.safeAreaInsets.bottom)
-        guard abs(navigationController.preferredContentSize.height - height) > 1 else { return }
-        // Not this controller's own: the navigation controller would add its bar to that.
-        navigationController.preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
+        // Without the navigation bar: the sheet adds the room that takes.
+        let height = ceil(Layout.topSpace + measured.height + Layout.margin)
+        guard abs(preferredContentSize.height - height) > 1 else { return }
+        preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
     }
 
     private func finish() {
