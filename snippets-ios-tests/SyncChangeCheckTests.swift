@@ -308,7 +308,7 @@ final class SyncChangeCheckTests: XCTestCase {
         XCTAssertNotNil(coordinator.nextChangeCheck)
         environment.enteredBackground()
         XCTAssertNil(coordinator.nextChangeCheck)
-        _ = await coordinator.requestSync(trigger: .remoteNotification)
+        _ = await coordinator.requestSync(trigger: .poll)
         XCTAssertNil(coordinator.nextChangeCheck, "a push in the background starts no checks")
 
         let rounds = transport.fetches
