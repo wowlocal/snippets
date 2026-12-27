@@ -41,7 +41,7 @@ internal fun JournalDraft.resetWithinLibrary(
 ) {
     val before = HashMap(entries)
     val arriving = arrivals
-    val offers = unansweredOffers { id, offer -> id !in arriving && offer.recordVersion == confirmed.recordVersion(id) }
+    val offers = unansweredOffers(confirmed).filterKeys { it !in arriving }
     resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers)
     transformEntries { entry ->
         val id = entry.desired.id
@@ -188,8 +188,6 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
     val prior = reviewed.preRecoveryConfirmedEnvelopes
     val before = HashMap(entries)
     val arriving = arrivals
-    // The versions of the earlier base are gone, so one that is out of date cannot be told.
-    val offers = unansweredOffers { id, _ -> id !in arriving }
 
     if (prior != null) {
         resetForAccountChange(reviewed.envelopes, SyncBase(envelopes = prior), deviceId, now, true)
@@ -205,7 +203,7 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val agreed = prior?.let { before[id]?.knownVersion(it[id]) ?: it[id] }
         // The same goes for an offer without an answer. If the backend has it, the older copy is no
         // change to it. (Swift takes it for the ancestor, and the text that was sent is lost.)
-        val offered = offers[id]
+        val offered = before[id]?.offered?.envelope?.takeIf { id !in arriving }
         when {
             ancestor != null -> entry.withReview(
                 ancestor, known = true, arrived(arriving, ancestor) ?: agreed,
@@ -224,12 +222,13 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
  * What this device has sent of each record without an answer, whoever owns it. A review forgets every
  * offer, and [SyncJournal.mergeAncestor] still has to know what may have been replaced by it.
  *
- * @param isOpen whether the backend may have taken an offer after everything else that is known here.
+ * Not one that was made against another version than [confirmed] has: that one is settled.
  */
-private fun JournalDraft.unansweredOffers(isOpen: (UUID, Offered) -> Boolean): Map<UUID, SyncEnvelope> {
+private fun JournalDraft.unansweredOffers(confirmed: SyncBase): Map<UUID, SyncEnvelope> {
     val offers = HashMap<UUID, SyncEnvelope>()
     fun note(offer: Offered?) {
-        if (offer != null && isOpen(offer.envelope.id, offer)) offers.putIfAbsent(offer.envelope.id, offer.envelope)
+        val id = offer?.envelope?.id ?: return
+        if (offer.recordVersion == confirmed.recordVersion(id)) offers.putIfAbsent(id, offer.envelope)
     }
     for (entry in entries.values) note(entry.offered)
     for (edge in dependencies.values) for (requirement in edge.requirements.values) note(requirement.offered)
