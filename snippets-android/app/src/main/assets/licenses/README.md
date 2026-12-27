@@ -25,8 +25,15 @@
 ## JSch
 
 - Library: `com.github.mwiede:jsch` 2.28.10 (Maven Central), the SSH client of Git sync, not
-  modified. It has no mandatory dependencies; none of its optional ones is bundled.
+  modified. Of its optional dependencies only Bouncy Castle is bundled.
 - Licence: revised BSD (3 clauses), Copyright 2002-2018 ymnk, JCraft, Inc. It includes JZlib
   (the same licence, Copyright 2000-2011 ymnk, JCraft, Inc.) and jBCrypt (ISC, Copyright 2006
   Damien Miller). The texts, from the headers of the released sources, are in
   `JSch-LICENSE.txt`. All three must be reproduced in the app's notices.
+
+## Bouncy Castle
+
+- Library: `org.bouncycastle:bcprov-jdk18on` 1.87 (Maven Central), the cryptography of JSch's
+  post-quantum key exchange, not modified. R8 leaves out what that does not use.
+- Licence: MIT, Copyright 2000-2026 The Legion of the Bouncy Castle Inc. The text, the jar's
+  `META-INF/LICENSE.md` unchanged, is in `BouncyCastle-LICENSE.txt`.

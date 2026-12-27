@@ -128,7 +128,7 @@ class SshServer(
                     "PermitUserRC no",
                     "PermitUserEnvironment no",
                     "SetEnv GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null",
-                    "LogLevel VERBOSE",
+                    "LogLevel DEBUG1",
                 ) + options
                 ).joinToString("\n", postfix = "\n"),
         )
@@ -163,6 +163,9 @@ class SshServer(
 
     /** How many times a client has logged in. */
     val logins: Int get() = log.readLines().count { it.contains("Accepted publickey") }
+
+    /** The key exchange algorithm of every connection so far, as `sshd` reports it. */
+    val keyExchanges: List<String> get() = Regex("kex: algorithm: (\\S+)").findAll(log.readText()).map { it.groupValues[1] }.toList()
 
     fun location(repository: File): GitSshLocation =
         GitSshLocation(System.getProperty("user.name"), "127.0.0.1", port, repository.path, scpStyle = false)

@@ -5,6 +5,8 @@
 -keep,allowshrinking class com.jcraft.jsch.** { *; }
 -keep class com.jcraft.jsch.DHEC256, com.jcraft.jsch.DHEC384, com.jcraft.jsch.DHEC521 { <init>(); }
 -keep class com.jcraft.jsch.DHG14256, com.jcraft.jsch.DHG16, com.jcraft.jsch.DHGEX256 { <init>(); }
+-keep class com.jcraft.jsch.DH25519MLKEM768, com.jcraft.jsch.DH25519SNTRUP761 { <init>(); }
+-keep class com.jcraft.jsch.bc.MLKEM768, com.jcraft.jsch.bc.SNTRUP761, com.jcraft.jsch.bc.XDH { <init>(); }
 -keep class com.jcraft.jsch.UserAuthNone, com.jcraft.jsch.UserAuthPublicKey { <init>(); }
 -keep class com.jcraft.jsch.CipherNone { <init>(); }
 -keep class com.jcraft.jsch.jce.DH, com.jcraft.jsch.jce.ECDHN, com.jcraft.jsch.jce.Random { <init>(); }
@@ -18,7 +20,6 @@
 # Optional libraries that are deliberately not there.
 -dontwarn com.sun.jna.**
 -dontwarn org.apache.logging.log4j.**
--dontwarn org.bouncycastle.**
 -dontwarn org.ietf.jgss.**
 -dontwarn org.newsclub.net.unix.**
 -dontwarn org.slf4j.**

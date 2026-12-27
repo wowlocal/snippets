@@ -153,7 +153,7 @@ class SettingsTest {
         // What only a build with the scanner contains needs its notice there.
         val condition = if (SCANNER_PARTS != null) """(?:if \(hasCodeScanner\("\w+"\)\) debug|if \(hasCodeScanner\("\w+"\)\) release)?""" else ""
         val aliases = listOf(File("build.gradle.kts"), File("../core/build.gradle.kts")).flatMap { file ->
-            Regex("""^\s*$condition(?:[iI]mplementation|api)\((?:platform\()?libs\.([\w.]+)\)""", RegexOption.MULTILINE).findAll(file.readText()).map { it.groupValues[1] }
+            Regex("""^\s*$condition(?:[iI]mplementation|api|runtimeOnly)\((?:platform\()?libs\.([\w.]+)\)""", RegexOption.MULTILINE).findAll(file.readText()).map { it.groupValues[1] }
         }
         val groups = Regex("""^([\w-]+) = \{ group = "([^"]+)"""", RegexOption.MULTILINE).findAll(File("../gradle/libs.versions.toml").readText())
             .associate { it.groupValues[1].replace('-', '.') to it.groupValues[2] }

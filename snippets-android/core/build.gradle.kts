@@ -35,6 +35,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.jsch)
+    // Only for JSch, which finds it by class name. Never registered as a security provider.
+    runtimeOnly(libs.bouncycastle)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
