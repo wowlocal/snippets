@@ -382,6 +382,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             name: NSWorkspace.willSleepNotification,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(resumeAfterSleep),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
 
         // The plaintext store shows secure records in the list, counts their tags, and
         // enforces keyword uniqueness against them — but can never reach their content.
@@ -437,6 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationDidBecomeActive(_ notification: Notification) {
         Diagnostics.record(.lifecycle(.becameActive))
         guard postLaunchServicesStarted else { return }
+        syncCoordinator.resumeChangeChecks(checkingNow: false)
         syncCoordinator.syncAfterActivation()
     }
 
@@ -564,7 +571,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Diagnostics.record(.lifecycle(.willSleep))
         expansionEngine.releaseBorrowedPasteboard()
         usageStore.flush(synchronously: true)
+        syncCoordinator.pauseChangeChecks()
         Diagnostics.flush()
+    }
+
+    @objc private func resumeAfterSleep() {
+        syncCoordinator.resumeChangeChecks(checkingNow: true)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

@@ -563,6 +563,10 @@ nonisolated protocol SyncTransport: Sendable {
     /// coordinator's ordinary short debounce and lets every automatic trigger run.
     var roundPacing: SyncRoundPacing? { get }
 
+    /// How often to ask `hasRemoteChanges()` between rounds while the app is running
+    /// (Mac) or on screen (iOS). `nil`, the default, asks nothing between rounds.
+    var changeCheckInterval: TimeInterval? { get }
+
     /// Out-of-band hints. One long-lived stream per transport, with one consumer —
     /// `AsyncStream` has a single continuation, so a second iteration would steal
     /// events rather than duplicate them.
@@ -587,6 +591,13 @@ nonisolated protocol SyncTransport: Sendable {
     /// A transport that buffers changes must therefore never return a generation older
     /// than what an already answered `submit` accepted or reported as a conflict.
     func fetchChanges(since cursor: SyncCursor?) async throws -> SyncFetch
+
+    /// One cheap question between rounds: is there anything a round would bring?
+    ///
+    /// `false` promises that there is not. Anything unclear is `true`, because a round
+    /// examines and reports it properly. Throws when the backend could not be asked. It
+    /// delivers nothing itself and must not hide anything from the next round.
+    func hasRemoteChanges() async throws -> Bool
 
     /// Pushes records.
     ///
@@ -660,6 +671,8 @@ nonisolated struct SyncRoundPacing: Equatable, Sendable {
 
 nonisolated extension SyncTransport {
     var roundPacing: SyncRoundPacing? { nil }
+    var changeCheckInterval: TimeInterval? { nil }
+    func hasRemoteChanges() async throws -> Bool { true }
     func resolveAccountIdentity() async throws -> SyncAccountIdentity? { nil }
     func preflightScope() async throws -> SyncScopePreflight {
         SyncScopePreflight(identity: try await resolveAccountIdentity())

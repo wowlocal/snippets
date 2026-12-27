@@ -78,6 +78,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     ) -> Bool {
         // CKSyncEngine is process-owned. Start before scene construction so a silent
         // CloudKit wake can restore its subscription/state without requiring visible UI.
+        // Only an app on screen asks between rounds; `becameActive` turns that on.
+        environment.syncCoordinator.pauseChangeChecks()
         environment.start()
         return true
     }
@@ -180,7 +182,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
-        appDelegate.environment.enteredBackground()
+        let anotherWindowIsOnScreen = UIApplication.shared.connectedScenes.contains {
+            $0 !== scene && ($0.activationState == .foregroundActive
+                || $0.activationState == .foregroundInactive)
+        }
+        appDelegate.environment.enteredBackground(
+            anotherWindowIsOnScreen: anotherWindowIsOnScreen)
     }
 }
 

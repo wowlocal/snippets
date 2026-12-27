@@ -16,10 +16,15 @@ nonisolated final class CloudKitTransport: SyncTransport, @unchecked Sendable {
     let identifier: String
     let supportsPush = true
 
-    /// Remote notifications are primary. This is only a very infrequent missed-push
-    /// safety check; the old two-minute polling loop is intentionally gone. Every round,
-    /// this one included, asks the server itself (`CloudKitSyncTransportAdapter`).
+    /// A complete round when nothing else caused one. Missed pushes no longer wait for
+    /// it (`changeCheckInterval`); it starts the daily full scan when that is due and
+    /// repeats every other part of a round.
     let pollInterval: TimeInterval = 6 * 60 * 60
+
+    /// Remote notifications are primary, but iCloud was seen to stop sending them. One
+    /// small request every five minutes while the app is running (Mac) or on screen
+    /// (iPhone, iPad) finds what they missed. Only changes start a round.
+    let changeCheckInterval: TimeInterval? = 5 * 60
 
     let events: AsyncStream<SyncTransportEvent>
     private let eventContinuation: AsyncStream<SyncTransportEvent>.Continuation
@@ -372,6 +377,16 @@ nonisolated final class CloudKitTransport: SyncTransport, @unchecked Sendable {
             throw SyncTransportFailure.accountChanged
         }
         return fetched
+    }
+
+    @concurrent
+    func hasRemoteChanges() async throws -> Bool {
+        // The account is not verified first: the answer is never kept, and the round
+        // that "yes" or a failure leads to begins with that proof.
+        guard let active = lock.withLock({ adapter }) else {
+            return !lock.withLock { isShutDown }
+        }
+        return try await active.hasRemoteChanges()
     }
 
     @concurrent

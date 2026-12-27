@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Security
 import XCTest
 
@@ -51,6 +52,16 @@ final class HostedTestIsolationTests: XCTestCase {
         XCTAssertEqual(try reveal.load(account: "hosted-test"), Data("record".utf8))
         try reveal.remove(account: "hosted-test")
         XCTAssertNil(try reveal.load(account: "hosted-test"))
+    }
+
+    /// The app's own observers, not only the coordinator's two methods.
+    func testTheMacAsksICloudNothingWhileItSleeps() throws {
+        let coordinator = try XCTUnwrap(NSApp.delegate as? AppDelegate).syncCoordinator
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
+        XCTAssertTrue(coordinator.changeChecksPaused)
+        workspace.post(name: NSWorkspace.didWakeNotification, object: NSWorkspace.shared)
+        XCTAssertFalse(coordinator.changeChecksPaused)
     }
 
     /// Any other direct call would bypass the memory store.

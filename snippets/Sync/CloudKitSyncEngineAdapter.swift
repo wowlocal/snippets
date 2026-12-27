@@ -194,6 +194,7 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
     let identifier = "icloud"
     let supportsPush = true
     let pollInterval: TimeInterval = 6 * 60 * 60
+    let changeCheckInterval: TimeInterval? = 5 * 60
     let events: AsyncStream<SyncTransportEvent>
 
     private let accountIdentity: SyncAccountIdentity
@@ -512,6 +513,34 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         }
         throw SyncTransportFailure.unreachable(
             detail: "CloudKit's own sync kept overlapping the request for changes")
+    }
+
+    /// Asks the zone directly, once, without starting a fetch: no pages, no checkpoint
+    /// write and no log line when nothing changed. Everything but a plain "nothing new"
+    /// is left to a round, which repeats the request and draws the consequences.
+    func hasRemoteChanges() async throws -> Bool {
+        try state.requireUsable()
+        let settled = try checkpoint()
+        guard settled.serialization != nil, !settled.fullResyncInProgress,
+              settled.generations.allSatisfy(\.isReadyForCore),
+              let token = checkpointStore.zoneChangeToken(for: accountIdentity)
+        else { return true }
+        // CKSyncEngine has just answered, or is about to: its own event starts a round.
+        guard !state.engineAnsweredRecently,
+              let start = try state.beginZoneRequest() else { return false }
+        defer { state.endZoneRequest() }
+
+        let reply = try await driver.requestZoneChanges(since: token)
+        try Task.checkCancellation()
+        guard case .page(let page) = reply, !page.moreComing else { return true }
+        guard !page.records.isEmpty else { return false }
+        guard state.isAllKnown(page.records) else { return true }
+        // A push already brought all of these. Move the token once, or every later check
+        // would download them again.
+        _ = try await storeZoneChanges(
+            page.records, token: page.token, replacing: token,
+            isFullResync: false, start: start)
+        return false
     }
 
     /// Reads the zone's change feed from `storedToken` to its end and stores the result
@@ -1545,6 +1574,10 @@ private nonisolated final class State: @unchecked Sendable {
         guard let replaced = replacedGenerations[record.id],
               let version = record.recordVersion else { return false }
         return CloudKitRecordVersion.isSameGeneration(version, replaced)
+    }
+
+    func isAllKnown(_ records: [WireRecord]) -> Bool {
+        lock.withLock { records.allSatisfy { isReplaced($0) || isKnown($0) } }
     }
 
     private func isKnown(_ record: WireRecord) -> Bool {

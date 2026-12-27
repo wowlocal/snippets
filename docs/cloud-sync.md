@@ -723,8 +723,9 @@ the only merge reducer and `SyncJournal` remains the only durable outbound sourc
 `hasPendingUntrackedChanges` is only a wake hint: snippet records are leased immutably from the
 journal, and tombstones are still record saves rather than CloudKit physical deletes. Automatic
 scheduling uses CKSyncEngine's subscription and silent APNs wake. Startup, foreground, and
-**Sync Now** remain explicit triggers; a six-hour timer is only a missed-push health check. Each
-of these rounds asks the server itself (see "Asking the server without a push").
+**Sync Now** remain explicit triggers, a check every five minutes finds missed pushes, and a
+six-hour timer starts a complete round. Each round asks the server itself (see "Asking the server
+without a push").
 
 CKSyncEngine's opaque state serialization may contain account-identifying CloudKit state. It is
 therefore persisted only inside `Sync/cksync-checkpoint.bin`, an AES-GCM envelope encrypted with a
@@ -785,6 +786,24 @@ the network, and a second round then asks the server. An inbox that Core saw but
 for example while a secure snippet waits for its vault, no longer hides newer changes; offline it is
 returned as before.
 
+*Between rounds.* While the app runs on a Mac, or is on screen on an iPhone or iPad,
+`CloudKitTransport.hasRemoteChanges()` asks the same feed every five minutes, counted from the last
+round or check. It is one request with the stored token. When nothing changed it writes nothing to
+disk, publishes no state (so no "Syncing"), and records no diagnostics: zero bytes a day. "Synced
+at" therefore keeps the time of the last round. New records, further pages, an expired token, a
+deleted zone and every failure except a rate limit start an ordinary round, which asks again and
+draws the usual consequences; the check never delivers anything itself. When a push already brought
+every returned record, only the token moves, so that later checks do not download them again.
+
+`SyncCoordinator` owns the schedule. It checks only while sync is at rest (synced, or waiting for
+the vault). Off, offline, signed out, needing attention or halted, nothing is asked, and the existing
+retry or the user goes on. A Mac going to sleep, or the last window leaving an iPhone's or iPad's
+screen, ends the checks. Waking asks once at once; coming to the screen starts a round anyway, which
+takes the check's place. A rate limit postpones the next check by at least the server's delay, also
+across sleep. A round cancels a running check and waits for its end, because the adapter allows one
+request at a time. Only CloudKit declares `changeCheckInterval`: Git and the Snippets server keep
+their own `pollInterval` and pacing.
+
 *Durability.* All pages of one answer are collected in memory and stored as one published inbox
 generation, and only then is the token stored. A crash or cancellation before that leaves the old
 token, and the server repeats the same changes. An expired token starts again from nil. An answer
@@ -840,7 +859,7 @@ drained, and only then starts a replacement from nil state. Scheduler full-mode 
 the automatically-syncing replacement can emit its first callback. This repairs devices already
 stranded by the old algorithm without reinstall, account review, or deleting local data. After a
 confirmed full snapshot, a 24-hour anti-entropy deadline requests another complete snapshot; the
-existing six-hour health-check trigger bounds how late it can start while the app is able to sync.
+existing six-hour round bounds how late it can start while the app is able to sync.
 It stays although every round now asks the server: it is the only pass that does not depend on any
 change token.
 
@@ -1106,7 +1125,7 @@ Still unverified, each with a fallback:
 
 | Unknown | Fallback |
 |---|---|
-| CKSyncEngine subscription and push delivery in the exported non-sandboxed Developer ID build (in Development, pushes were seen to stop after the first of the day) | Every explicit fetch asks the server itself. The six-hour health check, foreground/startup refresh, and explicit **Sync Now** remain |
+| CKSyncEngine subscription and push delivery in the exported non-sandboxed Developer ID build (in Development, pushes were seen to stop after the first of the day) | Every explicit fetch asks the server itself, and so does a check every five minutes. The six-hour round, foreground/startup refresh, and explicit **Sync Now** remain |
 | Data-protection Keychain + access group after a Sparkle update, on a stapled build | Keep the entitlement-free login-keychain tier; recovery keys make a missing item recoverable |
 
 **Requires the maintainer's Apple Developer account**: the App IDs and provisioning profiles must

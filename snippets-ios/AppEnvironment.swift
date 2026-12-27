@@ -222,6 +222,8 @@ final class AppEnvironment {
         if isIsolatedCloudIntegrationHost { return }
         #endif
         Diagnostics.record(.lifecycle(.becameActive))
+        // The round below asks the server, so no check of its own.
+        syncCoordinator.resumeChangeChecks(checkingNow: false)
         let previousDocument = secureStore.document
         let wasUnreadable = secureStore.isUnreadable
         secureStore.reload(notifyChange: false)
@@ -239,8 +241,9 @@ final class AppEnvironment {
         }
     }
 
-    func enteredBackground() {
+    func enteredBackground(anotherWindowIsOnScreen: Bool = false) {
         Diagnostics.record(.lifecycle(.enteredBackground))
+        if !anotherWindowIsOnScreen { syncCoordinator.pauseChangeChecks() }
         vaultSession.lock()
         store.flushPendingWrites()
         pushPendingSyncBeforeSuspension()

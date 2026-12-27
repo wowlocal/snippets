@@ -2024,7 +2024,7 @@ final class SyncLifecycleTests: XCTestCase {
 }
 
 @MainActor
-private final class SnapshotSyncLibrary: SyncLibraryAccess {
+final class SnapshotSyncLibrary: SyncLibraryAccess {
     private var envelopes: [UUID: SyncEnvelope]
 
     init(_ envelopes: [SyncEnvelope]) {

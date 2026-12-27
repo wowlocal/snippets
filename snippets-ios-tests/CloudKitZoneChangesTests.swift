@@ -99,6 +99,102 @@ final class CloudKitZoneChangesTests: XCTestCase {
         XCTAssertEqual(try core.text(of: zone.current(id)), "two")
     }
 
+    // MARK: - The check between rounds
+
+    func testAnIdleCheckIsOneRequestAndWritesNothing() async throws {
+        let fixture = try establishedAdapter()
+        let before = try files()
+        for _ in 0..<3 {
+            let changed = try await fixture.adapter.hasRemoteChanges()
+            XCTAssertFalse(changed)
+        }
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 3)
+        XCTAssertEqual(fixture.driver.engineRequestCount, 0)
+        XCTAssertEqual(try files(), before)
+    }
+
+    func testACheckFindsAMissedChangeAndLeavesItToTheRound() async throws {
+        let fixture = try establishedAdapter()
+        zone.pageLimit = 2
+        let records = (1...5).map { zone.save(id: $0, "missed \($0)") }
+        let before = try files()
+
+        let changed = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertTrue(changed)
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 1, "one page is answer enough")
+        XCTAssertEqual(try files(), before)
+
+        let fetched = try await fixture.adapter.fetchChanges(since: nil)
+        XCTAssertEqual(Set(fetched.records), Set(records))
+        let again = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertFalse(again)
+    }
+
+    /// A push does not move the direct request's token.
+    func testWhatAPushBroughtIsDownloadedAtMostOnceMore() async throws {
+        let fixture = try establishedAdapter()
+        zone.save(id: 1, "pushed")
+        try await fixture.driver.push()
+        let first = try await fixture.adapter.fetchChanges(since: nil)
+        try await fixture.adapter.acknowledgeFetched(through: first.cursor)
+
+        let justAnswered = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertFalse(justAnswered)
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 0, "CKSyncEngine asked a moment ago")
+
+        clock.value += 300
+        for _ in 0..<2 {
+            let changed = try await fixture.adapter.hasRemoteChanges()
+            XCTAssertFalse(changed, "nothing a round could bring")
+        }
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 2)
+        XCTAssertNotEqual(fixture.driver.zoneRequests[0], fixture.driver.zoneRequests[1])
+        XCTAssertTrue(try checkpoint().generations.isEmpty)
+    }
+
+    func testACheckLeavesEveryUnclearAnswerToTheRound() async throws {
+        let replies: [CloudKitZoneChangesReply] = [
+            .tokenExpired, .remoteDataLoss(.zoneDeleted),
+            .unusable(.rejected(.permanent(detail: "unusable"))),
+        ]
+        for reply in replies {
+            let fixture = try establishedAdapter()
+            let before = try files()
+            fixture.driver.scriptedReply = { _ in reply }
+            let changed = try await fixture.adapter.hasRemoteChanges()
+            XCTAssertTrue(changed)
+            XCTAssertEqual(try files(), before)
+            XCTAssertEqual(fixture.driver.invalidationCount, 0, "the round draws the consequence")
+        }
+
+        let fixture = try establishedAdapter()
+        try FileManager.default.removeItem(at: tokenURL)
+        let changed = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertTrue(changed)
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 0, "a check never reads the whole zone")
+    }
+
+    func testAFailedCheckKeepsTheServersDelayAndChangesNothing() async throws {
+        let fixture = try establishedAdapter()
+        let before = try files()
+        let limited = SyncTransportFailure.rejected(.rateLimited(retryAfter: 37))
+        zone.failure = limited
+        await assertThrows(limited) { _ = try await fixture.adapter.hasRemoteChanges() }
+        zone.failure = nil
+        XCTAssertEqual(try files(), before)
+        let changed = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertFalse(changed, "the failed request must have released its place")
+    }
+
+    func testNoCheckWhileTheEngineIsFetching() async throws {
+        let fixture = try establishedAdapter()
+        await fixture.driver.deliver(.willFetch)
+        zone.save(id: 1, "changed")
+        let changed = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertFalse(changed, "its own event starts the round")
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 0)
+    }
+
     // MARK: - Order
 
     func testAnAnswerThatOverlapsTheEngineIsDroppedAndAskedAgain() async throws {

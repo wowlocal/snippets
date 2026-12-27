@@ -158,7 +158,10 @@ For a Production-connected iOS build, the second command must show all of:
   preference absent, no CloudKit transport is created and `Sync/base.json` is absent.
 - Both targets carry the APNs entitlement and iOS declares the `remote-notification`
   background mode. `CKSyncEngine` owns its CloudKit subscription and automatic scheduling;
-  startup, foreground, explicit **Sync Now**, and a six-hour missed-push health check remain.
+  startup, foreground, explicit **Sync Now**, and a complete round every six hours remain.
+  Between rounds `SyncCoordinator` asks `hasRemoteChanges()` every five minutes (iCloud only):
+  one request that changes no state, disk or log when nothing changed, and never runs beside a
+  round, during sleep, in the background, or in any state that is not at rest.
 - `CKSyncEngine.fetchChanges()` makes no request unless a push told the engine about a
   change. Every explicit fetch must therefore also read the zone's change feed itself
   (`docs/cloud-sync.md`, "Asking the server without a push"). Store the records before
