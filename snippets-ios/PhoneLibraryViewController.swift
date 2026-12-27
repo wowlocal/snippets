@@ -262,6 +262,7 @@ final class PhoneLibraryViewController: UIViewController {
                 },
             ])
         )
+        more.identifier = "more"
         more.accessibilityIdentifier = "phone-library-more"
         more.accessibilityLabel = "More"
         return more
@@ -373,10 +374,16 @@ final class PhoneLibraryViewController: UIViewController {
 
     /// While search is active, UIKit gives its field the whole toolbar. The toolbar's
     /// other two actions move into the bar above the title until search ends.
+    ///
+    /// Animated, the bar turns one set of buttons into the other: their glass grows,
+    /// parts and joins while the keyboard moves. The identifiers tell it which button of
+    /// the new set continues one of the old.
     private func updateSearchBarItems(isSearching: Bool) {
+        // Nobody has seen the old set before the library is on screen.
+        let animated = viewIfLoaded?.window != nil && UIView.areAnimationsEnabled
         guard isSearching else {
-            navigationItem.leftBarButtonItem = nil
-            navigationItem.rightBarButtonItems = [moreItem]
+            navigationItem.setLeftBarButtonItems(nil, animated: animated)
+            navigationItem.setRightBarButtonItems([moreItem], animated: animated)
             return
         }
         let filter = UIBarButtonItem(
@@ -385,13 +392,15 @@ final class PhoneLibraryViewController: UIViewController {
                 : "line.3.horizontal.decrease.circle.fill"),
             primaryAction: UIAction { [weak self] _ in self?.showFilters() }
         )
+        filter.identifier = "filter"
         filter.accessibilityIdentifier = "phone-search-tag-filter"
         filter.accessibilityLabel = "Filter by tags"
         filter.accessibilityValue = filterButton.accessibilityValue
         let add = makeNewSnippetItem()
+        add.identifier = "new-snippet"
         add.accessibilityIdentifier = "phone-search-new-snippet"
-        navigationItem.leftBarButtonItem = filter
-        navigationItem.rightBarButtonItems = [moreItem, add]
+        navigationItem.setLeftBarButtonItems([filter], animated: animated)
+        navigationItem.setRightBarButtonItems([moreItem, add], animated: animated)
     }
 
     private func configureTable() {
