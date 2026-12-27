@@ -23,6 +23,7 @@ import com.khm.snippets.android.platform.AuthReason
 import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.core.interchange.SnippetExport
 import com.khm.snippets.core.model.Snippet
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,7 +39,7 @@ import java.io.File
 class TransferAndIncomingFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val app = AppHarness(rule)
+    private val app = AppHarness(rule).apply { hasKeyboard = false }
     private val folder get() = File(app.context.externalCacheDir, "transfer-test")
 
     @After
@@ -198,6 +199,9 @@ class TransferAndIncomingFlowTest {
 
     @Test
     fun theSearchShortcutFocusesTheFieldAndTheTipStaysInTheLibrary() {
+        val tipIsDue = CompletableDeferred<Unit>()
+        var tipsAwaited = 0
+        app.swipeTipDelay = { tipsAwaited += 1; tipIsDue.await() }
         app.start()
         app.container.incoming.offer(IncomingRequest.Search)
         app.waitFor(hasTestTag(TestTags.LIBRARY_SEARCH) and androidx.compose.ui.test.isFocused())
@@ -205,7 +209,10 @@ class TransferAndIncomingFlowTest {
         app.row(Demo.QUICK_REPLY).performClick()
         rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
         app.waitFor(EditorTags.SCREEN)
-        Thread.sleep(3_000)
+        rule.runOnIdle {
+            assertEquals("the copy has earned the tip", 1, tipsAwaited)
+            tipIsDue.complete(Unit)
+        }
         rule.waitForIdle()
         // The copy itself says so in a snackbar before Android 13, and that one may still be here.
         val copied = if (app.container.platform.showsSystemCopyConfirmation) 0 else 1

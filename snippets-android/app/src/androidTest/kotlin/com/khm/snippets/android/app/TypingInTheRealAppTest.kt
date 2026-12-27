@@ -132,6 +132,12 @@ class TypingInTheRealAppTest {
 
     private fun connection(): InputConnection = checkNotNull(compose().onCreateInputConnection(EditorInfo()))
 
+    /**
+     * The device's keyboard marks the word at the caret as its own, and a commit replaces a marked word: so none may be
+     * marked. On the main thread and right before the test types, or the keyboard marks it again.
+     */
+    private fun finishWord() = connection().finishComposingText()
+
     /** The app's own answer: what is stored, and what the field says. */
     private class Field(val number: Int, val tag: String, val isDetail: Boolean = false, val stored: AppContainer.() -> String)
 
@@ -198,6 +204,7 @@ class TypingInTheRealAppTest {
                 open(field)
                 val before = field.stored(container)
                 onMain {
+                    finishWord()
                     connection().commitText("q", 1)
                     layout(1)
                     connection().commitText("w", 1)
@@ -228,6 +235,7 @@ class TypingInTheRealAppTest {
             onMain { keyboard().show(IME) }
             Thread.sleep(delay)
             onMain {
+                finishWord()
                 connection().commitText("q", 1)
                 keyboard().hide(IME)
                 hover(Random(1))
@@ -261,7 +269,10 @@ class TypingInTheRealAppTest {
             for ((index, letter) in letters.withIndex()) {
                 val busy = if (random.nextInt(3) == 0) random.nextLong(5, 60) else 0
                 compose().post { Thread.sleep(busy) }
-                compose().post { connection().commitText(letter.toString(), 1) }
+                compose().post {
+                    finishWord()
+                    connection().commitText(letter.toString(), 1)
+                }
                 if (random.nextInt(4) == 0) compose().post { hover(random) }
                 if (index % 5 == 4) compose().post {
                     if (random.nextBoolean()) keyboard().hide(IME) else keyboard().show(IME)

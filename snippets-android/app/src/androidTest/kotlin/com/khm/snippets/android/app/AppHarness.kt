@@ -30,9 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.feature.library.LibraryTags
+import com.khm.snippets.android.feature.library.LibraryViewModel
 import com.khm.snippets.android.platform.QrScanner
 import com.khm.snippets.android.ui.components.TestTags
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 
 /**
  * Runs the whole app UI ([SnippetsApp]) on a fresh [AppContainer] per test. The window size and
@@ -60,6 +62,9 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
      */
     var hasKeyboard = true
 
+    /** Ends when the tip about the first copy is due. */
+    var swipeTipDelay: suspend () -> Unit = { delay(LibraryViewModel.SWIPE_TIP_DELAY_MILLIS) }
+
     /** False starts as with a hardware keyboard in use. The device keeps the mode of the test before. */
     var isTouch = true
 
@@ -74,7 +79,7 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     fun prepare(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, scanner: QrScanner? = null, configure: AppContainer.() -> Unit = {}) {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(isTouch)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            container = AppContainer(context, hermetic = true, offer = offer, scanner = scanner)
+            container = AppContainer(context, hermetic = true, offer = offer, scanner = scanner, swipeTipDelay = { swipeTipDelay() })
             if (demo) container.fakes.seed(DemoLibrary.standard())
             container.configure()
         }

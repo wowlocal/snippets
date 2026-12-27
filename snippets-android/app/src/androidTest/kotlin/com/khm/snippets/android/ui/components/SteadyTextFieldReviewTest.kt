@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.ui.model.SecurePanelState
 import org.junit.Assert.assertEquals
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,9 +76,15 @@ class SteadyTextFieldReviewTest {
         rule.waitForIdle()
     }
 
-    /** All of [block] between two frames. */
+    /**
+     * All of [block] between two frames. The device's keyboard marks the word at the caret as its own, and a commit
+     * replaces a marked word: none is marked when the test begins.
+     */
     private fun withinAFrame(block: (InputConnection) -> Unit) {
-        rule.runOnUiThread { block(connection()) }
+        rule.runOnUiThread {
+            connection().finishComposingText()
+            block(connection())
+        }
         rule.waitForIdle()
     }
 
@@ -118,15 +123,12 @@ class SteadyTextFieldReviewTest {
     @Test
     fun aLetterTakenBackWithinTheFrameIsGone() = direct.filter { it !== valueField }.forEach(::takenBack)
 
-    @Ignore("Open: an edit that ends at the value of the last frame is not reported, so the letter comes back")
     @Test
     fun aLetterTakenBackWithinTheFrameIsGoneFromAFieldThatFollowsTheCaret() = takenBack(valueField)
 
-    @Ignore("Open: an edit that ends at the value of the last frame is not reported, so the letter comes back")
     @Test
     fun aLetterTakenBackWithinTheFrameIsGoneFromAPassword() = takenBack(guarded[0])
 
-    @Ignore("Open: an edit that ends at the value of the last frame is not reported, so the letter comes back")
     @Test
     fun aLetterTakenBackWithinTheFrameIsGoneFromACode() = takenBack(guarded[1])
 
@@ -164,6 +166,25 @@ class SteadyTextFieldReviewTest {
                 for (word in listOf("w", "we")) { it.setComposingText(word, 1); layout() }
             }
             assertText(field.name, "hello we")
+        }
+    }
+
+    /** A keyboard that takes up a word again: what it commits stands for exactly that word. */
+    @Test
+    fun aMarkedWordIsReplacedAndNothingElse() {
+        for (field in direct) for (isNewText in listOf(false, true)) {
+            open(field)
+            withinAFrame {
+                it.commitText("one two three", 1)
+                layout()
+                it.setComposingRegion(4, 7)
+                layout()
+                if (isNewText) { it.setComposingText("tw", 1); layout() }
+                it.commitText("2", 1)
+                layout()
+                it.commitText("!", 1)
+            }
+            assertText("${field.name}, new text $isNewText", "one 2! three")
         }
     }
 
@@ -220,7 +241,6 @@ class SteadyTextFieldReviewTest {
     }
 
     /** A letter with its comma in one commit is a tag at once: the Backspace after it is for that tag. */
-    @Ignore("Open: until the next frame the Backspace check still sees the text that became a tag")
     @Test
     fun aBackspaceAtOnceAfterATagRemovesTheTag() {
         val made = ArrayList<String>()
@@ -276,7 +296,6 @@ class SteadyTextFieldReviewTest {
     @Test
     fun aCaretMoveBeforeALayoutCountsInAFieldThatFollowsTheCaret() = aCaretMoveCounts(valueField)
 
-    @Ignore("Open: a caller that takes a String is not told of a caret move, and a layout before the frame undoes it")
     @Test
     fun aCaretMoveBeforeALayoutCounts() = direct.filter { it !== valueField }.forEach(::aCaretMoveCounts)
 

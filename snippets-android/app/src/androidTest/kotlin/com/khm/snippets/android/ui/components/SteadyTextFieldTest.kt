@@ -63,9 +63,18 @@ class SteadyTextFieldTest {
         rule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
         rule.waitUntil { rule.runOnUiThread { view.onCreateInputConnection(EditorInfo()) != null } }
         rule.waitForIdle()
-        rule.runOnUiThread(block)
+        rule.runOnUiThread {
+            finishWord()
+            block()
+        }
         rule.waitForIdle()
     }
+
+    /**
+     * The device's keyboard marks the word at the caret as its own, and a commit replaces a marked word: so none may be
+     * marked. On the main thread and right before the test types, or the keyboard marks it again.
+     */
+    private fun finishWord() = view.onCreateInputConnection(EditorInfo())!!.finishComposingText()
 
     private fun commit(letters: String) = view.onCreateInputConnection(EditorInfo())!!.commitText(letters, 1)
 
@@ -125,11 +134,15 @@ class SteadyTextFieldTest {
             val offered = ArrayList<String>()
             typing({ LabeledField(text, { offered += it; if ('-' !in it) text = it }, caption = "Name", tag = TAG) }, TAG) { commit("a") }
             rule.runOnUiThread {
+                finishWord()
                 commit("-")
                 if (isLaidOut) layout()
             }
             rule.waitForIdle()
-            rule.runOnUiThread { commit("b") }
+            rule.runOnUiThread {
+                finishWord()
+                commit("b")
+            }
             rule.waitForIdle()
             assertEquals("ab", text)
             // Its own text may be offered once more, as the field goes back to it.

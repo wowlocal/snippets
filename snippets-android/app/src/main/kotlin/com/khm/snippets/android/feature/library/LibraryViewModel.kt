@@ -106,6 +106,7 @@ class LibraryViewModel(
     private val transfers: TransferRequests,
     private val commands: Flow<LibraryCommand>,
     private val defaultDispatcher: CoroutineDispatcher,
+    private val swipeTipDelay: suspend () -> Unit = { delay(SWIPE_TIP_DELAY_MILLIS) },
 ) : ViewModel(), LibraryActions {
     private class Listing(val snapshot: LibrarySnapshot, val result: LibraryQueryResult, val rows: List<SnippetRowUi>)
 
@@ -734,7 +735,7 @@ class LibraryViewModel(
     private fun showSwipeTipOnce() {
         if (settings.hints.value.swipeTipShown || !isOnScreen || tipJob?.isActive == true) return
         tipJob = viewModelScope.launch {
-            delay(SWIPE_TIP_DELAY_MILLIS)
+            swipeTipDelay()
             settings.markSwipeTipShown()
             effectChannel.send(snackbar(uiText(R.string.snackbar_swipe_tip), kind = SnackbarKind.Tip))
         }
@@ -772,6 +773,7 @@ class LibraryViewModel(
                     transfers = container.transfers,
                     commands = container.libraryCommands.flow,
                     defaultDispatcher = container.dispatchers.default,
+                    swipeTipDelay = container.swipeTipDelay,
                 )
             }
         }

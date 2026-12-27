@@ -26,7 +26,6 @@ import com.khm.snippets.android.ui.theme.SnippetsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.lang.ref.WeakReference
@@ -82,14 +81,22 @@ class SteadyTextFieldBehindTheAppTest {
         return checkNotNull(find(composeView)) { "no field has the focus" }
     }
 
+    /**
+     * The device's keyboard marks the word at the caret as its own, and a commit replaces a marked word: so none may be
+     * marked. On the main thread and right before the test types, or the keyboard marks it again.
+     */
+    private fun type(letters: String) {
+        connection().finishComposingText()
+        connection().commitText(letters, 1)
+    }
+
     private fun shownText() = connection().getExtractedText(ExtractedTextRequest(), 0).text.toString()
 
     /** The caller has emptied the field as the app went: nothing of it is shown or held behind the app. */
-    @Ignore("Open: no frame comes behind the app, so text typed just before the stop outlives the caller's")
     @Test
     fun textThatTheCallerTookAwayIsNotShownBehindTheApp() = withField { scenario ->
         scenario.onActivity {
-            connection().commitText("fictional", 1)
+            type("fictional")
             owner.lifecycle.currentState = Lifecycle.State.CREATED
             text = ""
         }
@@ -100,7 +107,7 @@ class SteadyTextFieldBehindTheAppTest {
     @Test
     fun theFieldWorksAgainWhenTheAppIsBack() = withField { scenario ->
         scenario.onActivity {
-            connection().commitText("a", 1)
+            type("a")
             owner.lifecycle.currentState = Lifecycle.State.CREATED
         }
         Thread.sleep(500)
@@ -117,7 +124,7 @@ class SteadyTextFieldBehindTheAppTest {
         Thread.sleep(500)
         scenario.onActivity {
             connection().setSelection(6, 6)
-            connection().commitText("b", 1)
+            type("b")
         }
         Thread.sleep(500)
         scenario.onActivity {

@@ -12,6 +12,7 @@ import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
+import com.khm.snippets.android.feature.library.LibraryViewModel
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.android.platform.PreferencesAppSettings
 import com.khm.snippets.android.platform.QrScanner
@@ -20,6 +21,7 @@ import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.core.cloud.CloudAccountOperations
 import java.io.File
+import kotlinx.coroutines.delay
 
 /** The library in memory, for the debug demo and for tests that are about screens. Debug builds only. */
 class FakeAppBackends(
@@ -67,6 +69,7 @@ fun AppContainer(
     hermetic: Boolean,
     offer: SyncOffer = SyncOffer(hasICloud = false, hasSnippetsCloud = false),
     scanner: QrScanner? = qrScanner(context),
+    swipeTipDelay: suspend () -> Unit = { delay(LibraryViewModel.SWIPE_TIP_DELAY_MILLIS) },
 ): AppContainer {
     val diagnostics = FakeDiagnosticsArchive()
     val authenticator = FakeDeviceAuthenticator()
@@ -75,6 +78,7 @@ fun AppContainer(
         dispatchers,
         memoryDiagnostics = if (hermetic) AppDiagnostics(diagnostics, diagnostics) else null,
         scanner = scanner,
+        swipeTipDelay = swipeTipDelay,
     ) { FakeAppBackends(it, diagnostics, authenticator, hermetic, offer) }
     if (hermetic) container.authenticator.scripted = authenticator
     return container
