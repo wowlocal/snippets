@@ -415,6 +415,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         case syncProvider
         case syncToggle
         case syncStatus
+        case addAndroidPhone
         case syncNow
         case syncRecovery
         case vaultStatus
@@ -556,6 +557,12 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
             cell.textLabel?.text = "Status"
             cell.detailTextLabel?.text = environment.syncCoordinator.statusDescription
             cell.selectionStyle = .none
+        case .addAndroidPhone:
+            cell.textLabel?.text = ICloudPhoneLinkText.rowTitle
+            cell.imageView?.image = UIImage(systemName: "plus.circle")
+            cell.textLabel?.textColor = AppTheme.tint
+            cell.accessibilityTraits.insert(.button)
+            cell.accessibilityIdentifier = "androidLink.row"
         case .syncNow:
             cell.textLabel?.text = "Sync Now"
             cell.imageView?.image = UIImage(systemName: "arrow.triangle.2.circlepath")
@@ -620,7 +627,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         case .exportDiagnostics:
             cell.textLabel?.text = "Export Diagnostic Logs"
             cell.detailTextLabel?.text = "Plaintext JSON Lines. Operation counts, CloudKit "
-                + "callback and scheduler states, sign-in stages and HTTP status codes, Git key-replacement outcomes and reasons, paste outcomes and methods, insertion stages, interruption reasons and source categories, selection verification and restoration outcomes, Accessibility replacement outcomes, write-attempt status and timings, delete-attempt counts, paste-dispatch status, clipboard restoration outcomes and timings, Secure Paste stages, destination categories, failure reasons, retry and focus-confirmation counts, authentication-handoff status and numeric AX codes, and secure-snippet keywords may be included; "
+                + "callback and scheduler states, sign-in stages and HTTP status codes, Git key-replacement outcomes and reasons, Android phone link outcomes, reasons and timings, paste outcomes and methods, insertion stages, interruption reasons and source categories, selection verification and restoration outcomes, Accessibility replacement outcomes, write-attempt status and timings, delete-attempt counts, paste-dispatch status, clipboard restoration outcomes and timings, Secure Paste stages, destination categories, failure reasons, retry and focus-confirmation counts, authentication-handoff status and numeric AX codes, and secure-snippet keywords may be included; "
                 + "bodies, clipboard contents, names, tags, IDs, paths, account keys, account IDs, tokens, keys and ciphertext are excluded."
             cell.imageView?.image = UIImage(systemName: "square.and.arrow.up")
             cell.textLabel?.textColor = AppTheme.tint
@@ -638,6 +645,8 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         switch row {
         case .syncProvider:
             chooseSyncProvider()
+        case .addAndroidPhone:
+            present(AndroidPhoneLinkViewController.sheet(link: environment.androidPhoneLink), animated: true)
         case .syncNow:
             environment.syncCoordinator.syncNow()
         case .syncRecovery:
@@ -665,6 +674,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
             var rows: [Row] = environment.backendSelection.availableProviders.count > 1
                 ? [.syncProvider, .syncToggle, .syncStatus]
                 : [.syncToggle, .syncStatus]
+            if environment.androidPhoneLink.isOffered { rows.append(.addAndroidPhone) }
             if environment.syncCoordinator.recoveryAction != nil {
                 rows.append(.syncRecovery)
             } else if environment.syncCoordinator.canRequestManualSync {
@@ -723,6 +733,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         case .syncProvider: .cloudProvider
         case .syncToggle: .syncEnabled
         case .syncStatus: .syncStatus
+        case .addAndroidPhone: .addAndroidPhone
         case .syncNow: .syncNow
         case .syncRecovery: .syncRecovery
         case .vaultStatus: .vaultStatus

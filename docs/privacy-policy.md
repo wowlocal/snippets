@@ -1,6 +1,6 @@
 # Snippets Privacy Policy
 
-Last updated: September 22, 2026
+Last updated: December 27, 2026
 
 Snippets is designed so the developer does not receive or read your snippet library.
 
@@ -54,6 +54,17 @@ device before storing records in your private CloudKit database. The synchroniza
 is stored through iCloud Keychain. The developer does not operate a synchronization
 server and cannot view the contents of your private CloudKit database. Apple's handling
 of iCloud data is governed by Apple's privacy policy and your iCloud agreement.
+
+The Android app can use the same iCloud library. You sign in on Apple's own web page;
+Snippets does not see your Apple Account password. The session token Apple returns is
+stored on the phone and sent only to Apple's iCloud service. The phone cannot read iCloud
+Keychain, so an iPhone, iPad or Mac that already syncs has to hand over the library key
+and, if you use secure snippets, the key of your secure vault. After you confirm it is
+you, that device puts the keys, encrypted, into your private CloudKit database and shows a
+one-time code that opens them. The phone removes them after use, and the Apple device
+removes them after ten minutes or when you close the window. If it cannot reach iCloud
+then, it tries again later; the phone refuses keys older than ten minutes. The code is not
+stored, not included in diagnostics and not sent to the developer.
 
 ## Optional Snippets Cloud and custom-server sync
 

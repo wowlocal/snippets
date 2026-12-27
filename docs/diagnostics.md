@@ -100,6 +100,18 @@ device may disagree about the library's keys. The repository's address, host, br
 dataset id, recovery code and keys never enter the event, and no other Git setup
 operation (creating, joining or removing a library, a new recovery code) records one.
 
+Linking an Android phone (`docs/cloud-sync.md`, "Linking an Android phone") records one
+`phone_link` event in the `sync` category when the attempt ends: a closed outcome
+(`linked`, `expired`, `withdrawn`, `owner_declined`, `failed`), for `failed` a closed
+reason (`sync_unfinished`, `vault_key_missing`, `vault_unreadable`, `offline`, `account`,
+`storage_full`, `refused`, `keys`, `owner_check_unavailable`, `replaced`, `sync_changed`)
+and, when an error caused it, its family and numeric code. `code_shown` says whether the
+attempt reached a code, `has_vault` whether secure snippets were included, and
+`duration_ms` is bounded to one day. Two more outcomes concern the sealed file in iCloud:
+`not_removed` (a warning, written synchronously, once until a removal succeeds) and
+`cleaned_up`, when a file left by an earlier attempt was removed. The code, the link id,
+the account, the keys and the phone never enter the event.
+
 CloudKit ordering is recorded through `cloudkit_sync_event` and
 `cloudkit_scheduler_transition`. The former records only the closed callback kind, aggregate record
 count, fetch nesting depth, whether a submit overlapped, whether the scheduler epoch is a full

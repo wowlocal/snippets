@@ -1,0 +1,107 @@
+{
+  "format": "snippets-swift-interop/I01-icloud-link/v1",
+  "generator": {
+    "tool": "swift-interop",
+    "swift": "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)",
+    "source": "unmodified snippets/Core (+ GitSyncKeyStore, SyncKeyStore)"
+  },
+  "direction": "sealed",
+  "pins": "CloudKitAccountIdentity.derive and CloudKitRecordMapping.makeRecord (shipping code); the link file of docs/spec/05-icloud.md §7 (reference writer)",
+  "notes": ["The link file is a design: no Apple build writes it yet. Its account identity is the shipping derivation."],
+  "cases": [
+    {
+      "name": "identity-production",
+      "kind": "account-identity",
+      "container": "iCloud.com.khm.snippets",
+      "environment": "production",
+      "userRecordName": "_0123456789abcdef0123456789abcdef",
+      "identityHex": "0cf7f365873d143b4c7821d37319441fb89f690c9d5b8b1cbd29ee18e8cbfff9"
+    },
+    {
+      "name": "identity-development",
+      "kind": "account-identity",
+      "container": "iCloud.com.khm.snippets",
+      "environment": "development",
+      "userRecordName": "_0123456789abcdef0123456789abcdef",
+      "identityHex": "f34c3b307e346547983ad6368a2ac6f9c38658d692fa74a51e68b6b7e44fd4af"
+    },
+    {
+      "name": "identity-other-user",
+      "kind": "account-identity",
+      "container": "iCloud.com.khm.snippets",
+      "environment": "production",
+      "userRecordName": "_fedcba9876543210fedcba9876543210",
+      "identityHex": "6ce900f0ca4fb9b80993ea19a807090c768bae813991c3f3a5bb1de1bf359e07"
+    },
+    {
+      "name": "link-with-vault",
+      "kind": "link-file",
+      "code": "M2GT-58X4-MPKA-FA59-NANT-SBDE-NWJ",
+      "secretHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "linkID": "11111111-2222-4333-8444-555555555555",
+      "nonceHex": "303132333435363738393a3b",
+      "aadHex": "736e6970706574732d69636c6f75642d6c696e6b2d76310031313131313131312d323232322d343333332d383434342d353535353535353535353535",
+      "keyHex": "bdfd572f2561ef95c5f84218e3a71e39ff05b23e79e4610dc32dcc073b9209f5",
+      "plaintext": "{\"accountIdentity\":\"DPfzZYc9FDtMeCHTcxlEH7ifaQydW4scvSnuGOjL//k=\",\"library\":{\"key\":\"mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk=\",\"salt\":\"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=\",\"schemaVersion\":1,\"scopeID\":\"sync-v1\"},\"schemaVersion\":1,\"vault\":{\"kdf\":{\"alg\":\"pbkdf2-hmac-sha512\",\"iterations\":600000,\"saltP\":\"MzMzMzMzMzMzMzMzMzMzMw\"},\"keyWrap\":\"v1.QUFBQUFBQUFBQUFB.-tbNkgGQ59kZ77WJYXyvC6BL6bJwtGnZmXdI_hPiQ399U52JCQCr--IRk3jQPrTU3DXasN2OtX4bEHYog4VI_ZfhozWs-1TTBTUsmHLNcYI8twM2jZzKhPs6d77puLgb2Ie7ZABmmvQQP3U3HSWQIvuLNV3xEbGSCHkWrg34asr0iTzoHzp1V0OSi9ZolAsFQvrAHUGGR7Nb_E4L52Em75KAaK49HD_Av1sKORgl3d-Vz_cPAhx7JJTQwY9JuFcKDiNL3Old_OQ9RaoGiZLn-jRlq5ZtACUoKUsTXJIXbm2ImFLfUm0aumIdcvM2PgVOMXt7SbABEEwNu4ihm3RMXMDJZrvzkqql8AQdX1Kzepo\",\"kid\":\"k-7f3a91c0-1b2\",\"vaultSalt\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI\",\"wrapRecovery\":\"v1.QkJCQkJCQkJCQkJC.683ct5wVY80xDxhv7yAVO_yXz53FubveNE3yxR-8TwW85dUwLPPYS6cszCJH445LOqwG4n0Kq5BCMM6cpe4j2h5Vj_7OO4eo7b381MLZqP_Y6jsyDueC1CgsSOx2_ZFCCL_MvjzEmgfVD8Z819zUSG7CqHvo9H6aodHyMuANLfPq7u1i4lMFHckUmOoQC0BabTZfgcArtWJAKO5o3Cl-XtPhc3gS09UJ4B_G4gUGs4JXd2JEi190EzOquYkrXi4rLG-SCvxkMRyn5FFZ7hdljmE0pZapji8ESXquIpPWjaN_ZINrNGtwIs8GZtQQ0t0iNJtPRCPRijsr8kzbZJq_lzbq_A9BQCPviw-jW7ww9qA\"}}",
+      "file": "{\"algorithm\":\"snippets-icloud-link-hkdf-sha256-aes256gcm-v1\",\"ciphertext\":\"MDEyMzQ1Njc4OTo7jwXWe+m5PrdOgdS+l3RG5oEqlVtzHcoJjPI2+AngOVA+Q8ZQuW6h7/FFvo1w6djTUQG3Uqzq3R8V4Hfh3U9sLEeYx8Sf2L20wMuZZALrNr+7nou9uOiOpMPN9AxrRLhUUFFtEyOcLqN6WhcYIvD1QhUFhPkOXqNJnPErRBserxsFjYx7Lv8txqhmhqZiOZYYw0/gOvqjo6AKh5Gkxkl+shASA/UvRQA2T8r0fMCSUcPSPRvbL85Rs04kTJqewbgIOkU9r7DANoyYWSsxqdTVRrxvy6VDs111uLLhpRTM2X8hPCU84kQ1yG/9kpwpIWjuLsGCVnHZolt2cY20XfGpmtbcOJNZoQyDD9zFSAz3xJEhnfytg4wNIECs9RAmHXwZTh1qc/D8zmem9KWRJ4MOluD4cz5oFWqCPReqCgSiodjo1gPv0qewixxqIoEUMo9MLe/9txz6C2ZzP5lNt5CABlYM32eKfWerIp6aNGtqlaI8PUj2+DNzVHDq+RfDCKOd6q3x512BuPN4zsjiU7HXTnzQO9sswSxDI5a8o7P79VQZpvwNTfYRBS6ckr+UcEoozQyYliFYWmUwez5dV1ToPt2coPV/YG6fsvWXdqQg4SnRxx/MSozxsHl0dKGvI7bRBOS7M2fLU3xHWhg8i5KPJ1Le1AikGkrseUdap3ciqBEVy2a4WtLj/WvtXolznw3CaJc1dwych4Rj52aE4oQUudGwlvHLsvalRCwTTxcunr0VuuUXgYS7tdZgdGF7zZnvUKPPxNcCHJhJl1x0cMILgCcENoIVjsrUVXrZJzLgEG6DSAPxYq9RIPOOxeGzWGDP1rIkyM+41nxytJMz+VuiOqIuhdSSHrg6bBiD5R9wf+s3gTgWTHApCIC0CbkNp9ZFQzqThL+na9WpH7setvI4kaY6NXJ8lbYJJ/3dFKC82e/LMj4BSDmsStEjvii89h9BNcfhCNWgN5sBS6TRY+F27gePQHsq7Zd5/rR3qoanx3jtjsMt4rr59jF0AJRFEYjNxia0611EAGCvLX39/usillq5zpnR46LVFZ1jBBCFS9HHEdD3Zu067As/GSJWrFSZofiskUFr23Urn8C4Jzy41m5pUNDt2GhO8VCbr1+r60EO6yB6JsI9zLC0eHRsBcfbXkKTZur9Mzru4/sE13Qw+MaUlz/x78iwevqFu02bt2Di5YOCkUHWtzojhKLwNbgB03EUofZSVq1DA/JQV53DILEohch0AsyJ37iyXRdlsbYTVNgYKggrxOVA8DQodPRK2jsam987rPfza/hnprPdaM5FC+j6QFAgp8Ddlgzq30V0q1ISTfFbHhHsR5oLOdbym2g4LvYyW5FHiGDfYmANegj3B5nOum1gHnBGiYxc6loyx/OrsaX2WwOe9Yqc2PeuAEZwe/K4dTgrt5n2tLZbZVo3NQ/i8FpxQoMNEDeV39Xx8cuF+aWJD5f2tZYmebQqN+3R5ShpnzRdYsKoTaMRcpa+1diBckquleps50mV3SBhPNS5qsgmWuR/oHnh99Qg1hyBPXiqYCBuYSpNmh/kLGQTIMor+/7vnNCN98mBdAMB4kLHaLcRV6JOfKbBKvKZ1pcFUUdZ0D6ND0QRysxzyJX4xUe1py06TfP3DiFTAjJj\",\"linkID\":\"11111111-2222-4333-8444-555555555555\",\"schemaVersion\":1}",
+      "identityHex": "0cf7f365873d143b4c7821d37319441fb89f690c9d5b8b1cbd29ee18e8cbfff9",
+      "materialHex": "9999999999999999999999999999999999999999999999999999999999999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "libraryKeyHex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "userRecoveryKeyHex": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    },
+    {
+      "name": "link-vault-without-recovery-key",
+      "kind": "link-file",
+      "code": "M2GT-58X4-MPKA-FA59-NANT-SBDE-NWJ",
+      "secretHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "linkID": "11111111-2222-4333-8444-555555555555",
+      "nonceHex": "303132333435363738393a3b",
+      "aadHex": "736e6970706574732d69636c6f75642d6c696e6b2d76310031313131313131312d323232322d343333332d383434342d353535353535353535353535",
+      "keyHex": "bdfd572f2561ef95c5f84218e3a71e39ff05b23e79e4610dc32dcc073b9209f5",
+      "plaintext": "{\"accountIdentity\":\"DPfzZYc9FDtMeCHTcxlEH7ifaQydW4scvSnuGOjL//k=\",\"library\":{\"key\":\"mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk=\",\"salt\":\"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=\",\"schemaVersion\":1,\"scopeID\":\"sync-v1\"},\"schemaVersion\":1,\"vault\":{\"kdf\":{\"alg\":\"pbkdf2-hmac-sha512\",\"iterations\":600000,\"saltP\":\"MzMzMzMzMzMzMzMzMzMzMw\"},\"keyWrap\":\"v1.QUFBQUFBQUFBQUFB.-tbNkgGQ59kZ77WJYXyvC6BL6bJwtGnZmXdI_hPiQ399U52JCQCr--IRk3jQPrTU3DXasN2OtX4bEHYog4VI_ZfhozWs-1TTBTUsmHLNcYI8twM2jZzKhPs6d77puLgb2Ie7ZABmmvQQP3U3HSWQIvuLNV3xEbGSCHkWrg34asr0iTzoHzp1V0OSi9ZolAsFQvrAHUGGR7Nb_E4L52Em75KAaK49HD_Av1sKORgl3d-Vz_cPAhx7JJTQwY9JuFcKDiNL3Old_OQ9RaoGiZLn-jRlq5ZtACUoKUsTXJIXbm2ImFLfUm0aumIdcvM2PgVOMXt7SbABEEwNu4ihm3RMXMDJZrvzkqql8AQdX1Kzepo\",\"kid\":\"k-7f3a91c0-1b2\",\"vaultSalt\":\"IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI\",\"wrapRecovery\":null}}",
+      "file": "{\"algorithm\":\"snippets-icloud-link-hkdf-sha256-aes256gcm-v1\",\"ciphertext\":\"MDEyMzQ1Njc4OTo7jwXWe+m5PrdOgdS+l3RG5oEqlVtzHcoJjPI2+AngOVA+Q8ZQuW6h7/FFvo1w6djTUQG3Uqzq3R8V4Hfh3U9sLEeYx8Sf2L20wMuZZALrNr+7nou9uOiOpMPN9AxrRLhUUFFtEyOcLqN6WhcYIvD1QhUFhPkOXqNJnPErRBserxsFjYx7Lv8txqhmhqZiOZYYw0/gOvqjo6AKh5Gkxkl+shASA/UvRQA2T8r0fMCSUcPSPRvbL85Rs04kTJqewbgIOkU9r7DANoyYWSsxqdTVRrxvy6VDs111uLLhpRTM2X8hPCU84kQ1yG/9kpwpIWjuLsGCVnHZolt2cY20XfGpmtbcOJNZoQyDD9zFSAz3xJEhnfytg4wNIECs9RAmHXwZTh1qc/D8zmem9KWRJ4MOluD4cz5oFWqCPReqCgSiodjo1gPv0qewixxqIoEUMo9MLe/9txz6C2ZzP5lNt5CABlYM32eKfWerIp6aNGtqlaI8PUj2+DNzVHDq+RfDCKOd6q3x512BuPN4zsjiU7HXTnzQO9sswSxDI5a8o7P79VQZpvwNTfYRBS6ckr+UcEoozQyYliFYWmUwez5dV1ToPt2coPV/YG6fsvWXdqQg4SnRxx/MSozxsHl0dKGvI7bRBOS7M2fLU3xHWhg8i5KPJ1Le1AikGkrseUdap3ciqBEVy2a4WtLj/WvtXolznw3CaJc1dwych4Rj52aE4oQUudGwlvHLsvalRCwTTxcunr0VuuUXgYS7tdZgdGF7zZnvUKPPxNcCHJhJl1x0cMILgCcENoIVjsrUVXrZJzLgEG6DSAPxYq9RIPOOxeGzWGDP1rIkyM+41nxytJMz+VuiOqIuhdSSHrg6bBiD5R9wf+s3gTgWTHApCIC0CbkNp9ZFQzqThL+na9WpH7setvI4kaY6NXJ8lbYJJ/3dFKC82e/LMj4BSDmsStEjvii89h9BNcfhCNWgN5sBS6TRY+F27gePQHsq7Zd5/rR3qoanx3jtjsMt4rr59jF0AJRFEYjNxia0611EAGCvLX39/usillq5zpnR46LVFZ1jBBCFS9HHEdD3Zu067As/GSJWrFSZofiskUFr23Urn8C4Jzz01TMrfMZIDD0kSTEkCwFfrHr6duM9\",\"linkID\":\"11111111-2222-4333-8444-555555555555\",\"schemaVersion\":1}",
+      "identityHex": "0cf7f365873d143b4c7821d37319441fb89f690c9d5b8b1cbd29ee18e8cbfff9",
+      "materialHex": "9999999999999999999999999999999999999999999999999999999999999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "libraryKeyHex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "userRecoveryKeyHex": null
+    },
+    {
+      "name": "link-without-vault",
+      "kind": "link-file",
+      "code": "M2GT-58X4-MPKA-FA59-NANT-SBDE-NWJ",
+      "secretHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "linkID": "11111111-2222-4333-8444-555555555555",
+      "nonceHex": "303132333435363738393a3b",
+      "aadHex": "736e6970706574732d69636c6f75642d6c696e6b2d76310031313131313131312d323232322d343333332d383434342d353535353535353535353535",
+      "keyHex": "bdfd572f2561ef95c5f84218e3a71e39ff05b23e79e4610dc32dcc073b9209f5",
+      "plaintext": "{\"accountIdentity\":\"DPfzZYc9FDtMeCHTcxlEH7ifaQydW4scvSnuGOjL//k=\",\"library\":{\"key\":\"mZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZk=\",\"salt\":\"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=\",\"schemaVersion\":1,\"scopeID\":\"sync-v1\"},\"schemaVersion\":1,\"vault\":null}",
+      "file": "{\"algorithm\":\"snippets-icloud-link-hkdf-sha256-aes256gcm-v1\",\"ciphertext\":\"MDEyMzQ1Njc4OTo7jwXWe+m5PrdOgdS+l3RG5oEqlVtzHcoJjPI2+AngOVA+Q8ZQuW6h7/FFvo1w6djTUQG3Uqzq3R8V4Hfh3U9sLEeYx8Sf2L20wMuZZALrNr+7nou9uOiOpMPN9AxrRLhUUFFtEyOcLqN6WhcYIvD1QhUFhPkOXqNJnPErRBserxsFjYx7Lv8txqhmhqZiOZYYw0/gOvqjo6AKh5Gkxkl+shASA/UvRQA2T8r0fMCSUcPSPRvbL85Rs04kTJqewbgIOkU9r7DANoyYWSsxqdTVRrxvy6VDs111uLLhpRTM2X8hPCU84kQ1yG/9kpwpIWjuLsGCVnHZolt2ZNqzVeqpiIJ9OITbWvlmKhv6owha\",\"linkID\":\"11111111-2222-4333-8444-555555555555\",\"schemaVersion\":1}",
+      "identityHex": "0cf7f365873d143b4c7821d37319441fb89f690c9d5b8b1cbd29ee18e8cbfff9",
+      "materialHex": "9999999999999999999999999999999999999999999999999999999999999999aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "libraryKeyHex": null,
+      "userRecoveryKeyHex": null
+    },
+    {
+      "name": "record-live",
+      "kind": "record-fields",
+      "recordName": "a0b1c2d3-e4f5-4607-8899-aabbccddeeff",
+      "recordType": "SnippetRecord",
+      "zoneName": "SnippetLibrary",
+      "fields": ["blob", "deleted", "rev"],
+      "deletedIsNumber": true,
+      "deletedAsInt64": 0,
+      "webInt64ReadsAs": false
+    },
+    {
+      "name": "record-tombstone",
+      "kind": "record-fields",
+      "recordName": "a0b1c2d3-e4f5-4607-8899-aabbccddeeff",
+      "recordType": "SnippetRecord",
+      "zoneName": "SnippetLibrary",
+      "fields": ["blob", "deleted", "rev"],
+      "deletedIsNumber": true,
+      "deletedAsInt64": 1,
+      "webInt64ReadsAs": true
+    }
+  ]
+}

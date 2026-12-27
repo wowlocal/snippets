@@ -560,6 +560,30 @@ final class SyncCoordinator {
     /// for a value-only library, which has no vault to publish.
     var libraryVault: SecureSnippetStore? { (library as? SnippetLibraryBridge)?.libraryVault }
 
+    /// The iCloud library this device syncs right now: the wire key and the account its
+    /// last confirmed round belongs to. For handing the library to an Android phone
+    /// (`ICloudPhoneLink`), so nil on any doubt: another provider, no engine, no confirmed
+    /// round, or a stored key that is not the one the engine seals with. The last is the
+    /// moment before `restartIfWireKeyChanged`; a phone given the losing key would write
+    /// records no other device can open.
+    ///
+    /// Reads the Keychain and the base off the main actor. Never mints a key.
+    func confirmedICloudLibrary() async -> (wireKey: Data, account: SyncAccountIdentity)? {
+        guard Self.isEnabled, backendSelection.provider == .iCloud, engine != nil,
+              let active = activeKeyMaterial,
+              let baseURL = try? backendSelection.protocolLocations().baseURL else { return nil }
+        let generation = lifecycleGeneration
+        guard let stored = try? await keys.prepareMaterialInBackground(mintingIfNeeded: false),
+              stored == active else { return nil }
+        let account = await Task.detached(priority: .userInitiated) { () -> SyncAccountIdentity? in
+            guard case .loaded(let base) = SyncBaseFile.load(from: baseURL) else { return nil }
+            return base.accountIdentity
+        }.value
+        guard let account, generation == lifecycleGeneration, engine != nil,
+              activeKeyMaterial == active, backendSelection.provider == .iCloud else { return nil }
+        return (active, account)
+    }
+
     /// True while fetched secure snippets wait for a vault this device does not have.
     var isWaitingForVault: Bool {
         if case .waitingForVault = state { return true }

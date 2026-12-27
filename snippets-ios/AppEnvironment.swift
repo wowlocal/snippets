@@ -24,6 +24,25 @@ final class AppEnvironment {
     let syncLibrary: SnippetLibraryBridge
     let syncCoordinator: SyncCoordinator
     let snippetActions: SnippetActionService
+    /// Settings › Sync › Add an Android Phone. Debug builds can play it from a script:
+    /// `-fake-android-link success` (`ICloudPhoneLinkFake`).
+    private(set) lazy var androidPhoneLink: any ICloudPhoneLinking = {
+        #if DEBUG
+        if let fake = ICloudPhoneLinkFake.fromLaunchArguments() { return fake }
+        #endif
+        let link = ICloudPhoneLink(
+            source: ICloudPhoneLinkLibrary(
+                coordinator: syncCoordinator, selection: backendSelection, vault: secureStore,
+                authenticateOwner: { try await requireDeviceOwnerAuthentication(reason: $0) }),
+            publisher: CloudKitLinkPublisher(),
+            notes: ICloudPhoneLinkNotes(defaults: preferences))
+        link.keepAwake = { [weak self] work in
+            guard let self else { return work({}) }
+            self.runInBackground("Remove a link code from iCloud", work)
+        }
+        return link
+    }()
+    private let preferences: UserDefaults
     private var localSecureChangeDepth = 0
     private var localEditorChangeDepth = 0
     private var hasStarted = false
@@ -115,6 +134,7 @@ final class AppEnvironment {
         let selectionDefaults = UserDefaults.standard
         let sshIdentity = GitSSHDeviceIdentity(comment: Self.sshKeyComment)
         #endif
+        preferences = selectionDefaults
         backendSelection = SyncBackendSelectionStore(
             defaults: selectionDefaults,
             keychain: cloudCredentialStore,
@@ -197,6 +217,8 @@ final class AppEnvironment {
         guard !hasStarted else { return }
         hasStarted = true
         store.onChange?(.init(source: .external))
+        // A crash may have left the file of a link code in iCloud. Asks iCloud only then.
+        (androidPhoneLink as? ICloudPhoneLink)?.cleanUp()
         Task { @MainActor [weak self, cloudBootstrap] in
             do {
                 let requiresResume = try await cloudBootstrap.requiresPostAuthorizationResume()

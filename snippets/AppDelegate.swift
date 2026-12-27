@@ -218,6 +218,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         device: store.deviceID,
         backendSelection: backendSelection)
 
+    /// Settings › Sync › Add an Android Phone. Debug builds can play it from a script:
+    /// `-fake-android-link success` (`ICloudPhoneLinkFake`).
+    lazy var androidPhoneLink: any ICloudPhoneLinking = {
+        #if DEBUG
+        if let fake = ICloudPhoneLinkFake.fromLaunchArguments() { return fake }
+        #endif
+        guard #available(macOS 15.0, *) else { return ICloudPhoneLinkUnavailable() }
+        return ICloudPhoneLink(
+            source: ICloudPhoneLinkLibrary(
+                coordinator: syncCoordinator, selection: backendSelection, vault: secureStore,
+                authenticateOwner: { try await requireMacOwnerAuthentication(reason: $0) }),
+            publisher: CloudKitLinkPublisher(),
+            notes: ICloudPhoneLinkNotes(defaults: Self.syncDefaults))
+    }()
+
     /// The engine, when one is running. Read by the settings pane; `nil` whenever the
     /// user has not opted in, or the keychain would not supply a wire key.
     var syncEngine: SyncEngine? { syncCoordinator.engine }
@@ -514,6 +529,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // An unavailable or malformed bootstrap marker is a data-plane boundary.
             // Settings exposes retry without interpreting uncertainty as absence.
         }
+        // A crash may have left the file of a link code in iCloud. Asks iCloud only then.
+        (androidPhoneLink as? ICloudPhoneLink)?.cleanUp()
         expansionEngine.startIfNeeded()
         configureAppMenuItems()
         configureFileMenuItems()
@@ -658,15 +675,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// that window pushes it now and replies (always later, never inside this call)
     /// once the round ends or `pendingSyncQuitTimeout` passes. Returns false, doing
     /// nothing, when no such change is waiting: then the caller replies itself.
+    ///
+    /// The same wait covers a link code for an Android phone that is still in iCloud. If it
+    /// is not removed in time, the next launch does it.
     private func replyAfterPushingPendingSync(_ sender: NSApplication) -> Bool {
-        guard postLaunchServicesStarted,
-              syncCoordinator.hasPendingPacedLibraryChangeSync else { return false }
+        guard postLaunchServicesStarted else { return false }
+        let phoneLink = (androidPhoneLink as? ICloudPhoneLink).flatMap { $0.hasCodeToWithdraw ? $0 : nil }
+        let pushesChange = syncCoordinator.hasPendingPacedLibraryChangeSync
+        guard pushesChange || phoneLink != nil else { return false }
         let reply = RunOnce { [weak self] in
             self?.terminationReplyPending = false
             sender.reply(toApplicationShouldTerminate: true)
         }
-        syncCoordinator.flushPendingLibraryChangeSync { _ in
-            DispatchQueue.main.async { reply.run() }
+        var waitsFor = (pushesChange ? 1 : 0) + (phoneLink != nil ? 1 : 0)
+        let oneDone = {
+            DispatchQueue.main.async {
+                waitsFor -= 1
+                if waitsFor == 0 { reply.run() }
+            }
+        }
+        if pushesChange { syncCoordinator.flushPendingLibraryChangeSync { _ in oneDone() } }
+        if let phoneLink {
+            Task { @MainActor in
+                await phoneLink.closeAndWait()
+                oneDone()
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.pendingSyncQuitTimeout) {
             reply.run()

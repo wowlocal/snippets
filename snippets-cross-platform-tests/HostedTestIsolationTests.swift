@@ -66,18 +66,23 @@ final class HostedTestIsolationTests: XCTestCase {
 
     /// Any other direct call would bypass the memory store.
     func testOnlyOneFileCallsTheKeychain() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let repository = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("snippets", isDirectory: true)
-        let files = try XCTUnwrap(FileManager.default.enumerator(
-            at: sources, includingPropertiesForKeys: nil))
         var callers: Set<String> = []
-        for case let file as URL in files where file.pathExtension == "swift" {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            if text.range(of: "SecItem(CopyMatching|Add|Update|Delete)\\(",
-                          options: .regularExpression) != nil {
-                callers.insert(file.lastPathComponent)
+        for folder in ["snippets", "snippets-ios"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(
+                at: repository.appendingPathComponent(folder, isDirectory: true),
+                includingPropertiesForKeys: nil))
+            var count = 0
+            for case let file as URL in files where file.pathExtension == "swift" {
+                count += 1
+                let text = try String(contentsOf: file, encoding: .utf8)
+                if text.range(of: "SecItem(CopyMatching|Add|Update|Delete)\\(",
+                              options: .regularExpression) != nil {
+                    callers.insert(file.lastPathComponent)
+                }
             }
+            XCTAssertGreaterThan(count, 0, folder)
         }
         XCTAssertEqual(callers, ["KeychainSecretStore.swift"])
     }

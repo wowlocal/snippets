@@ -603,6 +603,13 @@ final class SecureSnippetStore: SecureSnippetProviding {
         return true
     }
 
+    /// `joinSharedVaultIfAvailable`, with its outcome settled on return: on iOS that call
+    /// only starts the Keychain lookup. Never creates a vault.
+    func joinSharedVault() async {
+        joinSharedVaultIfAvailable()
+        await keychainMaintenanceTask?.value
+    }
+
     /// Creates a vault and its library key, storing the key in the keychain.
     ///
     /// Idempotent: an existing vault is returned untouched, so this is safe to call
