@@ -2,6 +2,11 @@ import UIKit
 
 @MainActor
 protocol SnippetsRootController: AnyObject {
+    var environment: AppEnvironment { get }
+    var launchSearchFocus: LaunchSearchFocus { get set }
+    /// Whether the library itself is on screen, not the editor in its place.
+    var showsLibrary: Bool { get }
+    func focusLibrarySearch()
     func open(_ url: URL)
     func handleEscapeBeforeSystemBehavior() -> Bool
     func handleReturnBeforeSystemBehavior() -> Bool
@@ -18,11 +23,17 @@ extension SnippetsRootController {
 final class SnippetWindow: UIWindow {
     var onEscapePress: (() -> Bool)?
     var onReturnPress: (() -> Bool)?
+    /// Runs for every finger and key that goes down, before the event is delivered.
+    var onUserInput: (() -> Void)?
 
     private var isConsumingEscapePress = false
     private var isConsumingReturnPress = false
 
     override func sendEvent(_ event: UIEvent) {
+        if event.allTouches?.contains(where: { $0.phase == .began }) == true
+            || (event as? UIPressesEvent)?.allPresses.contains(where: { $0.phase == .began }) == true {
+            onUserInput?()
+        }
         guard let pressesEvent = event as? UIPressesEvent else {
             super.sendEvent(event)
             return
@@ -149,6 +160,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.onReturnPress = { [weak root] in
             root?.handleReturnBeforeSystemBehavior() == true
         }
+        window.onUserInput = { [weak root] in root?.launchSearchFocus.cancel() }
+        root.launchSearchFocus = LaunchSearchFocus(isPlainLaunch: connectionOptions.isPlainLaunch)
         window.tintColor = AppTheme.tint
         window.rootViewController = root
         window.makeKeyAndVisible()
@@ -168,6 +181,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        rootController?.launchSearchFocus.cancel()
         for context in URLContexts {
             rootController?.open(context.url)
         }
@@ -176,9 +190,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) {
         guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
         appDelegate.environment.becameActive()
+        rootController?.focusSearchAfterLaunchIfNeeded()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
+        rootController?.launchSearchFocus.cancel()
         guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
         appDelegate.environment.enteredBackground()
     }

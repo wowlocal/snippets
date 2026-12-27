@@ -16,6 +16,8 @@ final class SnippetListViewController: UIViewController {
     private var activeTagKeys = Set<String>()
     private var selectedID: UUID?
     private var syncObservation: UUID?
+    /// The search text the rows were last asked for.
+    private var requestedSearchText = ""
     private let searchIndex = SnippetSearchIndex()
     private lazy var searchPipeline = SnippetSearchPipeline(index: searchIndex)
 
@@ -73,6 +75,7 @@ final class SnippetListViewController: UIViewController {
     func reload(keepingSelection: Bool) {
         searchPipeline.cancelPending()
         let searchText = searchController.searchBar.text ?? ""
+        requestedSearchText = searchText
 
         let existingTagKeys = environment.store.allTagKeys()
         activeTagKeys.formIntersection(existingTagKeys)
@@ -113,6 +116,7 @@ final class SnippetListViewController: UIViewController {
 
     private func reloadSearchResults() {
         let searchText = searchController.searchBar.text ?? ""
+        requestedSearchText = searchText
         let existingTagKeys = environment.store.allTagKeys()
         activeTagKeys.formIntersection(existingTagKeys)
 
@@ -544,6 +548,9 @@ final class SnippetListViewController: UIViewController {
 
 extension SnippetListViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
+        // This also runs when search only gains or loses focus. A tap on a row ends an
+        // empty search first; reloading then would take the row from under the finger.
+        guard (searchController.searchBar.text ?? "") != requestedSearchText else { return }
         reloadSearchResults()
     }
 }

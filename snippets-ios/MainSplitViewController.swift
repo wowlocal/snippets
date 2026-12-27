@@ -53,6 +53,7 @@ final class MainSplitViewController: UISplitViewController {
     }
 
     let environment: AppEnvironment
+    var launchSearchFocus = LaunchSearchFocus(isPlainLaunch: false)
     private let incomingLinkCoordinator: IncomingSnippetLinkCoordinator
 
     private let listController: SnippetListViewController
@@ -123,7 +124,14 @@ final class MainSplitViewController: UISplitViewController {
         if selectedSnippetID == nil {
             selectInitialSnippetIfNeeded()
         }
+        focusSearchAfterLaunchIfNeeded()
     }
+
+    /// A narrow window has one column, and a launch fills it with the first snippet's
+    /// editor.
+    var showsLibrary: Bool { !isCollapsed && isSidebarVisible }
+
+    func focusLibrarySearch() { listController.focusSearch() }
 
     override var keyCommands: [UIKeyCommand]? {
         var commands = [
@@ -431,6 +439,7 @@ final class MainSplitViewController: UISplitViewController {
         } else {
             selectInitialSnippetIfNeeded()
         }
+        focusSearchAfterLaunchIfNeeded()
     }
 
     private func scheduleEditorListReload() {
@@ -856,6 +865,8 @@ final class MainSplitViewController: UISplitViewController {
 
     private func showSettings() {
         editorController.prepareForModalPresentation()
+        // UIKit would bring the keyboard back to a focused search when Settings closes.
+        if listController.isSearchFocused { listController.focusFilteredList() }
         let actions = SettingsBackupActions(
             importLibrary: { [weak self] in
                 guard let self else { return }
