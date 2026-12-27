@@ -77,12 +77,15 @@ final class HostedTestIsolationTests: XCTestCase {
         XCTAssertFalse(coordinator.changeChecksPaused)
     }
 
-    /// Any other direct call would bypass the memory store.
+    /// Any other direct call would bypass the memory store, and in a test copy its
+    /// separate items (`TestCopyIsolation`). So this also catches a new keychain service
+    /// that is not isolated.
     func testOnlyOneFileCallsTheKeychain() throws {
         let repository = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
         var callers: Set<String> = []
-        for folder in ["snippets", "snippets-ios"] {
+        var makers: Set<String> = []
+        for folder in ["snippets", "snippets-ios", "snippets-cli"] {
             let files = try XCTUnwrap(FileManager.default.enumerator(
                 at: repository.appendingPathComponent(folder, isDirectory: true),
                 includingPropertiesForKeys: nil))
@@ -90,14 +93,38 @@ final class HostedTestIsolationTests: XCTestCase {
             for case let file as URL in files where file.pathExtension == "swift" {
                 count += 1
                 let text = try String(contentsOf: file, encoding: .utf8)
-                if text.range(of: "SecItem(CopyMatching|Add|Update|Delete)\\(",
-                              options: .regularExpression) != nil {
-                    callers.insert(file.lastPathComponent)
-                }
+                let name = file.lastPathComponent
+                if Self.callsTheKeychain(text) { callers.insert(name) }
+                if text.contains("KeychainItemOperations(") { makers.insert(name) }
             }
             XCTAssertGreaterThan(count, 0, folder)
         }
         XCTAssertEqual(callers, ["KeychainSecretStore.swift"])
+        XCTAssertEqual(makers, ["KeychainSecretStore.swift", "TestCopyIsolation.swift"])
+        let gateway = try String(
+            contentsOf: repository.appendingPathComponent(
+                "snippets/Vault/KeychainSecretStore.swift"), encoding: .utf8)
+        XCTAssertEqual(
+            gateway.matches(of: /\bSecItem(CopyMatching|Add|Update|Delete)\b/).count, 5,
+            "four calls and one comment; a fifth call would not be isolated")
+        // This process has its keychain in memory, so only the text can show this.
+        XCTAssertTrue(gateway.contains("TestCopyIsolation.keychain(system, for: .current)"))
+    }
+
+    func testTheSearchRecognisesOtherWaysToTheKeychain() {
+        for call in ["SecItemAdd(a, nil)", "copy: SecItemCopyMatching,",
+                     "SecKeychainFindGenericPassword(", "SecKeychainItemDelete(item)",
+                     "SecKeyCreateRandomKey(a, nil)", "SecPKCS12Import(d, o, &r)"] {
+            XCTAssertTrue(Self.callsTheKeychain(call), call)
+        }
+        XCTAssertFalse(Self.callsTheKeychain("SecKeychainSetUserInteractionAllowed(false)"))
+    }
+
+    private static func callsTheKeychain(_ source: String) -> Bool {
+        source.range(
+            of: "SecItem(CopyMatching|Add|Update|Delete)\\b|SecKeychain(?!SetUserInteraction)\\w+"
+                + "|SecKeyCreateRandomKey|SecKeyGeneratePair|SecPKCS12Import",
+            options: .regularExpression) != nil
     }
 
     func testTheHostUsesNeitherTheRealLibraryNorSync() throws {

@@ -30,11 +30,16 @@ nonisolated struct KeychainItemOperations: @unchecked Sendable {
         // from it changes that person's items or makes macOS ask for their password.
         if HostedTestProcess.isActive { return .inMemory() }
         #endif
-        return KeychainItemOperations(
+        let system = KeychainItemOperations(
             copyMatching: { query, result in SecItemCopyMatching(query, result) },
             update: { query, values in SecItemUpdate(query, values) },
             add: { attributes, result in SecItemAdd(attributes, result) },
             delete: { query in SecItemDelete(query) })
+        #if DEBUG
+        return TestCopyIsolation.keychain(system, for: .current)
+        #else
+        return system
+        #endif
     }()
 }
 

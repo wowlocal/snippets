@@ -38,7 +38,7 @@ nonisolated enum HostedTestProcess {
     /// The Debug app's provider choice and account state live in `UserDefaults.standard`
     /// of the same bundle identifier, and opening them can finish an interrupted change.
     static let syncDefaults: UserDefaults = {
-        guard isActive else { return .standard }
+        guard isActive else { return .librarySync }
         let suite = "com.khm.snippets.sync.test-host"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)

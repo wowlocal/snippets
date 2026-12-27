@@ -1189,7 +1189,7 @@ nonisolated final class DiagnosticsService: NSObject, DiagnosticsSink, @unchecke
 
     private static func makeAppContext() -> DiagnosticAppContext {
         let info = Bundle.main.infoDictionary ?? [:]
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.librarySync
         let syncEnabled = (defaults.object(forKey: "SnippetsSyncEnabled") as? NSNumber)?.boolValue
             ?? defaults.bool(forKey: "SnippetsICloudSyncEnabled")
         return DiagnosticAppContext(
