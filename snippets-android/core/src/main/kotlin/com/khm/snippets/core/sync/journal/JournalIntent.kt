@@ -235,7 +235,9 @@ internal fun SyncJournal.pendingEnvelopes(confirmed: SyncBase): List<SyncEnvelop
             val offered = requirement.offered
             if (offered != null && !sameVersion(offered.envelope, confirmed.envelope(requirement.copyId))) {
                 pending[requirement.copyId] = offered.envelope
-            } else if (!requirement.isAccepted && requirement.snapshot != null && !requirement.isTooLargeToSend) {
+            } else if (!requirement.isAccepted && requirement.snapshot != null && !requirement.isTooLargeToSend &&
+                !waitsForItsOwnConflict(requirement.copyId)
+            ) {
                 pending[requirement.copyId] = requirement.snapshot
             }
         }
@@ -254,6 +256,13 @@ internal fun SyncJournal.pendingEnvelopes(confirmed: SyncBase): List<SyncEnvelop
     }
     return pending.values.sortedWith(SyncJournal.byId)
 }
+
+/**
+ * Whether a sealed losing version that was taken out of the frozen copy [id] is not on the backend yet.
+ * It goes first, as in every conflict. Plain copies of one another keep Swift's order.
+ */
+private fun SyncJournal.waitsForItsOwnConflict(id: UUID): Boolean =
+    conflictDependencies[id]?.requirements?.values.orEmpty().any { it.carrierValue != null && !it.isAccepted }
 
 /** What to publish as the source once every copy is accepted, or `null` while its carriers are still there. */
 private fun SyncJournal.sourceRelease(
@@ -303,6 +312,14 @@ internal fun JournalDraft.offer(envelopes: Collection<SyncEnvelope>, confirmed: 
         }
 
         val dependency = dependencies[id]
+        // A frozen copy that goes out again is still the copy, and has its offer. As the source of its own
+        // conflict it could not end that while a carrier is left, and would be sent for ever.
+        if (requirement != null && !requirement.isAccepted && sameVersion(requirement.offered?.envelope, envelope) &&
+            dependency?.requirements?.values.orEmpty().any { it.carrierValue != null }
+        ) {
+            continue
+        }
+
         if (dependency != null && dependency.copiesAccepted && dependency.sourceOffered == null &&
             !ConflictCopies.hasUnresolvedContentConflict(envelope)
         ) {

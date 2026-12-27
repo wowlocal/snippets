@@ -84,6 +84,10 @@ internal class RemoteMerge private constructor(
             val local = HashMap(library)
             for (id in fetched.keys) journal.entry(id)?.let { local[id] = it.desired }
 
+            // What is fetched comes without the losing versions that are preserved. An offer that an
+            // earlier version of this app made with one inside is recognised only in the same form.
+            fun offered(id: UUID) = offeredThisRound[id]?.let { graph(SyncHaltCode.CONFLICT_MALFORMED) { withoutPreserved(it, journal, confirmed, fetched.keys) } }
+
             val merged = HashMap<UUID, SyncEnvelope>()
             val ancestors = HashMap<UUID, SyncEnvelope>()
             val pristineCopies = HashMap<UUID, SyncEnvelope>()
@@ -99,7 +103,7 @@ internal class RemoteMerge private constructor(
                 // elsewhere, not a rival of it.
                 val here = local[remote.id]
                 val known = here?.takeIf { isDeletedKnowingly(it, remote, journal.entry(remote.id), deviceId) }
-                    ?: journal.mergeAncestor(remote, confirmed, offeredThisRound[remote.id], here) ?: pristineCopies[remote.id]
+                    ?: journal.mergeAncestor(remote, confirmed, offered(remote.id), here) ?: pristineCopies[remote.id]
                 // Another device has sealed the same copy for itself. Nobody has changed anything, so
                 // the deletion the user made here stands. (Swift takes the other seal for an edit.)
                 val ancestor = if (sameExceptSeal(known, remote)) remote else known

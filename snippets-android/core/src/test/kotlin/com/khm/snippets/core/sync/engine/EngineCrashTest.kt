@@ -17,6 +17,7 @@ import com.khm.snippets.core.sync.transport.SyncSubmission
 import com.khm.snippets.core.sync.transport.SyncTransport
 import com.khm.snippets.core.sync.transport.SyncTransportFailure
 import com.khm.snippets.core.wire.SyncKeyMaterial
+import com.khm.snippets.core.wire.WireCodec
 import com.khm.snippets.core.wire.WireRecord
 import org.junit.Test
 import java.util.UUID
@@ -48,6 +49,8 @@ abstract class CrashHistories internal constructor(
 
         override suspend fun submit(records: List<WireRecord>, at: SyncCursor?): SyncSubmission {
             disk.step("submit") {}
+            if (world.submitsLeft-- <= 0) throw SyncTransportFailure.Unreachable("offline")
+            for (record in records) world.onSubmitted(record)
             val reply = world.backend.submit(records, at)
             return disk.step("submitted") { reply.copy(accountIdentity = account, datasetIdentity = dataset) }
         }
@@ -74,6 +77,8 @@ abstract class CrashHistories internal constructor(
         var account = 1
         var dataset = 1
         var isDamaged = false
+        var submitsLeft = Int.MAX_VALUE
+        var onSubmitted: (WireRecord) -> Unit = {}
         val device = scope.connected("aaaaaaa1", TestVault.SHARED)
         val peer = scope.connected("bbbbbbb2", TestVault.SHARED)
 
@@ -280,6 +285,38 @@ abstract class CrashHistories internal constructor(
         world.peer.library.delete(id(5))
         val next = SyncKeyMaterial.sealer(ByteArray(64) { 7 })
         for (each in listOf(world.device, world.peer)) each.changeKey(next)
+    }
+
+    /** One conflict copy with a losing version of its own inside, which is not online when [reset] comes. */
+    private fun aConflictInsideACopy(atLeast: Int, reset: suspend World.() -> Unit) =
+        atEveryStep(setOf("third", "typed here", "typed there"), atLeast) { world ->
+            world.shared(1 to "first", secure = true)
+            suspend fun conflict(id: UUID, there: String, here: String) {
+                world.peer.library.edit(id, body = there)
+                world.finish(world.peer.engine(), world.peer)
+                world.device.library.edit(id, body = here)
+            }
+            conflict(id(1), "second", "third")
+            world.settleBoth()
+            val copy = world.device.library.liveIds.single { it != id(1) }
+            val source = if (world.device.library.body(copy) == "third") copy else id(1)
+            conflict(if (source == copy) id(1) else copy, "typed there", "typed here")
+            world.submitsLeft = 1
+            world.device.engine().sync()
+            assertEquals(3, world.device.library.liveIds.size)
+            world.submitsLeft = Int.MAX_VALUE
+            world.onSubmitted = { assertSwiftTakes(WireCodec.open(it, world.device.sealer)) }
+            world.backend = InMemoryTransport()
+            world.reset()
+        }
+
+    @Test fun aConflictInsideACopyAndAReplacedRemoteLibrary() = aConflictInsideACopy(atLeast = 40) { dataset += 1 }
+
+    @Test fun aConflictInsideACopyAndAnotherProvider() = aConflictInsideACopy(atLeast = 40) {
+        for (each in listOf(device, peer)) {
+            each.disk.remove(each.provider.baseFile)
+            each.disk.remove(each.provider.journalFile)
+        }
     }
 
     @Test fun nothingIsLeftToDoAtTheEnd() = engineTest {

@@ -137,6 +137,27 @@ Orchestrator's running plan. Updated as waves finish.
   `SnippetLibraryBridge.applyRemote` accepts only those carried by the batch. Three devices; 12 of 450
   conflict-heavy random histories, none with two devices. Check Again does not help; no text is lost. A fix of
   a few lines with a failing test is ready for the owner's decision. Kotlin filters these copies.
+- **Swift can leave two devices with different texts** when a conflict copy is in a conflict itself. Kotlin
+  no longer sends such a copy with its own sealed losing version inside: that version goes out first as a
+  record, and then the copy without it (`NestedCopyTest`). Five points for the Apple apps; "run" means the
+  real Swift engine did it here, "read" that only its code says so:
+  1. Swift sends the copy with the losing version inside, after a change of provider, and at times after the
+     online library was replaced (run).
+  2. A Swift device whose vault was locked meanwhile later sends its first version of the copy over a newer
+     one (run). Devices at rest then hold different texts, and the next edit does not repair it.
+  3. Sync stops with "an incoming secure conflict snapshot was malformed" when the original leaves the vault
+     during such a conflict (run). The same stop as above, by another way. With a Kotlin sender it has become
+     somewhat more frequent in one situation: the online library was replaced, the sender goes first, one
+     record is accepted per submit, and the receiver edits the source or takes it out of the vault. Where
+     only that is played, 80 of 80 cases stop, and 47 did before Kotlin sent the losing version first; of
+     800 mixed cases it is 160 instead of 143. Every text still exists.
+  4. Sync stops on evidence it made itself, "prepared conflict-copy evidence was malformed or
+     unauthenticated", in the same histories (run).
+  5. After an edit of such a copy, two Swift devices can go on sending the same three records to each other,
+     over 100 rounds in some cases, until a restart or the next edit (run).
+
+  Also there: a sealed conflict copy that the user deleted comes back after a change of provider, because its
+  new seal no longer matches the receipt (read in Swift; reproduced and fixed in Kotlin).
 - Needs a rule shared by Swift, Linux and Kotlin: a deleted secure record of another vault stops a device
   that has a different vault for good.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
@@ -186,14 +207,21 @@ Orchestrator's running plan. Updated as waves finish.
   that the base does not have yet and the process dies in the first round under the new key, between
   writing the sidecar and the journal: the reading that proves the deletion is then in neither. The
   snippet comes back; nothing is lost (`LettingGoReviewTest.anArrivalUnderAnotherKeyCostsNoText`).
-- Engine, long simulations: a conflict copy that is itself in a conflict can be sent with its sealed losing
-  version still attached, when the pair is ordered again after the online library was replaced
-  (`twoDevicesThroughResets` seed 406053, always; `threeDevicesWithAVault` seed 408689, about half the time,
-  only through an undo that neither app offers). `assertSwiftTakes` fails on it. Older than the journal fixes.
-  With that one shape let through, both histories end with every text on every Kotlin device, and so do
-  60,000 others. With real Swift receivers, 2 of 44 cases ended with two devices at rest holding different
-  texts of the copy, and 2 did not settle in 30 rounds, all with a locked vault; whether this record is the
-  cause is being checked. Swift orders the pair again when the user edits the copy, and does not send it there.
+- Engine: a conflict that waits for a losing version the backend refuses for good waits as long as that
+  lasts, also when the user deletes that version. Only this conflict waits; its texts are here, the
+  other records go on, and the state names the reason. The same holds for every conflict (Swift too, read).
+- Engine: an unfinished conflict sent with a losing version inside by a build from before `NestedCopyTest`, and
+  without an answer, is sent again exactly as it was. Only then can this app still send that shape.
+- Engine, long simulations: `twoDevicesThroughResets` seed 713788 loses a text. The user undoes a deletion after
+  the library was recovered without that snippet, and the old text goes over the newer one of another
+  device without a copy. The app offers Undo only while its message shows, so not there. Not fixed.
+- Engine, long simulations: `twoDevicesThroughResets` seed 719214 loses a text, and this order is possible in the
+  app. A deletion is sent without an answer and undone, another device meanwhile puts its own text over the
+  deletion, and then the first device's checkpoint is damaged. After the review the undone snippet looks
+  unchanged and the other text replaces it without a copy. Older than the journal fixes. Not fixed.
+- Engine, simulations: `twoDevicesBesideAnotherVault` seed 1005436 never settles, and in
+  `twoDevicesBesideOneWithoutAVault` seed 1013402 a deleted text comes back. Both are the same at 3e95cec4,
+  before the changes to conflicts inside conflict copies.
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).

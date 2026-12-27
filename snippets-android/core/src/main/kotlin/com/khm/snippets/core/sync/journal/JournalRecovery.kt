@@ -252,7 +252,16 @@ internal fun JournalDraft.forgetSecure(forgottenIds: Set<UUID>) {
         val isSecure = sourceId in forgottenIds || edge.sourceSnapshot.secure || edge.requirements.values.any {
             it.copyId in forgottenIds || it.carrierValue != null || it.snapshot?.secure == true
         }
-        if (isSecure) removeDependency(sourceId)
+        if (isSecure) {
+            removeDependency(sourceId)
+            continue
+        }
+        // Frozen by an earlier version of this app with one inside. Once offered, the bytes stay.
+        val requirements = edge.requirements.mapValues { (_, requirement) ->
+            if (requirement.snapshot == null || requirement.offered != null) requirement
+            else requirement.with(snapshot = withoutSecureCarriers(requirement.snapshot))
+        }
+        if (requirements != edge.requirements) put(sourceId, edge.with(requirements = requirements))
     }
 }
 

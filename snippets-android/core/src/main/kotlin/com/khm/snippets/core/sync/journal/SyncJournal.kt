@@ -390,6 +390,11 @@ class SyncJournal private constructor(
 
     fun dependency(sourceId: UUID): ConflictDependency? = conflictDependencies[sourceId]
 
+    /** Whether [copyId] is the copy of an unfinished conflict that was in the primary library. */
+    internal fun hasSeenCopyInLibrary(copyId: UUID): Boolean = copyOwners[copyId]?.let {
+        conflictDependencies.getValue(it.sourceId).requirements.getValue(it.fingerprint).hasReachedLibrary
+    } ?: false
+
     /** Whether there is nothing in it: no entry, no edge, and no unfinished apply. */
     val isEmpty: Boolean get() = entries.isEmpty() && conflictDependencies.isEmpty() && arrivals.isEmpty()
 
@@ -406,6 +411,12 @@ class SyncJournal private constructor(
      *
      * A copy that is itself the source of another conflict has two owners. Its frozen
      * snapshot goes first; Swift offers one of the two, whichever its dictionary yields.
+     * If that other conflict is sealed inside the copy, its losing version goes before both, and
+     * the frozen snapshot goes without it. (Swift sends the copy with the losing version in it.)
+     * As long as the backend refuses that version, the copy and its source wait as well, like the
+     * source of any conflict: sent alone, the copy could replace the only other record that has the
+     * text. Nothing else waits, and the engine shows why. Such a version is never too large to send:
+     * a record may carry less than a record may be.
      *
      * An envelope here may be larger than any backend takes. The engine keeps those back.
      */
@@ -477,8 +488,8 @@ class SyncJournal private constructor(
         local: SyncEnvelope? = entry(remote.id)?.desired,
     ): SyncEnvelope? {
         val entry = entry(remote.id)
-        val offered = entry?.offered?.envelope ?: offeredThisRound
-        if (sameVersion(offered, remote)) return offered
+        // Both: for a conflict copy the entry may have an offer beside the one of the edge.
+        listOf(entry?.offered?.envelope, offeredThisRound).firstOrNull { sameVersion(it, remote) }?.let { return it }
         // Nobody has touched it, whatever its clock says: the library may have made that anew,
         // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }

@@ -4,6 +4,7 @@ import com.khm.snippets.core.projection.TestVault
 import com.khm.snippets.core.sync.engine.EngineTestScope
 import com.khm.snippets.core.sync.engine.HeldRecordHistories
 import com.khm.snippets.core.sync.engine.MakeUserDevice
+import com.khm.snippets.core.sync.engine.NestedCopyHistories
 import com.khm.snippets.core.sync.engine.ReviewedHistories
 import com.khm.snippets.core.sync.engine.TestDevice
 import com.khm.snippets.core.sync.engine.UserDevice
@@ -24,3 +25,6 @@ class StoreReviewedHistoriesTest : ReviewedHistories(OverTheStore)
 
 /** The records that cannot be sent, over the real store and vault. */
 class StoreHeldRecordsTest : HeldRecordHistories(OverTheStore)
+
+/** A conflict inside a conflict copy, over the real store and vault. */
+class StoreNestedCopyTest : NestedCopyHistories(OverTheStore)
