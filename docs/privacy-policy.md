@@ -66,6 +66,13 @@ removes them after ten minutes or when you close the window. If it cannot reach 
 then, it tries again later; the phone refuses keys older than ten minutes. The code is not
 stored, not included in diagnostics and not sent to the developer.
 
+The Android app can scan that code with Google's code scanner, which is part of Google Play
+services. The picture and the code are processed on the phone and are not sent to Google.
+Google does receive usage and diagnostic data about the scanner: the phone's manufacturer,
+model and Android version, the app's name and version, identifiers of the installation or
+device, and figures such as duration, sizes and error codes. Nothing of this happens before
+you open the scanner for the first time; you can also paste or type the code instead.
+
 ## Optional Snippets Cloud and custom-server sync
 
 Snippets Cloud sync is optional. Before upload, the app encrypts the library on your
