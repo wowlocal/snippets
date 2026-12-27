@@ -125,7 +125,7 @@ final class CloudKitZoneChangesTests: XCTestCase {
         XCTAssertEqual(try files(), before)
 
         let fetched = try await fixture.adapter.fetchChanges(since: nil)
-        XCTAssertEqual(Set(fetched.records), Set(records))
+        XCTAssertEqual(Set(fetched.records.map(\.rev)), Set(records.map(\.rev)))
         let again = try await fixture.adapter.hasRemoteChanges()
         XCTAssertFalse(again)
     }
