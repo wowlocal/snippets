@@ -5,10 +5,10 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -100,7 +100,7 @@ class ICloudScanScreenTest {
     private fun end(scan: CompletableDeferred<QrScan>, with: QrScan) = instrumentation.runOnMainSync { scan.complete(with) }
 
     private fun assertScanIconIsThere() {
-        node(ICloudTags.CODE_FIELD_SCAN).assertIsDisplayed().assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        node(ICloudTags.CODE_FIELD_SCAN).assertIsDisplayed().assertIsEnabled().assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         val icon = hasTestTag(ICloudTags.CODE_FIELD_SCAN) and (hasContentDescription("Scan QR Code") or hasAnyDescendant(hasContentDescription("Scan QR Code")))
         assertEquals(1, count(icon))
     }
@@ -165,7 +165,7 @@ class ICloudScanScreenTest {
         assertEquals(0, count(hasTestTag(ICloudTags.CODE_FIELD_SCAN)))
         assertEquals(0, count(hasContentDescription("Scan QR Code") or hasText("Scan QR Code")))
         assertEquals(1, count(hasText("You can also scan the QR code there with your camera app.")))
-        assertEquals(1, count(hasText("Link code")))
+        assertEquals("what the field is called", 1, count(hasTestTag(ICloudTags.CODE_FIELD) and hasContentDescription("Link code")))
         assertEquals(1, count(hasTestTag(ICloudTags.CODE_FIELD + TestTags.Field.PASTE)))
     }
 
