@@ -267,6 +267,8 @@ private final class CancelAfterObservingSubmitTransport: SyncTransport, @uncheck
         }
         throw CancellationError()
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 private final class LockedCounter: @unchecked Sendable {

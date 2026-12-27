@@ -88,6 +88,8 @@ struct SyncEngineFaultInjectionTests {
             lock.unlock()
             return loseAcknowledgement
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     /// Records the outcomes returned by the shared backend so the two-device test can
@@ -126,6 +128,8 @@ struct SyncEngineFaultInjectionTests {
             submissionsStorage.append(submission)
             lock.unlock()
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     /// Runs a one-shot hook after an authoritative fetch has completed but before the
@@ -159,6 +163,8 @@ struct SyncEngineFaultInjectionTests {
         func submit(_ records: [WireRecord], at cursor: SyncCursor?) async throws -> SyncSubmission {
             try await inner.submit(records, at: cursor)
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     private func id(_ value: Int) -> UUID {

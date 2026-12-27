@@ -254,6 +254,8 @@ struct SyncEngineRecordCASTests {
                 },
                 cursor: cursor)
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     /// A deterministic backend with the same per-record rule CloudKit's
@@ -346,6 +348,8 @@ struct SyncEngineRecordCASTests {
                 return SyncSubmission(results: results, cursor: cursor)
             }
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     private final class FetchHookTransport: SyncTransport, @unchecked Sendable {
@@ -376,6 +380,8 @@ struct SyncEngineRecordCASTests {
         func submit(_ records: [WireRecord], at cursor: SyncCursor?) async throws -> SyncSubmission {
             try await inner.submit(records, at: cursor)
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     private struct Paths {

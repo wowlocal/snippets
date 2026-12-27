@@ -7689,4 +7689,6 @@ private final class SecureDependencyTransport: SyncTransport, @unchecked Sendabl
     private func cursorLocked() -> SyncCursor? {
         storage.values.map(\.sequence).max().map { SyncCursor(String($0)) }
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }

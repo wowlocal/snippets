@@ -340,6 +340,241 @@ final class CloudKitZoneChangesTests: XCTestCase {
         XCTAssertEqual(next.records, [stored])
     }
 
+    // MARK: - Acknowledging what Core stored
+
+    // These go through CloudKitTransport, as the app does. An acknowledgement removes
+    // records from the encrypted inbox, and the server's token is already past them, so
+    // it must come after Core has them on disk.
+
+    func testTheTransportPassesAnAcknowledgementOn() async throws {
+        let fixture = try await establishedTransport()
+        let stored = zone.save(id: 1, "stored")
+        let fetched = try await fixture.transport.fetchChanges(since: nil)
+        XCTAssertEqual(try fixture.inbox(), [stored])
+
+        try await fixture.transport.acknowledgeFetched(through: fetched.cursor)
+
+        XCTAssertEqual(try fixture.inbox(), [])
+        await fixture.transport.shutdown()
+    }
+
+    func testAFinishedRoundEmptiesTheInboxAndLosesNothing() async throws {
+        let fixture = try await establishedTransport()
+        let core = try makeCore(on: fixture.transport)
+        _ = try core.remoteEdit("one", in: zone)
+        _ = await core.engine.sync()
+        XCTAssertEqual(core.library.texts, ["one"])
+        XCTAssertEqual(try fixture.inbox(), [])
+        XCTAssertNotNil(try core.base().cursor)
+
+        await fixture.transport.shutdown()
+        let relaunched = try await transport(on: fixture.checkpoints)
+        let next = try makeCore(on: relaunched.transport, relaunching: core)
+        _ = try next.remoteEdit("two", in: zone)
+        _ = await next.engine.sync()
+        XCTAssertEqual(next.library.texts, ["one", "two"])
+        XCTAssertEqual(try relaunched.inbox(), [])
+        await relaunched.transport.shutdown()
+    }
+
+    /// The process ends at each of the three places between fetching and acknowledging.
+    func testACrashBeforeTheAcknowledgementLosesNothing() async throws {
+        for place in ["before the library", "before the cursor", "before the acknowledgement"] {
+            let failsSealing = Box(false)
+            let fixture = try await establishedTransport(failsSealing: failsSealing)
+            let core = try makeCore(on: fixture.transport)
+            _ = try core.remoteEdit("one", in: zone)
+            _ = await core.engine.sync()
+            let cursor = try core.base().cursor
+            let baseURL = core.directory.appendingPathComponent("base.json")
+            let hidden = core.directory.appendingPathComponent("base-hidden.json")
+
+            _ = try core.remoteEdit("two", in: zone)
+            switch place {
+            case "before the library":
+                core.library.onApply = { throw CocoaError(.fileWriteOutOfSpace) }
+            case "before the cursor":
+                core.library.onApply = {
+                    core.library.onRead = {
+                        // The fetched value is confirmed, but the cursor cannot be written.
+                        core.library.onRead = nil
+                        try FileManager.default.moveItem(at: baseURL, to: hidden)
+                        try FileManager.default.createDirectory(
+                            at: baseURL.appendingPathComponent("in-the-way"),
+                            withIntermediateDirectories: true)
+                    }
+                }
+            default:
+                core.library.onApply = { failsSealing.value = true }
+            }
+            _ = await core.engine.sync()
+            XCTAssertEqual(try fixture.inbox().count, 1, place)
+
+            core.library.onApply = nil
+            core.library.onRead = nil
+            failsSealing.value = false
+            if FileManager.default.fileExists(atPath: hidden.path) {
+                try FileManager.default.removeItem(at: baseURL)
+                try FileManager.default.moveItem(at: hidden, to: baseURL)
+            }
+            let storedCursor = try core.base().cursor
+            if place == "before the acknowledgement" {
+                XCTAssertNotEqual(storedCursor, cursor, place)
+            } else {
+                XCTAssertEqual(storedCursor, cursor, place)
+            }
+
+            await fixture.transport.shutdown()
+            // A process that died has recorded no halt.
+            try? FileManager.default.removeItem(
+                at: core.directory.appendingPathComponent("state.json"))
+            let relaunched = try await transport(on: fixture.checkpoints)
+            let next = try makeCore(on: relaunched.transport, relaunching: core)
+            _ = await next.engine.sync(bypassingBackoff: true)
+            XCTAssertEqual(next.library.texts, ["one", "two"], place)
+            XCTAssertEqual(try relaunched.inbox(), [], place)
+            await relaunched.transport.shutdown()
+        }
+    }
+
+    func testACancelledRoundKeepsWhatItFetched() async throws {
+        for cancelsWhileApplying in [false, true] {
+            let fixture = try await establishedTransport()
+            let core = try makeCore(on: fixture.transport)
+            let id = try core.remoteEdit("fetched", in: zone)
+            let cancel: () -> Void = { withUnsafeCurrentTask { $0?.cancel() } }
+            if cancelsWhileApplying {
+                core.library.onApply = cancel
+            } else {
+                core.library.onClassify = cancel
+            }
+            _ = await Task { await core.engine.sync() }.value
+            XCTAssertEqual(try fixture.inbox().map(\.id), [id])
+            XCTAssertNil(try? core.base().cursor)
+
+            core.library.onApply = nil
+            core.library.onClassify = nil
+            _ = await core.engine.sync(bypassingBackoff: true)
+            XCTAssertEqual(core.library.texts, ["fetched"])
+            XCTAssertEqual(try fixture.inbox(), [])
+            await fixture.transport.shutdown()
+        }
+    }
+
+    /// For example a secure snippet whose vault key has not arrived yet.
+    func testARecordCoreCannotUseYetStaysInTheInbox() async throws {
+        let fixture = try await establishedTransport()
+        let core = try makeCore(on: fixture.transport)
+        let id = try core.remoteEdit("waiting", in: zone)
+        core.library.defersEverything = true
+        for _ in 0..<3 {
+            _ = await core.engine.sync(bypassingBackoff: true)
+            XCTAssertEqual(try fixture.inbox().map(\.id), [id])
+            XCTAssertNil(try core.base().cursor)
+        }
+        core.library.defersEverything = false
+        _ = await core.engine.sync(bypassingBackoff: true)
+        XCTAssertEqual(core.library.texts, ["waiting"])
+        XCTAssertEqual(try fixture.inbox(), [])
+        await fixture.transport.shutdown()
+    }
+
+    func testAnUnresolvedConflictHoldsTheWholeInbox() async throws {
+        let fixture = try await establishedTransport()
+        let core = try makeCore(on: fixture.transport)
+        let id = try core.remoteEdit("base", in: zone)
+        _ = await core.engine.sync()
+        let cursor = try core.base().cursor
+        // CKSyncEngine must not bring "base" again, which would answer the conflict.
+        fixture.driver.enginePosition = zone.position
+        let other = try core.remoteEdit("other", in: zone)
+        try await fixture.driver.push()
+        zone.put(try WireCodec.seal(
+            TypedLibrary.envelope(id, "theirs", at: 5_000), using: PlainSealer()), stamped: true)
+        core.library.edit(id, "mine")
+        fixture.driver.answersConflictsWithoutValue = true
+
+        // The server refuses "mine" without saying why, and this round's answer is the
+        // inbox, which holds only the other record.
+        _ = await core.engine.sync(bypassingBackoff: true)
+        XCTAssertEqual(try core.base().cursor, cursor)
+        XCTAssertEqual(try fixture.inbox().map(\.id), [other])
+
+        fixture.driver.answersConflictsWithoutValue = false
+        for _ in 0..<4 { _ = await core.engine.sync(bypassingBackoff: true) }
+        XCTAssertTrue(Set(core.library.texts).isSuperset(of: ["mine", "theirs", "other"]))
+        XCTAssertEqual(try fixture.inbox(), [])
+        await fixture.transport.shutdown()
+    }
+
+    func testAnInterruptedFullResyncIsRepeatedFromTheInbox() async throws {
+        let fixture = try await establishedTransport()
+        let core = try makeCore(on: fixture.transport)
+        for text in ["one", "two", "three"] { _ = try core.remoteEdit(text, in: zone) }
+        zone.pageLimit = 2
+        try FileManager.default.removeItem(at: tokenURL)
+        core.library.onApply = { throw CocoaError(.fileWriteOutOfSpace) }
+        _ = await core.engine.sync()
+        XCTAssertEqual(try fixture.inbox().count, 3)
+        XCTAssertTrue(try fixture.checkpoint().generations.contains(where: \.isFullResync))
+
+        core.library.onApply = nil
+        await fixture.transport.shutdown()
+        let relaunched = try await transport(on: fixture.checkpoints)
+        let next = try makeCore(on: relaunched.transport, relaunching: core)
+        _ = await next.engine.sync(bypassingBackoff: true)
+        XCTAssertEqual(next.library.texts, ["one", "three", "two"])
+        XCTAssertEqual(try relaunched.inbox(), [])
+        XCTAssertEqual(relaunched.driver.zoneRequests.count, 0, "it was all in the inbox")
+
+        _ = try next.remoteEdit("four", in: zone)
+        _ = await next.engine.sync(bypassingBackoff: true)
+        XCTAssertEqual(next.library.texts, ["four", "one", "three", "two"])
+        await relaunched.transport.shutdown()
+    }
+
+    func testAPushDuringTheAcknowledgementIsNotRemovedWithIt() async throws {
+        let beforeAccountCheck = Box<(@Sendable () async throws -> Void)?>(nil)
+        let fixture = try await establishedTransport(beforeAccountCheck: beforeAccountCheck)
+        let core = try makeCore(on: fixture.transport)
+        _ = try core.remoteEdit("first", in: zone)
+        let late = Box<UUID?>(nil)
+        core.library.onApply = { [driver = fixture.driver, zone] in
+            late.value = try core.remoteEdit("late", in: zone)
+            // The next account check opens the acknowledgement.
+            beforeAccountCheck.value = {
+                beforeAccountCheck.value = nil
+                try await driver.push()
+            }
+        }
+        _ = await core.engine.sync()
+        core.library.onApply = nil
+        XCTAssertEqual(core.library.texts, ["first"])
+        let inbox = try fixture.inbox().map(\.id)
+        XCTAssertTrue(inbox.contains(try XCTUnwrap(late.value)))
+
+        _ = await core.engine.sync(bypassingBackoff: true)
+        XCTAssertEqual(core.library.texts, ["first", "late"])
+        XCTAssertEqual(try fixture.inbox(), [])
+        await fixture.transport.shutdown()
+    }
+
+    func testAnAcknowledgementOfAReplacedInboxRemovesNothing() async throws {
+        let fixture = try await establishedTransport()
+        zone.save(id: 1, "old")
+        let fetched = try await fixture.transport.fetchChanges(since: nil)
+        try fixture.checkpoints.reset(for: fixture.identity, allowsZoneBootstrap: false)
+        zone.save(id: 2, "new")
+        try await fixture.driver.push()
+        let inbox = try fixture.inbox()
+        XCTAssertFalse(inbox.isEmpty)
+
+        try await fixture.transport.acknowledgeFetched(through: fetched.cursor)
+
+        XCTAssertEqual(try fixture.inbox(), inbox)
+        await fixture.transport.shutdown()
+    }
+
     // MARK: - Durability
 
     func testInterruptedBeforeAnythingIsStoredFetchesTheSameAgain() async throws {
@@ -894,6 +1129,78 @@ final class CloudKitZoneChangesTests: XCTestCase {
         return fixture
     }
 
+    private struct TransportFixture {
+        let transport: CloudKitTransport
+        let checkpoints: CloudKitSyncCheckpointStore
+        let identity: SyncAccountIdentity
+        private let created: Box<FakeZoneDriver?>
+
+        init(
+            _ transport: CloudKitTransport, _ checkpoints: CloudKitSyncCheckpointStore,
+            _ identity: SyncAccountIdentity, _ created: Box<FakeZoneDriver?>
+        ) {
+            (self.transport, self.checkpoints) = (transport, checkpoints)
+            (self.identity, self.created) = (identity, created)
+        }
+
+        /// Exists once the transport has fetched.
+        var driver: FakeZoneDriver { created.value! }
+
+        func checkpoint() throws -> CloudKitSyncCheckpoint {
+            guard case .loaded(let checkpoint) = checkpoints.load(for: identity) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return checkpoint
+        }
+
+        func inbox() throws -> [WireRecord] { try checkpoint().generations.flatMap(\.records) }
+    }
+
+    /// The transport of one app launch.
+    private func transport(
+        on checkpoints: CloudKitSyncCheckpointStore,
+        beforeAccountCheck: Box<(@Sendable () async throws -> Void)?> = Box(nil)
+    ) async throws -> TransportFixture {
+        let created = Box<FakeZoneDriver?>(nil)
+        let position = zone.position
+        let transport = CloudKitTransport(
+            accountStatusProvider: { .available },
+            userRecordIDProvider: {
+                try await beforeAccountCheck.value?()
+                return CKRecord.ID(recordName: "user-a")
+            },
+            environmentProvider: { .production },
+            checkpointStore: checkpoints,
+            driverProvider: { [zone] serialization, _ in
+                let driver = FakeZoneDriver(zone: zone, stateSerialization: serialization)
+                driver.enginePosition = position
+                created.value = driver
+                return driver
+            })
+        let resolved = try await transport.resolveAccountIdentity()
+        return TransportFixture(transport, checkpoints, try XCTUnwrap(resolved), created)
+    }
+
+    /// Both CKSyncEngine and the direct request have seen everything saved so far.
+    private func establishedTransport(
+        failsSealing: Box<Bool> = Box(false),
+        beforeAccountCheck: Box<(@Sendable () async throws -> Void)?> = Box(nil)
+    ) async throws -> TransportFixture {
+        let checkpoints = CloudKitSyncCheckpointStore(
+            url: checkpointURL,
+            temporaryDirectory: rootURL.appendingPathComponent("Tmp", isDirectory: true),
+            cryptor: SwitchedCryptor(base: cryptor, fails: failsSealing))
+        let fixture = try await transport(
+            on: checkpoints, beforeAccountCheck: beforeAccountCheck)
+        try checkpoints.reset(for: fixture.identity, allowsZoneBootstrap: false)
+        try checkpoints.seedStateSerializationForTesting(Data("S0".utf8), for: fixture.identity)
+        _ = try checkpoints.sealZoneChanges(
+            records: [], token: zone.head, isFullResync: false, for: fixture.identity,
+            isSameGeneration: CloudKitRecordVersion.isSameGeneration)
+        _ = try await fixture.transport.fetchChanges(since: nil)
+        return fixture
+    }
+
     private func failure(_ body: () async throws -> Void) async -> SyncTransportFailure? {
         do { try await body(); return nil } catch { return error as? SyncTransportFailure }
     }
@@ -939,13 +1246,19 @@ final class CloudKitZoneChangesTests: XCTestCase {
     // MARK: Core
 
     private func makeCore(_ fixture: Fixture, relaunching old: Core? = nil) throws -> Core {
+        try makeCore(on: fixture.adapter, relaunching: old)
+    }
+
+    private func makeCore(
+        on transport: any SyncTransport, relaunching old: Core? = nil
+    ) throws -> Core {
         let directory = old?.directory
             ?? rootURL.appendingPathComponent("Core-\(UUID().uuidString)")
         let temporary = directory.appendingPathComponent("Tmp")
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         let library = old?.library ?? TypedLibrary()
         let engine = SyncEngine(
-            transport: fixture.adapter,
+            transport: transport,
             library: library,
             sealer: PlainSealer(),
             device: "device01",
@@ -1281,6 +1594,18 @@ private nonisolated struct InterruptedCryptor: CloudKitSyncCheckpointCrypting {
     func open(_ sealed: Data) throws -> Data { try base.open(sealed) }
 }
 
+private nonisolated struct SwitchedCryptor: CloudKitSyncCheckpointCrypting {
+    let base: TestCloudKitSyncCheckpointCryptor
+    let fails: Box<Bool>
+
+    func seal(_ plaintext: Data) throws -> Data {
+        guard !fails.value else { throw CocoaError(.fileWriteOutOfSpace) }
+        return try base.seal(plaintext)
+    }
+
+    func open(_ sealed: Data) throws -> Data { try base.open(sealed) }
+}
+
 private nonisolated struct PlainSealer: SyncBlobSealing {
     func seal(_ plaintext: Data, for identity: WireIdentity) throws -> Data { plaintext }
     func open(_ ciphertext: Data, for identity: WireIdentity) throws -> Data { ciphertext }
@@ -1290,6 +1615,11 @@ private nonisolated struct PlainSealer: SyncBlobSealing {
 private final class TypedLibrary: SyncLibraryAccess {
     private var envelopes: [UUID: SyncEnvelope] = [:]
     private var time: UInt64 = 1_000
+    var defersEverything = false
+    /// Run where a round may be interrupted.
+    var onRead: (() throws -> Void)?
+    var onClassify: (() -> Void)?
+    var onApply: (() throws -> Void)?
 
     var texts: [String] {
         envelopes.values.compactMap { $0.fields.map { String(decoding: $0.content, as: UTF8.self) } }
@@ -1321,13 +1651,21 @@ private final class TypedLibrary: SyncLibraryAccess {
         envelopes[id] = Self.envelope(id, text, at: time)
     }
 
-    func currentEnvelopes(agreedBase: SyncBase) throws -> [UUID: SyncEnvelope] { envelopes }
+    func currentEnvelopes(agreedBase: SyncBase) throws -> [UUID: SyncEnvelope] {
+        try onRead?()
+        return envelopes
+    }
 
     func classifyRemote(_ incoming: [SyncEnvelope]) -> RemoteClassification {
-        RemoteClassification(applicable: incoming, deferredIDs: [], incompatibleVaultIDs: [])
+        onClassify?()
+        return RemoteClassification(
+            applicable: defersEverything ? [] : incoming,
+            deferredIDs: defersEverything ? incoming.map(\.id) : [],
+            incompatibleVaultIDs: [])
     }
 
     func applyRemote(_ incoming: [SyncEnvelope]) throws -> ApplyOutcome {
+        try onApply?()
         for envelope in incoming { envelopes[envelope.id] = envelope.deleted ? nil : envelope }
         return ApplyOutcome(changedIDs: incoming.map(\.id))
     }

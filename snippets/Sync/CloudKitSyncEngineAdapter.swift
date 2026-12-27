@@ -339,16 +339,21 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         return accountIdentity
     }
 
-    func acknowledgeFetched(through cursor: SyncCursor?) throws {
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {
         guard let cursor else { return }
         guard let acknowledged = CloudKitSyncCursor.decode(cursor) else {
             throw SyncTransportFailure.checkpointUnreadable(
                 detail: "the durable CloudKit inbox cursor is incompatible")
         }
-        try checkpointStore.acknowledge(
-            through: acknowledged.throughSequence,
-            epoch: acknowledged.epoch,
-            for: accountIdentity)
+        do {
+            try checkpointStore.acknowledge(
+                through: acknowledged.throughSequence,
+                epoch: acknowledged.epoch,
+                for: accountIdentity)
+        } catch CloudKitSyncCheckpointStore.Failure.wrongEpoch {
+            // The inbox was replaced after this reply, so nothing in it was in the reply.
+            // Core stored everything already, and the next fetch is a full one.
+        }
     }
 
     /// Detaches a transport instance that its owner has removed from the account scope.

@@ -275,6 +275,8 @@ final class SyncCoordinator {
             throw SyncTransportFailure.rejected(.permanent(
                 detail: "local recovery transport cannot submit"))
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     /// Off unless the user has said otherwise. `UserDefaults.bool(forKey:)` returns
