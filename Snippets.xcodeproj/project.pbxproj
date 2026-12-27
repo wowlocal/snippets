@@ -1162,7 +1162,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.3.125;
+				MARKETING_VERSION = 1.3.126;
 				PRODUCT_BUNDLE_IDENTIFIER = com.khm.snippets.debug;
 				PRODUCT_NAME = Snippets;
 				REGISTER_APP_GROUPS = YES;
@@ -1203,7 +1203,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.3.125;
+				MARKETING_VERSION = 1.3.126;
 				PRODUCT_BUNDLE_IDENTIFIER = com.khm.snippets;
 				PRODUCT_NAME = Snippets;
 				REGISTER_APP_GROUPS = YES;
