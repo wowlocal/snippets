@@ -33,6 +33,8 @@ internal fun LiveApp.openSyncPane() {
 internal fun LiveApp.openGit() {
     openSyncPane()
     tap(TestTags.settingsRow("provider"))
+    // A build with iCloud asks which provider first.
+    if (container.offer.hasChoice) tap(SyncTags.option("git"))
     waitFor(GitTags.SCREEN)
     waitUntil("the saved connection is read") {
         rule.onAllNodes(hasTestTag(GitTags.REPOSITORY), true).fetchSemanticsNodes().isNotEmpty() ||
