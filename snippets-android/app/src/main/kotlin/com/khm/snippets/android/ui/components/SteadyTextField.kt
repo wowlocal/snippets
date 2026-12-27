@@ -6,15 +6,24 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.RecomposeScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentRecomposeScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -33,6 +42,9 @@ import kotlinx.coroutines.launch
  *
  * So until the next frame what was typed counts, and from that frame on [value] again: a caller that did not take an
  * edit gets its own text back, as in `BasicTextField`.
+ *
+ * `BasicTextField` also keeps an edit to itself that leads back to the `value` it was last composed with: a letter typed
+ * and deleted within a frame came back. See [reported].
  */
 @Composable
 internal fun SteadyTextField(
@@ -53,10 +65,13 @@ internal fun SteadyTextField(
 ) {
     val typing = rememberTyping<TextFieldValue>(currentRecomposeScope)
     BasicTextField(
-        value = typing.over(value),
+        value = reported(typing.shown(value)),
         onValueChange = {
-            typing.onTyped(it, value)
-            onValueChange(it)
+            val edited = TextFieldValue(it.text, it.selection, it.composition)
+            if (edited != typing.over(value)) {
+                typing.onTyped(edited, value)
+                onValueChange(edited)
+            }
         },
         modifier = modifier,
         enabled = enabled,
@@ -72,6 +87,18 @@ internal fun SteadyTextField(
         decorationBox = decorationBox,
     )
 }
+
+/**
+ * [value] with a mark that no edit carries and that nothing shows, copies or reads aloud. `BasicTextField` reports what
+ * differs from its value, so it reports every edit; what is one is decided here, by the last one and not by the last
+ * composition. Its buffer and the keyboard compare the text only.
+ */
+private fun reported(value: TextFieldValue): TextFieldValue =
+    value.copy(annotatedString = buildAnnotatedString { append(value.text); addStringAnnotation(MARK, "", 0, 0) })
+
+private const val MARK = "steady"
+
+private data class Caret(val selection: TextRange = TextRange.Zero, val composition: TextRange? = null)
 
 /** The same for a caller that does not follow the caret. */
 @Composable
@@ -92,11 +119,18 @@ internal fun SteadyTextField(
     decorationBox: @Composable (innerTextField: @Composable () -> Unit) -> Unit,
 ) {
     val typing = rememberTyping<String>(currentRecomposeScope)
-    BasicTextField(
-        value = typing.over(value),
+    var caret by remember { mutableStateOf(Caret()) }
+    val shown = TextFieldValue(typing.shown(value), caret.selection, caret.composition)
+    // The text may have become shorter: then the caret stays where it is now.
+    SideEffect { caret = Caret(shown.selection, shown.composition) }
+    SteadyTextField(
+        value = shown,
         onValueChange = {
-            typing.onTyped(it, value)
-            onValueChange(it)
+            caret = Caret(it.selection, it.composition)
+            if (it.text != typing.over(value)) {
+                typing.onTyped(it.text, value)
+                onValueChange(it.text)
+            }
         },
         modifier = modifier,
         enabled = enabled,
@@ -117,14 +151,17 @@ internal fun SteadyTextField(
 @Composable
 internal fun <T : Any> rememberTyping(field: RecomposeScope): Typing<T> {
     val scope = rememberCoroutineScope()
-    return remember { Typing<T>(scope) }.also { it.field = field }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val typing = remember(lifecycle) { Typing<T>(scope, lifecycle) }.also { it.field = field }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { typing.field.invalidate() }
+    return typing
 }
 
 /**
  * What was typed since the last frame: also for a callback, which otherwise knows the value of the last composition
  * only. No snapshot state, which would reach the composition with the next frame.
  */
-internal class Typing<T : Any>(private val scope: CoroutineScope) {
+internal class Typing<T : Any>(private val scope: CoroutineScope, private val lifecycle: Lifecycle) {
     lateinit var field: RecomposeScope
     private var typed: T? = null
 
@@ -132,6 +169,16 @@ internal class Typing<T : Any>(private val scope: CoroutineScope) {
     private var before: T? = null
     private var awaitsFrame = false
 
+    /**
+     * For the composition. Behind the app no frame comes: there what was typed ends with the first composition, and
+     * not before it, as the keyboard still reports the text of the buffer when the app goes.
+     */
+    fun shown(value: T): T {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) clear()
+        return over(value)
+    }
+
+    /** For a callback: the last text the caller was told of. */
     fun over(value: T): T = typed?.takeIf { value == before } ?: value
 
     fun onTyped(text: T, value: T) {
@@ -144,10 +191,14 @@ internal class Typing<T : Any>(private val scope: CoroutineScope) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withFrameNanos {
                 awaitsFrame = false
-                typed = null
-                before = null
+                clear()
                 field.invalidate()
             }
         }
+    }
+
+    private fun clear() {
+        typed = null
+        before = null
     }
 }

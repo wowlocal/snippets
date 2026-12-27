@@ -619,11 +619,16 @@ fun PasswordField(
 ) {
     var selection by remember { mutableStateOf(TextRange(value.length)) }
     LaunchedEffect(selectAll) { if (selectAll > 0) selection = TextRange(0, value.length) }
+    val typing = rememberTyping<String>(currentRecomposeScope)
     LabeledField(
-        value = TextFieldValue(value, TextRange(selection.start.coerceIn(0, value.length), selection.end.coerceIn(0, value.length))),
+        // The constructor keeps the selection within the text.
+        value = TextFieldValue(typing.shown(value), selection),
         onValueChange = { edited ->
             selection = edited.selection
-            if (edited.text != value) onValueChange(edited.text)
+            if (edited.text != typing.over(value)) {
+                typing.onTyped(edited.text, value)
+                onValueChange(edited.text)
+            }
         },
         caption = caption,
         modifier = modifier.semantics {
@@ -726,15 +731,14 @@ fun CodeField(
 
     var selection by remember { mutableStateOf(TextRange(value.length)) }
     var lastSeen by remember { mutableStateOf(value) }
-    if (lastSeen != value) {
+    val typing = rememberTyping<String>(currentRecomposeScope)
+    val current = typing.shown(value)
+    if (lastSeen != current) {
         // Changed from outside (Paste, a reset): the caret goes to the end.
-        lastSeen = value
-        selection = TextRange(value.length)
+        lastSeen = current
+        selection = TextRange(current.length)
     }
-    val fieldValue = TextFieldValue(
-        text = value,
-        selection = TextRange(selection.start.coerceIn(0, value.length), selection.end.coerceIn(0, value.length)),
-    )
+    val fieldValue = TextFieldValue(current, selection)
     val counter = when {
         isError -> null
         supportingText != null -> supportingText
@@ -750,7 +754,10 @@ fun CodeField(
                     val (raw, caret) = CodeFormat.sanitizeEdit(edited.text, edited.selection.end)
                     selection = if (raw == edited.text) edited.selection else TextRange(caret)
                     lastSeen = raw
-                    if (raw != value) onValueChange(raw)
+                    if (raw != typing.over(value)) {
+                        typing.onTyped(raw, value)
+                        onValueChange(raw)
+                    }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -890,7 +897,8 @@ fun TagField(
                 SteadyTextField(
                     value = input,
                     onValueChange = {
-                        typing.onTyped(it, input)
+                        // What the caller leaves of it: a comma or a line break has made the rest a tag.
+                        typing.onTyped(it.substringAfterLast(',').substringAfterLast('\n').substringAfterLast('\r'), input)
                         onInputChange(it)
                     },
                     modifier = Modifier

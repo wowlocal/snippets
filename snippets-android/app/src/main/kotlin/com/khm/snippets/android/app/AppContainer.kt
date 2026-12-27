@@ -60,6 +60,7 @@ import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.diagnostics.DiagnosticLifecycle
 import com.khm.snippets.android.feature.cloud.CloudFlow
+import com.khm.snippets.android.feature.library.LibraryViewModel
 import com.khm.snippets.android.platform.QrScanner
 import com.khm.snippets.android.platform.qrScanner
 import com.khm.snippets.core.cloud.CloudAccountOperations
@@ -69,6 +70,7 @@ import com.khm.snippets.core.vault.VaultKeyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -80,6 +82,7 @@ import com.khm.snippets.android.platform.WindowFocus
  *
  * @param memoryDiagnostics Tests: a log in memory. By default the app's log on disk.
  * @param scanner Null in a build without one (`build.gradle.kts`).
+ * @param swipeTipDelay Between the first copy and the tip about it. A test decides when it is over.
  * @param makeBackends What stands behind the data contracts. The app never passes anything:
  *   fakes exist in debug builds only (`FakeAppBackends`).
  */
@@ -88,6 +91,7 @@ class AppContainer(
     val dispatchers: AppDispatchers = AppDispatchers(),
     memoryDiagnostics: AppDiagnostics? = null,
     scanner: QrScanner? = qrScanner(context),
+    val swipeTipDelay: suspend () -> Unit = { delay(LibraryViewModel.SWIPE_TIP_DELAY_MILLIS) },
     makeBackends: (AppServices) -> AppBackends = { CoreBackends(it) },
 ) {
     private val appContext = context.applicationContext
