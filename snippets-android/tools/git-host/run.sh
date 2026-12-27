@@ -16,6 +16,11 @@ if curl -sS -m 1 -o /dev/null "http://127.0.0.1:$http_port/control/ping" 2>/dev/
     echo "port $http_port is in use, probably by another run's Git host: wait until it has finished" >&2
     exit 1
 fi
+# An sshd left over from a run that was killed would answer with its old host key.
+if nc -z 127.0.0.1 "$ssh_port" 2>/dev/null; then
+    echo "port $ssh_port is in use, probably by an sshd that a killed run left behind: stop it first" >&2
+    exit 1
+fi
 python3 "$here/git_host.py" --port "$http_port" --ssh-port "$ssh_port" &
 host=$!
 finish() {
