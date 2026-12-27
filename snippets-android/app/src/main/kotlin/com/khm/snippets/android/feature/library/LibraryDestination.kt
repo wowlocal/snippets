@@ -151,12 +151,8 @@ fun LibraryDestination(
 
     // A search without a query is only its keyboard. When that goes, by the back gesture for one, the search is
     // over; and when another window takes the focus, the keyboard must not be back after it.
-    val hasKeyboard = WindowInsets.isImeVisible
-    var hadKeyboard by remember { mutableStateOf(false) }
-    LaunchedEffect(hasKeyboard, searchHasFocus) {
-        val keyboardLeft = hadKeyboard && !hasKeyboard
-        hadKeyboard = searchHasFocus && hasKeyboard
-        if (keyboardLeft && searchHasFocus && viewModel.query.isEmpty()) closeSearch()
+    SearchKeyboardEffect(hasKeyboard = WindowInsets.isImeVisible, searchHasFocus = searchHasFocus) {
+        if (viewModel.query.isEmpty()) closeSearch()
     }
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo.isWindowFocused) {

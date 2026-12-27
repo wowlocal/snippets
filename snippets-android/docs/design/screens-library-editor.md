@@ -217,7 +217,7 @@ A fresh start of the main activity from the launcher opens the search: the field
 | A copied secret still on the clipboard (countdown) | Gboard shows the start of the clip above its keys, although the clip is marked sensitive |
 | An empty or unreadable library | There is nothing to search; the first steps are what the screen is for |
 
-With the keyboard up the library works as ever: the first tap on a row copies. A search without a query closes when its keyboard does (back), when the list is dragged, when the window loses the focus, and in two panes when a snippet is chosen.
+With the keyboard up the library works as ever: the first tap on a row copies. A search without a query closes when its keyboard does (back; not when the keyboard of the screen before goes just after the search got the focus), when the list is dragged, when the window loses the focus, and in two panes when a snippet is chosen.
 
 ---
 
