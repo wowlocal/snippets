@@ -208,6 +208,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         device: store.deviceID,
         backendSelection: backendSelection)
 
+    /// Settings › Sync › Add an Android Phone. Debug builds can play it from a script:
+    /// `-fake-android-link success` (`ICloudPhoneLinkFake`).
+    lazy var androidPhoneLink: any ICloudPhoneLinking = {
+        #if DEBUG
+        if let fake = ICloudPhoneLinkFake.fromLaunchArguments() { return fake }
+        #endif
+        return ICloudPhoneLink()
+    }()
+
     /// The engine, when one is running. Read by the settings pane; `nil` whenever the
     /// user has not opted in, or the keychain would not supply a wire key.
     var syncEngine: SyncEngine? { syncCoordinator.engine }

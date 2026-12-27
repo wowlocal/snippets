@@ -24,6 +24,14 @@ final class AppEnvironment {
     let syncLibrary: SnippetLibraryBridge
     let syncCoordinator: SyncCoordinator
     let snippetActions: SnippetActionService
+    /// Settings › Sync › Add an Android Phone. Debug builds can play it from a script:
+    /// `-fake-android-link success` (`ICloudPhoneLinkFake`).
+    private(set) lazy var androidPhoneLink: any ICloudPhoneLinking = {
+        #if DEBUG
+        if let fake = ICloudPhoneLinkFake.fromLaunchArguments() { return fake }
+        #endif
+        return ICloudPhoneLink()
+    }()
     private var localSecureChangeDepth = 0
     private var localEditorChangeDepth = 0
     private var hasStarted = false
