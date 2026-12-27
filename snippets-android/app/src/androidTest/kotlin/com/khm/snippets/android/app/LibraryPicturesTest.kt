@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.data.DeletionReview
 import com.khm.snippets.android.data.SyncHaltReason
 import com.khm.snippets.android.data.SyncProvider
@@ -22,6 +25,7 @@ import com.khm.snippets.android.data.SyncRecoveryAction
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.feature.editor.EditorTags
+import com.khm.snippets.android.feature.library.LaunchSearch
 import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.ui.components.TestTags
 import org.junit.Rule
@@ -36,11 +40,16 @@ class LibraryPicturesTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val app = AppHarness(rule)
 
-    private fun picture(name: String, root: Int = 0) {
+    /** @param ofDevice The whole screen, with the windows over the app: a menu, the keyboard. */
+    private fun picture(name: String, ofDevice: Boolean = false) {
         val mode = app.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val look = if (mode == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
         val folder = File(app.context.getExternalFilesDir(null), "screenshots/library-$look").apply { mkdirs() }
-        val bitmap = rule.onAllNodes(isRoot())[root].captureToImage().asAndroidBitmap()
+        val bitmap = if (ofDevice) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        } else {
+            rule.onRoot().captureToImage().asAndroidBitmap()
+        }
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -63,6 +72,18 @@ class LibraryPicturesTest {
         app.start()
         app.row(Demo.MEETING_ROOM)
         picture("small-large-text")
+    }
+
+    @Test
+    fun launchedFromTheLauncher() {
+        app.launch = LaunchSearch(isWanted = true)
+        app.start()
+        rule.waitUntil(AppHarness.TIMEOUT) {
+            rule.runOnIdle { ViewCompat.getRootWindowInsets(rule.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
+        }
+        // The keyboard says that it is there when it begins to come.
+        Thread.sleep(1_000)
+        picture("launch", ofDevice = true)
     }
 
     /** Without the device's keyboard, which is not in the picture anyway. */
@@ -129,7 +150,7 @@ class LibraryPicturesTest {
         app.start()
         rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
         rule.waitForIdle()
-        picture("menu", root = 1)
+        picture("menu", ofDevice = true)
         rule.onNodeWithTag(TestTags.menuItem("settings")).performClick()
         app.waitFor(TestTags.TOPBAR_BACK)
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()

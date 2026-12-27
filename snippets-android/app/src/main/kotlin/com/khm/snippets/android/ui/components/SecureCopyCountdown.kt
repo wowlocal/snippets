@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -136,7 +135,7 @@ fun SecureCopyCountdown(
                     .fillMaxWidth()
                     .heightIn(min = Dimens.countdownMinHeight)
                     .padding(start = Dimens.cardPadding, end = if (stacked) Dimens.cardPadding else Spacing.xs)
-                    .padding(vertical = Spacing.s),
+                    .padding(top = Spacing.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Glyph(SnippetsIcon.Timer, contentDescription = null, tint = extended.secure, size = Dimens.iconSyncRow)
@@ -192,16 +191,18 @@ fun SecureCopyCountdown(
                     progress = { CountdownFormat.fraction(remainingMillis, state.totalMillis) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(start = Dimens.cardPadding, end = Dimens.cardPadding, top = Spacing.xs, bottom = Spacing.m)
                         .height(Dimens.countdownBarHeight)
                         .testTag(TestTags.COUNTDOWN_PROGRESS),
                     color = extended.secure,
-                    trackColor = Color.Transparent,
-                    strokeCap = StrokeCap.Butt,
+                    trackColor = colors.outlineVariant,
+                    strokeCap = StrokeCap.Round,
                     gapSize = 0.dp,
                     drawStopIndicator = {},
                 )
             } else {
-                Spacer(Modifier.height(Dimens.countdownBarHeight))
+                // As high as with the bar: the list below does not move.
+                Spacer(Modifier.height(Spacing.xs + Dimens.countdownBarHeight + Spacing.m))
             }
         }
     }

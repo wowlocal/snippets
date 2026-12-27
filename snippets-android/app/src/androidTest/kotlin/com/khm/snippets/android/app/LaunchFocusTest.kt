@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
@@ -120,6 +121,27 @@ class LaunchFocusTest {
                 rule.onNodeWithTag(TestTags.LIBRARY_TAG_ROW).assertIsDisplayed()
                 assertFalse(rule.showsLibraryTitle())
             }
+        }
+    }
+
+    /** What accessibility services get: the hidden title row is not in it, with its More button. */
+    @Test
+    fun aScreenReaderFindsTheTitleRowOnlyWhileItShows() {
+        fun nodes(): List<String> {
+            val found = ArrayList<String>()
+            fun visit(node: AccessibilityNodeInfo) {
+                node.contentDescription?.let { found += it.toString() }
+                node.text?.let { found += it.toString() }
+                for (index in 0 until node.childCount) node.getChild(index)?.let(::visit)
+            }
+            instrumentation.uiAutomation.rootInActiveWindow?.let(::visit)
+            return found
+        }
+        launch().use { scenario ->
+            scenario.waitForTheSearch()
+            rule.waitUntil("the open search is all there is on top", TIMEOUT) { nodes().let { "Clear search" in it && "Snippets" !in it && "More" !in it } }
+            rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).performClick()
+            rule.waitUntil("the title and More are back", TIMEOUT) { nodes().let { "Clear search" !in it && "Snippets" in it && "More" in it } }
         }
     }
 

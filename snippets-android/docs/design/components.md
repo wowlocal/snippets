@@ -400,7 +400,7 @@ Shown after every successful secure copy, on all API levels.
 ┌──────────────────────────────────────────────────────────┐
 │ [timer]  Copied “Atlas API token”.              Clear Now │  surfaceContainer · shape large
 │          Clears in 0:42                                   │
-│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓                              │  LinearProgressIndicator 2 dp, colour `secure`
+│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓──────────────────────────    │  LinearProgressIndicator 2 dp, `secure` on `outlineVariant`
 └──────────────────────────────────────────────────────────┘
 ```
 
