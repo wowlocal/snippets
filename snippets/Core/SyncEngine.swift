@@ -431,7 +431,7 @@ final class SyncEngine {
         journalURL: URL? = nil,
         stateURL: URL = SnippetStorageLocations.syncStateFileURL,
         libraryQuarantineMarkerURL: URL? = nil,
-        quarantineFolderURL: URL = SnippetStorageLocations.syncQuarantineFolderURL,
+        quarantineFolderURL: URL? = nil,
         lockURL: URL = SnippetStorageLocations.libraryLockFileURL,
         temporaryDirectory: URL = SnippetStorageLocations.tmpFolderURL,
         stateLockTimeout: TimeInterval = 2.0
@@ -446,7 +446,11 @@ final class SyncEngine {
         self.stateURL = stateURL
         self.libraryQuarantineMarkerURL = libraryQuarantineMarkerURL
             ?? LibraryQuarantineMarker.url(beside: stateURL)
+        // Beside the base, which is where the app keeps it. An engine with its files in a
+        // scratch folder must not write into the real library.
         self.quarantineFolderURL = quarantineFolderURL
+            ?? baseURL.deletingLastPathComponent()
+                .appendingPathComponent("Quarantine", isDirectory: true)
         self.lockURL = lockURL
         self.temporaryDirectory = temporaryDirectory
         self.stateLockTimeout = stateLockTimeout
