@@ -155,6 +155,12 @@ For a Production-connected iOS build, the second command must show all of:
 - Both targets carry the APNs entitlement and iOS declares the `remote-notification`
   background mode. `CKSyncEngine` owns its CloudKit subscription and automatic scheduling;
   startup, foreground, explicit **Sync Now**, and a six-hour missed-push health check remain.
+- `CKSyncEngine.fetchChanges()` makes no request unless a push told the engine about a
+  change. Every explicit fetch must therefore also read the zone's change feed itself
+  (`docs/cloud-sync.md`, "Asking the server without a push"). Store the records before
+  the token, drop an answer that overlapped CKSyncEngine's work or a submission, and
+  verify the account before storing it. The token stays in `Sync/cksync-zone-token.bin`:
+  released apps halt on a checkpoint with a new field or schema.
 - `Sync/base.json` schema 3 binds every confirmed checkpoint to an opaque hash of the
   explicit container, private-database scope, actual signed CloudKit environment, and
   current `CKContainer.userRecordID()`. The raw user record name is never persisted or
