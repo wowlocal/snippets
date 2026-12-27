@@ -209,7 +209,9 @@ function simulator_id() {
             | select(.deviceTypeIdentifier | contains("SimDeviceType." + $family + "-"))
             | { udid, name, state, runtime: $runtime }
         ]
-        | sort_by(if .state == "Booted" then 0 else 1 end, .runtime)
+        # A simulator of our own first: another project may be using any other one at this moment.
+        | sort_by(if .name | startswith("Snippets-") then 0 else 1 end,
+                  if .state == "Booted" then 0 else 1 end, .runtime)
         | first.udid // empty
     ' <<<"$devices_json"
 }
