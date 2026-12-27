@@ -75,7 +75,7 @@ Their bodies never enter library search, even while a secure editor is unlocked.
 ### Insert without switching apps
 
 <p align="center">
-  <img src="images/insert-inline.png" width="100%" alt="Before and after Mac inline insertion: type backslash me, choose Meeting room in the native suggestion panel, then press Return to replace the keyword with the saved meeting link">
+  <img src="images/keyword.png" width="100%" alt="Before and after Mac inline insertion: type backslash me, choose Meeting room in the native suggestion panel, then press Return to replace the keyword with the saved meeting link">
 </p>
 
 *The native suggestion view in an illustrative message; all content is fictional.*
@@ -192,6 +192,10 @@ and CLI changes. An unreadable library is quarantined for recovery rather than t
 as an empty library that should erase other devices. See [sync design and safety](cloud-sync.md).
 
 ## Android
+
+<p align="center">
+  <img src="images/android-library-dark.png" width="36%" alt="Snippets on Android in dark mode, with search, pinned entries, tags and a secure snippet">
+</p>
 
 Download the signed APK from the
 [Snippets for Android releases](https://github.com/wowlocal/snippets/releases?q=%22Snippets+for+Android%22&expanded=true)

@@ -2,24 +2,21 @@
   <img src="docs/images/readme-hero.png" alt="Snippets — Everything you need. Right at hand. Links, passwords, notes, and API tokens." width="100%">
 </p>
 
-<h1 align="center">Snippets</h1>
-
 <p align="center">
-  Your personal library of links, passwords, API tokens and notes,<br>
+  A personal library of links, passwords, API tokens and notes,<br>
   ready for you and your agents.
 </p>
 
 <p align="center">
-  <a href="https://github.com/wowlocal/snippets/releases/latest"><strong>Mac</strong></a> ·
-  <a href="https://apps.apple.com/app/id6799721490"><strong>iPhone and iPad</strong></a> ·
-  <a href="https://github.com/wowlocal/snippets/releases?q=%22Snippets+for+Android%22&amp;expanded=true"><strong>Android</strong></a> ·
-  <a href="docs/guide.md">Guide</a>
+  <a href="https://github.com/wowlocal/snippets/releases/latest"><img src="docs/images/button-mac.svg" height="44" alt="Download for Mac"></a>&nbsp;
+  <a href="https://apps.apple.com/app/id6799721490"><img src="docs/images/button-ios.svg" height="44" alt="iPhone and iPad on the App Store"></a>&nbsp;
+  <a href="https://github.com/wowlocal/snippets/releases?q=%22Snippets+for+Android%22&amp;expanded=true"><img src="docs/images/button-android.svg" height="44" alt="Download for Android"></a>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/images/macos-library.jpg" width="760" alt="Snippets on Mac: a list of saved links, notes and addresses next to the editor, with fictional content">
+  <img src="docs/images/devices.png" width="100%" alt="The same fictional library in Snippets on a Mac, an iPhone and an Android phone">
 </p>
 
 ## Type a keyword, get the text
@@ -28,7 +25,7 @@ Save something once and give it a keyword. On Mac, type `\meet` in any supported
 saved link takes its place. Press `⌘\` to search the whole library instead.
 
 <p align="center">
-  <img src="docs/images/insert-inline.png" width="760" alt="Typing backslash me shows two suggestions; choosing Meeting room puts the saved link into the message">
+  <img src="docs/images/keyword.png" width="100%" alt="Typing backslash me shows two suggestions; choosing Meeting room puts the saved link into the message">
 </p>
 
 ## Keep secrets secret
@@ -49,12 +46,6 @@ snippets-cli skill install          # teaches your agent the rest
 ```
 
 ## Take it with you
-
-<p align="center">
-  <img src="docs/images/ipad-landscape-workspace-dark.png" height="380" alt="Snippets on iPad in landscape, with the library beside the editor">
-  &nbsp;
-  <img src="docs/images/iphone-library-dark.png" height="380" alt="Snippets on iPhone, with search, tags and pinned entries">
-</p>
 
 Everything works offline and without an account. To share one library between devices, turn on
 end-to-end encrypted iCloud sync or use [a Git repository you own](docs/git-sync.md). An Android

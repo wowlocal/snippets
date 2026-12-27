@@ -1,0 +1,7 @@
+*{box-sizing:border-box;margin:0}
+html,body{width:1760px;background:transparent;font-family:system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+.stage{position:relative;width:1760px;overflow:hidden;border-radius:36px;background:
+ radial-gradient(900px 620px at 88% 78%,rgba(214,64,190,.50),transparent 70%),
+ radial-gradient(900px 640px at 62% 8%,rgba(92,72,255,.55),transparent 70%),
+ radial-gradient(1000px 700px at 5% 95%,rgba(28,72,255,.45),transparent 70%),#050a2c}
+.shadow{box-shadow:0 0 0 1px rgba(255,255,255,.14),0 40px 90px rgba(0,0,8,.55),0 10px 30px rgba(0,0,8,.4)}

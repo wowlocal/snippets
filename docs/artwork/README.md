@@ -1,5 +1,13 @@
 # README artwork
 
+`../images/devices.png` and `../images/keyword.png` are HTML pages in `sources/` (`devices.html`,
+`keyword.html`, `style.css`) photographed by a headless browser with a transparent background, at
+1760 × 980 and 1760 × 560. They place real screenshots, with fictional content, on one background.
+The Android one is a debug build started with `demo-seed=standard`. In the copies used here a mouse
+pointer, a network label and the last, half-hidden Android row are painted out.
+
+The rest of this page describes the earlier artwork, which the README no longer shows.
+
 The README uses actual native UI as screenshot textures in a small Blender scene.
 The Mac perspective image separates visual regions into physical layers with rounded
 edges, thickness, studio lighting, and soft shadows. This is an editorial composition,
