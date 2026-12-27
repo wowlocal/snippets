@@ -28,7 +28,7 @@ the row menu and the custom actions.
 
 | Part | Spec |
 |---|---|
-| Container | `Box` with `combinedClickable` inside `SwipeToDismissBox`; colour `surface`; min height 72 dp (two lines), 96 dp (three lines); grows with font scale |
+| Container | `Box` with `combinedClickable` inside the swipe container (§1.4); colour `surface`; min height 72 dp (two lines), 96 dp (three lines); grows with font scale |
 | Name | `titleMedium`, `onSurface`, one line, ellipsis, `weight(1f)`. Display name rule: name, else first non-blank content line cut to 50 characters + `…`, else `Untitled Snippet`; secure entries without a name show `Untitled Snippet` |
 | Status glyphs | 16 dp, 4 dp apart, 8 dp after the name: `lock` (`secure`) when secure; `push_pin` filled (`primary`) when pinned, except under the `Pinned` header; `pause_circle` (`onSurfaceVariant`) when disabled. None → no gap |
 | Time | `bodySmall`, `onSurfaceVariant`, 8 dp start padding, never wraps. Today: time of day (`DateFormat.getTimeFormat`); yesterday: `Yesterday`; 2–6 days ago: abbreviated weekday (`EEE`); otherwise `MMM d` |
@@ -70,7 +70,7 @@ A secure body is never passed to this component.
 
 ### 1.4 Gestures (compact and medium only; disabled in two-pane and while touch exploration is on)
 
-`SwipeToDismissBox` with `positionalThreshold = 40 %` of the row width and `confirmValueChange = { act(it); false }` so the row always springs back.
+A horizontal `draggable`: past 40 % of the row width, or faster than 125 dp a second, the action runs in the moment the finger leaves the row. The row springs back meanwhile. Not `SwipeToDismissBox`, which reports only when the row has reached the far side.
 
 | Direction | Background | Icon and label (appear at 24 dp from the edge) | On release past the threshold |
 |---|---|---|---|

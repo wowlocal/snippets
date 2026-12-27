@@ -242,4 +242,20 @@ class RowLogicTest {
         assertEquals("progress.step.2", TestTags.progressStep(2))
         assertEquals("settings.row.sync.detail", TestTags.settingsRow("sync") + TestTags.Settings.DETAIL)
     }
+
+    @Test
+    fun aSwipeCountsByItsPlaceWhenItIsSlowAndByItsWayWhenItIsFast() {
+        fun at(offset: Float, velocity: Float = 0f) = rowSwipeAt(offset, velocity, threshold = 40f, fast = 100f)
+        assertEquals(RowSwipe.None, at(39f))
+        assertEquals(RowSwipe.Edit, at(40f))
+        assertEquals(RowSwipe.TogglePin, at(-40f))
+        assertEquals(RowSwipe.None, at(-39f))
+        // Fast, in the direction it went.
+        assertEquals(RowSwipe.Edit, at(5f, 100f))
+        assertEquals(RowSwipe.TogglePin, at(-5f, -100f))
+        // Fast, back to where it came from.
+        assertEquals(RowSwipe.None, at(90f, -100f))
+        assertEquals(RowSwipe.None, at(-90f, 100f))
+        assertEquals(RowSwipe.None, at(0f, 500f))
+    }
 }

@@ -84,6 +84,40 @@ class SnippetRowSwipeTest {
         assertEquals(listOf("click"), clicks)
     }
 
+    /** The editor opens while the row is still on its way back, not after it. */
+    @Test
+    fun theActionComesWhenTheFingerLeavesTheRow() {
+        setRow()
+        rule.mainClock.autoAdvance = false
+        row.performTouchInput {
+            down(centerLeft + Offset(8f, 0f))
+            repeat(12) { moveBy(Offset(width * 0.05f, 0f), delayMillis = 32) }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        assertTrue("not before", actions.isEmpty())
+        row.performTouchInput { up() }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.runOnUiThread { assertEquals(listOf(SnippetRowAction.Edit), actions) }
+        assertTrue("the row is still away", row.fetchSemanticsNode().positionInRoot.x > 50f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(0f, row.fetchSemanticsNode().positionInRoot.x, 1f)
+        assertEquals(1, actions.size)
+    }
+
+    @Test
+    fun aRowOnItsWayBackCanBeTakenAgain() {
+        setRow()
+        rule.mainClock.autoAdvance = false
+        row.performTouchInput { swipeLeft() }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        row.performTouchInput { swipeRight() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf(SnippetRowAction.TogglePin, SnippetRowAction.Edit), actions)
+        assertEquals(0f, row.fetchSemanticsNode().positionInRoot.x, 1f)
+    }
+
     @Test
     fun slowSwipePastTheThresholdCommitsByPosition() {
         setRow()
