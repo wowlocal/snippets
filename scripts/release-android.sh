@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds, signs and publishes the Android app (snippets-android/) as a pre-release on GitHub.
+# Builds, signs and publishes the Android app (snippets-android/) as a release on GitHub.
 #
 #   scripts/release-android.sh --create-key   once: the key every later update has to be signed with
 #   scripts/release-android.sh --build        build, sign and check the APK; nothing leaves this Mac
@@ -71,8 +71,8 @@ case "$1" in
     [ "$(git -C "$PROJECT" rev-parse "$TAG^{commit}")" = "$SOURCE" ] || fail "$TAG names another commit"
     git -C "$PROJECT" push -q origin "refs/tags/$TAG"
     # Never "latest": that place on GitHub is the Mac app's.
-    (cd "$PROJECT" && gh release create "$TAG" "$APK" "$APK.sha256" --verify-tag --prerelease --latest=false \
-        --title "Snippets for Android $VERSION (beta)" --notes-file "$NOTES")
+    (cd "$PROJECT" && gh release create "$TAG" "$APK" "$APK.sha256" --verify-tag --latest=false \
+        --title "Snippets for Android $VERSION" --notes-file "$NOTES")
     ;;
 *) fail "use --create-key, --build or --publish" ;;
 esac

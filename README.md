@@ -11,10 +11,9 @@ Insert a link into a conversation without switching apps. Keep a password or API
 in an authenticated vault. Work with your library side by side on iPad. Keep an iPhone companion in your pocket. Let an agent look up
 saved information through the CLI, with your approval required before a secret is revealed.
 
-Built around the Mac, with a keyboard-oriented iPad workspace and an iPhone companion,
-Snippets works locally without an account. The native Apple apps share optional
-end-to-end encrypted iCloud sync. A native Android app in beta and an alternative
-sync service are also implemented in this repository; see their [current status](#android-and-snippets-cloud).
+Built around the Mac, with a keyboard-oriented iPad workspace, an iPhone companion and a
+native [Android app](#android), Snippets works locally without an account. All of them can
+share one library through optional end-to-end encrypted iCloud sync or your own Git repository.
 
 A native Rust + GTK desktop port for **Omarchy / Linux** is in development in
 [`snippets-linux/`](snippets-linux/README.md). Its local library, editor, search,
@@ -29,12 +28,17 @@ Python is not required to build, install or run the Linux application.
 <p align="center">
   <a href="#get-started"><img src="https://img.shields.io/badge/macOS-14.0%2B-6D5EF5?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="macOS 14.0 or later"></a>
   <a href="#ipad-workspace-and-iphone-companion"><img src="https://img.shields.io/badge/iPad_%26_iPhone-26.0%2B-4C77E8?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="iOS and iPadOS 26.0 or later"></a>
-  <a href="#android-and-snippets-cloud"><img src="https://img.shields.io/badge/Android_beta-9%2B-34A87C?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 9 or later, beta"></a>
+  <a href="#android"><img src="https://img.shields.io/badge/Android-9%2B-34A87C?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 9 or later"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-A78BFA?style=flat-square" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/wowlocal/snippets/releases"><strong>Download for Mac</strong></a> ·
+  <a href="https://github.com/wowlocal/snippets/releases/latest"><strong>Download for Mac</strong></a> ·
+  <a href="https://apps.apple.com/app/id6799721490"><strong>iPhone and iPad</strong></a> ·
+  <a href="https://github.com/wowlocal/snippets/releases?q=%22Snippets+for+Android%22&amp;expanded=true"><strong>Android</strong></a>
+</p>
+
+<p align="center">
   <a href="#get-started">Get started</a> ·
   <a href="#a-look-inside">Screenshots</a> ·
   <a href="#for-agents-and-automation">CLI for agents</a> ·
@@ -84,7 +88,7 @@ authenticated copy, and small edits available when you are away from your desk.
 
 ## At a glance
 
-| Capability | Mac | iPad / iPhone | Android beta |
+| Capability | Mac | iPad / iPhone | Android |
 |---|---|---|---|
 | Local library, editing, search, tags, and pins | Yes | Yes | Yes |
 | Use information in another app | Global expansion and paste picker | Copy and system sharing | Copy, sharing, and **Insert Snippet** text action |
@@ -103,15 +107,18 @@ Apple apps unless a platform is named explicitly. The Android app is
 
 ## Get started
 
-1. Download a Mac build from [GitHub Releases](https://github.com/wowlocal/snippets/releases),
-   or [build the app for your platform](#building-and-contributing).
+1. Get the app: the [latest Mac release](https://github.com/wowlocal/snippets/releases/latest),
+   [Snippets Companion](https://apps.apple.com/app/id6799721490) on the App Store for iPhone
+   and iPad, or the [Android APK](https://github.com/wowlocal/snippets/releases?q=%22Snippets+for+Android%22&expanded=true).
+   You can also [build it yourself](#building-and-contributing).
 2. Create an entry, paste in a useful link, and set its keyword to `meet`.
 3. On Mac, enable Snippets in **System Settings → Privacy & Security → Accessibility**
    using the app's permission banner, then click **Refresh**. Type `\meet` in a supported
    text field to insert the link. On iPad, select and copy an entry; on iPhone, tap its row to copy it.
 4. For a password or API token, enable **Secure** in the editor. On Mac, use `⌘\`
    to choose and authenticate a secure insertion. On iPhone or iPad, authenticate to copy.
-5. Optionally enable iCloud sync on each Apple device. Install the Mac CLI from
+5. Optionally enable iCloud sync on each Apple device, and link an
+   [Android phone](#android) with a one-time code. Install the Mac CLI from
    **Settings → Agents → Command Line Tool** to make the library available to agents.
 
 Accessibility permission is needed for cross-app insertion on Mac; library management
@@ -601,24 +608,31 @@ shows essentials first; hold Option for the full reference.
 
 </details>
 
-## Android and Snippets Cloud
+## Android
 
-The Android app is a beta. Its signed APK is among the
-[releases](https://github.com/wowlocal/snippets/releases) as **Snippets for Android**;
-the source is in [`snippets-android/`](snippets-android/README.md), in Kotlin and Compose.
+Download the signed APK from the
+[Snippets for Android releases](https://github.com/wowlocal/snippets/releases?q=%22Snippets+for+Android%22&expanded=true)
+and allow your browser to install apps. It needs Android 9 or later and runs on phones and
+tablets. The source is in [`snippets-android/`](snippets-android/README.md), in Kotlin and Compose.
 
 It has the library, the editor, secure snippets, encrypted backups, and the **Insert
 Snippet** text action, which replaces selected text in a compatible app or copies when the
 selection is read-only. It syncs with an existing iCloud library or through your own Git
-repository. For iCloud you sign in on Apple's web page and enter a one-time code from a
-Mac, iPhone or iPad that already syncs; accounts with Advanced Data Protection cannot be
-used. There is no system-wide keyword expansion, custom keyboard or Accessibility service.
+repository. There is no system-wide keyword expansion, custom keyboard or Accessibility service.
+
+To link an iCloud library, sign in on Apple's web page on the phone, then choose
+**Add an Android Phone…** in the sync settings of a Mac (1.4.9 or later), iPhone or iPad
+(1.3.126 or later) that already syncs, and scan or type its one-time code. Accounts with
+Advanced Data Protection cannot be used: Apple closes them to web access. iCloud sync on
+Android is new, so export a backup before you link a library you depend on.
+
+## Snippets Cloud
 
 **Snippets Cloud** is implemented in source and switched off in every normal build. Its
 account and sync controls require explicit internal build configuration; the hosted service
 is not publicly launched.
 
-The alternative **Snippets Cloud** implementation includes:
+The implementation includes:
 
 - Native sign-in on Apple, Android and Linux with a server-generated account key (no email),
   or by approval from an already signed-in device without typing the key, with rotating
@@ -641,7 +655,7 @@ guide](docs/android/IMPLEMENTATION.md) and [server documentation](server/README.
 |---|---|---|
 | Mac | macOS 14.0 (Sonoma); iCloud sync needs macOS 15, Git sync works on 14 | AppKit |
 | iPhone and iPad | iOS / iPadOS 26.0 | UIKit, one universal app |
-| Android beta | Android 9 / API 28 | Kotlin and Compose |
+| Android | Android 9 / API 28 | Kotlin and Compose |
 
 Open `Snippets.xcodeproj` in Xcode, select **Snippets** or **Snippets iOS**, choose a
 destination, and build. iOS requires an Xcode version with the iOS 26 SDK. The iOS
@@ -684,7 +698,9 @@ the project does not require publishing a release.
 | `snippets/Core/`, `snippets/Sync/`, `snippets/Vault/`, `snippets/SnippetStore.swift` | Model, storage, crypto, merge, sync, and vault logic, with platform boundaries |
 | `snippets-cli/` | Mac CLI and app-mediated secure reveal |
 | `CorePackage/` | Foundation-only shared-core test overlay |
-| `app/`, `AndroidCorePackage/` | Compose Android app and shared Swift/JNI core |
+| `snippets-android/` | Android app: Kotlin core and Compose interface |
+| `snippets-linux/` | Rust and GTK desktop app and CLI for Linux |
+| `app/`, `AndroidCorePackage/` | Earlier Android prototype on a shared Swift/JNI core, replaced by `snippets-android/` |
 | `server/`, `api/` | Go sync service and HTTP protocol |
 | `Tests/`, `snippets-ios-tests/`, `snippets-ios-uitests/`, `snippets-cross-platform-tests/` | Core, app, UI, and cross-platform checks |
 | `scripts/`, `Distribution/` | Build, install, verification, diagnostics, and release tooling |

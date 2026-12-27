@@ -52,7 +52,7 @@ the machine that holds the signing key:
 
 ```sh
 ../scripts/release-android.sh --build      # signed APK in ~/.local/share/snippets/releases/android
-../scripts/release-android.sh --publish    # tag android/v<version> and a GitHub pre-release
+../scripts/release-android.sh --publish    # tag android/v<version> and a GitHub release
 ```
 
 Try that APK before you publish it: only there R8 has run (`docs/PLAN.md`, "Before each release").
