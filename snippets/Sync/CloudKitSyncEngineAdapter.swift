@@ -70,6 +70,17 @@ nonisolated enum CloudKitSentResult: Equatable, Sendable {
     }
 }
 
+private nonisolated extension SyncTransportFailure {
+    /// The server could not be asked now, but nothing speaks against applying records
+    /// this device already holds.
+    var leavesInboxUsable: Bool {
+        switch self {
+        case .unreachable, .rejected(.rateLimited): true
+        default: false
+        }
+    }
+}
+
 private nonisolated extension SyncSubmitResult {
     /// The server stored this write, or answered with the value it holds instead.
     var provesServerMovedOn: Bool {
@@ -136,7 +147,12 @@ nonisolated protocol CloudKitSyncDriving: AnyObject, Sendable {
     /// driver. Fakes use it to model the same reentrancy fence deterministically.
     func waitForEventHandlerReturn() async
     func sendChanges() async throws
+    /// Lets CKSyncEngine fetch what it already believes has changed. It learns that only
+    /// from a push, so this alone does not ask the server; `requestZoneChanges` does.
     func fetchChanges() async throws
+    /// One page of the zone's change feed straight from the server. It must not create
+    /// a missing zone. Throws only mapped transient or policy failures.
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply
     /// Deterministic concurrency seam after the adapter freezes a fetch reply snapshot.
     /// Production drivers use the no-op default; strict fakes can deliver an automatic
     /// callback here to prove that a later generation cannot leak into the frozen reply.
@@ -171,6 +187,9 @@ nonisolated extension CloudKitSyncDriving {
 @available(macOS 15.0, *)
 nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked Sendable {
     static let antiEntropyInterval: TimeInterval = 24 * 60 * 60
+    /// A CKSyncEngine fetch or send that overlaps a direct request makes their order
+    /// unknown, so the request is repeated this often before the round is retried later.
+    private static let maximumFetchAttempts = 3
 
     let identifier = "icloud"
     let supportsPush = true
@@ -183,6 +202,7 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
     private let retrySleeper: @Sendable (TimeInterval) async throws -> Void
     private let now: @Sendable () -> Date
     private let fullResyncInterval: TimeInterval
+    private let verifyScope: @Sendable () async throws -> Void
     private let state: State
     private let eventReceiver: CloudKitSyncAdapterEventReceiver
     private let eventContinuation: AsyncStream<SyncTransportEvent>.Continuation
@@ -204,6 +224,7 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         driver: any CloudKitSyncDriving,
         now: @escaping @Sendable () -> Date = Date.init,
         fullResyncInterval: TimeInterval = CloudKitSyncTransportAdapter.antiEntropyInterval,
+        verifyScope: @escaping @Sendable () async throws -> Void = {},
         retrySleeper: @escaping @Sendable (TimeInterval) async throws -> Void = { delay in
             let bounded = min(max(delay.isFinite ? delay : 5, 0.1), 6 * 60 * 60)
             try await Task.sleep(nanoseconds: UInt64(bounded * 1_000_000_000))
@@ -214,6 +235,7 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         self.driver = driver
         self.now = now
         self.fullResyncInterval = fullResyncInterval
+        self.verifyScope = verifyScope
         self.retrySleeper = retrySleeper
         let eventReceiver = CloudKitSyncAdapterEventReceiver()
         self.eventReceiver = eventReceiver
@@ -243,7 +265,8 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
             accountIdentity: accountIdentity,
             checkpointStore: checkpointStore,
             durableSerialization: initialCheckpoint.serialization,
-            schedulerFetchIsFullResync: initialCheckpoint.fullResyncInProgress)
+            schedulerFetchIsFullResync: initialCheckpoint.fullResyncInProgress,
+            now: now)
 
         var continuation: AsyncStream<SyncTransportEvent>.Continuation!
         events = AsyncStream(bufferingPolicy: .unbounded) { continuation = $0 }
@@ -358,12 +381,26 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
             }
         }
 
-        if !checkpoint.generations.isEmpty,
-           checkpoint.generations.allSatisfy(\.isReadyForCore) {
-            return makeFetch(
-                checkpoint,
-                isFullResync: cursorRequiresFullResync
-                    || checkpoint.generations.contains(where: \.isFullResync))
+        let hasDurableInbox = !checkpoint.generations.isEmpty
+            && checkpoint.generations.allSatisfy(\.isReadyForCore)
+        if hasDurableInbox, state.isFirstReply(from: checkpoint) {
+            // Records already on this device never wait for the network. If the server
+            // was not asked just now, another round does that after this one.
+            if !state.engineAnsweredRecently { eventContinuation.yield(.changesAvailable) }
+            return makeFetch(checkpoint, isFullResync: cursorRequiresFullResync)
+        }
+        if hasDurableInbox {
+            // Core saw this inbox before and could not use all of it, for example while
+            // a secure snippet waits for its vault. That must not hide newer changes.
+            let reply: CloudKitSyncCheckpoint
+            do {
+                reply = try await fetchThroughDriver()
+            } catch let failure as SyncTransportFailure where failure.leavesInboxUsable {
+                try Task.checkCancellation()
+                try state.requireUsable()
+                reply = try self.checkpoint()
+            }
+            return makeFetch(reply, isFullResync: cursorRequiresFullResync)
         }
 
         // This reset repairs a suspicious standalone state update and provides a
@@ -387,13 +424,16 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         }
 
         let isFullResync = checkpoint.fullResyncInProgress
+        return makeFetch(try await fetchThroughDriver(), isFullResync: isFullResync)
+    }
 
+    /// Runs one explicit fetch and returns the checkpoint it verified as complete.
+    private func fetchThroughDriver() async throws -> CloudKitSyncCheckpoint {
         var replyCheckpoint: CloudKitSyncCheckpoint?
         state.beginManualFetch()
         do {
             try await prepareDriver()
-            try await driver.fetchChanges()
-            try await performPendingDriverRestartIfNeeded()
+            try await fetchFromServer()
             try state.finishManualFetch()
             try state.consumeOperationFailure()
             let settled = try self.checkpoint()
@@ -445,7 +485,146 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         // Return exactly the snapshot whose ready prefix was checked above. An
         // automatic callback may atomically append another sealed generation after
         // that check, but it belongs to the next reply and cannot advance this cursor.
-        return makeFetch(replyCheckpoint, isFullResync: isFullResync)
+        return replyCheckpoint
+    }
+
+    /// Asks the server for changes, every time.
+    ///
+    /// CKSyncEngine goes first: it owns the initial and the daily full scan, and it takes
+    /// whatever a push told it about. It makes no request at all when it believes that
+    /// nothing changed, so a missed push would stay missed. The zone is therefore also
+    /// asked directly, unless CKSyncEngine has only just brought its changes.
+    private func fetchFromServer() async throws {
+        for _ in 0..<Self.maximumFetchAttempts {
+            try await driver.fetchChanges()
+            try await performPendingDriverRestartIfNeeded()
+            try state.consumeOperationFailure()
+
+            let settled = try checkpoint()
+            // Until a scan from nil is complete the zone's content comes from it alone.
+            // An unfinished fetch is reported by the caller.
+            guard settled.serialization != nil, !settled.fullResyncInProgress,
+                  settled.generations.allSatisfy(\.isReadyForCore),
+                  !state.hasIncompleteFetch else { return }
+            let token = checkpointStore.zoneChangeToken(for: accountIdentity)
+            if token != nil, state.engineAnsweredRecently { return }
+            if try await requestZoneChanges(since: token) { return }
+        }
+        throw SyncTransportFailure.unreachable(
+            detail: "CloudKit's own sync kept overlapping the request for changes")
+    }
+
+    /// Reads the zone's change feed from `storedToken` to its end and stores the result
+    /// as one generation. Nothing is durable before the last page, so an interruption
+    /// anywhere only makes the server send the same changes again.
+    ///
+    /// Returns false when CKSyncEngine worked at the same time. Which of the two answers
+    /// is newer is then unknown, and an older copy must never follow a newer one into
+    /// the inbox, so this answer is dropped and the caller asks again.
+    private func requestZoneChanges(since storedToken: Data?) async throws -> Bool {
+        guard let start = try state.beginZoneRequest() else { return false }
+        defer { state.endZoneRequest() }
+
+        var token = storedToken
+        var isFullResync = storedToken == nil
+        var restarted = false
+        var latest: [UUID: WireRecord] = [:]
+        while true {
+            let reply: CloudKitZoneChangesReply
+            do {
+                reply = try await driver.requestZoneChanges(since: token)
+            } catch {
+                try Task.checkCancellation()
+                if state.engineWorked(since: start) { return false }
+                throw error
+            }
+            try Task.checkCancellation()
+
+            switch reply {
+            case .page(let page):
+                if state.engineWorked(since: start) { return false }
+                for record in page.records { latest[record.id] = record }
+                guard page.moreComing else {
+                    return try await storeZoneChanges(
+                        latest.values.sorted { $0.id.uuidString < $1.id.uuidString },
+                        token: page.token,
+                        replacing: storedToken,
+                        isFullResync: isFullResync,
+                        start: start)
+                }
+                guard page.token != token else {
+                    throw SyncTransportFailure.unreachable(
+                        detail: "CloudKit's change feed did not advance")
+                }
+                token = page.token
+            case .tokenExpired:
+                guard token != nil, !restarted else {
+                    throw SyncTransportFailure.unreachable(
+                        detail: "CloudKit kept refusing its own change token")
+                }
+                restarted = true
+                token = nil
+                isFullResync = true
+                latest.removeAll()
+            case .remoteDataLoss(let reason):
+                throw await stopped(by: .remoteDataLoss(reason))
+            case .unusable(let failure):
+                throw await stopped(by: .operationFailed(failure))
+            }
+        }
+    }
+
+    private func storeZoneChanges(
+        _ records: [WireRecord],
+        token: Data,
+        replacing storedToken: Data?,
+        isFullResync: Bool,
+        start: State.ZoneRequestStart
+    ) async throws -> Bool {
+        var storedCount = 0
+        if !records.isEmpty || token != storedToken {
+            // Unlike CKSyncEngine, a direct request is not bound to an account: after a
+            // switch it reads the new one. Prove the scope before keeping anything.
+            try await verifyScope()
+            let stored: Int??
+            do {
+                stored = try lifecycle.performIfActive {
+                    try state.storeZoneChanges(
+                        records, token: token, isFullResync: isFullResync, start: start)
+                }
+            } catch let failure as SyncTransportFailure {
+                throw failure
+            } catch {
+                throw await stopped(by: .operationFailed(.rejected(.permanent(
+                    detail: "the CloudKit scheduler checkpoint could not be persisted"))))
+            }
+            guard let stored else {
+                throw SyncTransportFailure.unreachable(
+                    detail: "the CloudKit transport has stopped")
+            }
+            guard let count = stored else { return false }
+            storedCount = count
+        }
+        Diagnostics.record(.cloudKitSyncEvent(
+            kind: .zoneRequest,
+            recordCount: storedCount,
+            fetchDepth: 0,
+            submitActive: false,
+            fullResync: isFullResync,
+            generationSealed: storedCount > 0))
+        return true
+    }
+
+    /// Sends a terminal answer through the path CKSyncEngine's own events take, so both
+    /// end in the same halt, and returns the failure to throw.
+    private func stopped(by event: CloudKitSyncDriverEvent) async -> any Error {
+        await consumeDriverEvent(event)
+        do {
+            try state.requireUsable()
+        } catch {
+            return error
+        }
+        return SyncTransportFailure.unreachable(detail: "the CloudKit transport has stopped")
     }
 
     /// Retires the old scheduler epoch before clearing its watermark. A callback that
@@ -476,7 +655,8 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
 
         try checkpointStore.reset(
             for: accountIdentity,
-            allowsZoneBootstrap: false)
+            allowsZoneBootstrap: false,
+            keepsZoneToken: reason == .antiEntropy)
         do {
             try restartDriverIfActive(from: nil, isFullResync: true)
         } catch {
@@ -587,8 +767,7 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
 
         state.beginManualFetch()
         do {
-            try await driver.fetchChanges()
-            try await performPendingDriverRestartIfNeeded()
+            try await fetchFromServer()
             try state.finishManualFetch()
             try state.consumeOperationFailure()
         } catch {
@@ -783,6 +962,7 @@ nonisolated final class CloudKitSyncTransportAdapter: SyncTransport, @unchecked 
         _ checkpoint: CloudKitSyncCheckpoint,
         isFullResync: Bool
     ) -> SyncFetch {
+        state.noteReply(from: checkpoint)
         let visibleGenerations = Array(
             checkpoint.generations.prefix(while: \.isReadyForCore))
         let records = visibleGenerations.flatMap(\.records)
@@ -885,10 +1065,14 @@ nonisolated final class CloudKitAdapterLifecycleGate: @unchecked Sendable {
 
     @discardableResult
     func restartIfActive(_ restart: () throws -> Void) rethrows -> Bool {
+        try performIfActive(restart) != nil
+    }
+
+    /// Runs `body` only while the adapter is active; `stop()` waits until it returned.
+    func performIfActive<T>(_ body: () throws -> T) rethrows -> T? {
         try lock.withLock {
-            guard active.load(ordering: .relaxed) else { return false }
-            try restart()
-            return true
+            guard active.load(ordering: .relaxed) else { return nil }
+            return try body()
         }
     }
 }
@@ -1040,8 +1224,19 @@ private nonisolated final class State: @unchecked Sendable {
         var isFullResync: Bool
     }
 
+    /// How long a finished CKSyncEngine fetch that delivered records also counts as an
+    /// answer to an explicit fetch. It covers the round that fetch itself wakes.
+    static let engineAnswerLifetime: TimeInterval = 10
+
+    /// What the scheduler had done when a direct zone request began.
+    struct ZoneRequestStart: Equatable {
+        var schedulerActivity: UInt64
+        var submissionID: UInt64
+    }
+
     private struct FetchStage {
         var activeFetchCount = 1
+        var deliveredRecords = false
         var hasDurableStateAfterLatestRecords = false
         var isFullResync: Bool
     }
@@ -1075,17 +1270,33 @@ private nonisolated final class State: @unchecked Sendable {
     private var lastSubmissionID: UInt64 = 0
     /// Per record, the generation this device's last answered write was conditioned on.
     /// The server has left it for good, so a page delivering it late is obsolete.
+    ///
+    /// The same holds for a write that was handed out and never answered: Core has the
+    /// value it was conditioned on, and hearing it again would make Core give up the
+    /// frozen offer while that write can still commit.
     private var replacedGenerations: [UUID: SyncRecordVersion] = [:]
+    /// Per record, the newest generation that reached the inbox incrementally or that
+    /// this device's own accepted write created. Memory only: without it records repeat.
+    private var knownGenerations: [UUID: SyncRecordVersion] = [:]
+    /// Counts everything that could make a concurrent direct answer older or newer than
+    /// what CKSyncEngine delivers.
+    private var schedulerActivity: UInt64 = 0
+    private var zoneRequestActive = false
+    private var engineAnsweredAt: Date?
+    private var lastReply: (epoch: UUID, throughSequence: UInt64)?
     private var pendingRestart: RestartRequest?
     private var durableSerialization: Data?
     private var schedulerFetchIsFullResync: Bool
+    private let now: @Sendable () -> Date
 
     init(
         accountIdentity: SyncAccountIdentity,
         checkpointStore: CloudKitSyncCheckpointStore,
         durableSerialization: Data?,
-        schedulerFetchIsFullResync: Bool
+        schedulerFetchIsFullResync: Bool,
+        now: @escaping @Sendable () -> Date
     ) {
+        self.now = now
         self.accountIdentity = accountIdentity
         self.checkpointStore = checkpointStore
         self.durableSerialization = durableSerialization
@@ -1125,6 +1336,81 @@ private nonisolated final class State: @unchecked Sendable {
 
     func recordCallbackFailure(_ failure: SyncTransportFailure) -> HandleOutcome {
         lock.withLock { recordFailureUnlocked(failure) }
+    }
+
+    /// CKSyncEngine's fetch asked the server and finished a moment ago. An empty fetch
+    /// is no proof, because it also ends that way without any request.
+    var engineAnsweredRecently: Bool {
+        lock.withLock {
+            guard let engineAnsweredAt else { return false }
+            let age = now().timeIntervalSince(engineAnsweredAt)
+            return age >= 0 && age <= Self.engineAnswerLifetime
+        }
+    }
+
+    func noteReply(from checkpoint: CloudKitSyncCheckpoint) {
+        guard let throughSequence = checkpoint.readyThroughSequence else { return }
+        lock.withLock { lastReply = (checkpoint.epoch, throughSequence) }
+    }
+
+    /// False once a reply has already carried everything that is ready.
+    func isFirstReply(from checkpoint: CloudKitSyncCheckpoint) -> Bool {
+        lock.withLock {
+            guard let lastReply, lastReply.epoch == checkpoint.epoch,
+                  let throughSequence = checkpoint.readyThroughSequence else { return true }
+            return throughSequence > lastReply.throughSequence
+        }
+    }
+
+    /// Nil while CKSyncEngine is fetching or a submission is open.
+    func beginZoneRequest() throws -> ZoneRequestStart? {
+        try lock.withLock {
+            try requireUsable()
+            guard !zoneRequestActive else {
+                throw SyncTransportFailure.unreachable(
+                    detail: "a CloudKit fetch is already in progress")
+            }
+            guard fetchStage == nil, pendingInbound.isEmpty, submitLease == nil else {
+                return nil
+            }
+            zoneRequestActive = true
+            return ZoneRequestStart(
+                schedulerActivity: schedulerActivity, submissionID: lastSubmissionID)
+        }
+    }
+
+    func endZoneRequest() {
+        lock.withLock { zoneRequestActive = false }
+    }
+
+    func engineWorked(since start: ZoneRequestStart) -> Bool {
+        lock.withLock {
+            schedulerActivity != start.schedulerActivity
+                || lastSubmissionID != start.submissionID
+        }
+    }
+
+    /// Returns how many records were stored, or nil when the answer may not be used.
+    func storeZoneChanges(
+        _ records: [WireRecord],
+        token: Data,
+        isFullResync: Bool,
+        start: ZoneRequestStart
+    ) throws -> Int? {
+        try lock.withLock {
+            try requireUsable()
+            guard !engineWorked(since: start) else { return nil }
+            let news = records.filter { !isReplaced($0) && !isKnown($0) }
+            guard let stored = try checkpointStore.sealZoneChanges(
+                records: news,
+                token: token,
+                isFullResync: isFullResync,
+                for: accountIdentity,
+                isSameGeneration: CloudKitRecordVersion.isSameGeneration)
+            else { return nil }
+            if !isFullResync { noteKnown(stored) }
+            return stored.count
+        }
     }
 
     func beginManualFetch() {
@@ -1184,6 +1470,8 @@ private nonisolated final class State: @unchecked Sendable {
             schedulerFetchIsFullResync = isFullResync
             fetchStage = nil
             pendingInbound = PendingInbound()
+            schedulerActivity &+= 1
+            engineAnsweredAt = nil
         }
     }
 
@@ -1195,6 +1483,8 @@ private nonisolated final class State: @unchecked Sendable {
                     detail: "a CloudKit submission is already in progress")
             }
             lastSubmissionID &+= 1
+            // The following fetch has to show what became of this submission.
+            engineAnsweredAt = nil
             submitLease = SubmitLease(id: lastSubmissionID, records: records)
         }
     }
@@ -1233,9 +1523,19 @@ private nonisolated final class State: @unchecked Sendable {
                     return SyncSubmitResult(id: offered.id, outcome: .rejected(unanswered))
                 }
             }
-            let answered = Set(results.lazy.filter(\.provesServerMovedOn).map(\.id))
-            for offered in lease.records where answered.contains(offered.id) {
-                replacedGenerations[offered.id] = offered.recordVersion
+            for (offered, result) in zip(lease.records, results) {
+                let isUnanswered = lease.handedOutIDs.contains(offered.id)
+                    && lease.results[offered.id] == nil
+                if result.provesServerMovedOn || isUnanswered {
+                    replacedGenerations[offered.id] = offered.recordVersion
+                }
+                switch result.outcome {
+                case .accepted(_, let version): knownGenerations[offered.id] = version
+                // Core waits for exactly this value, so it has to be delivered again.
+                case .rejected(.conflict(remote: nil)) where !isUnanswered:
+                    knownGenerations[offered.id] = nil
+                case .rejected: break
+                }
             }
             return results
         }
@@ -1245,6 +1545,26 @@ private nonisolated final class State: @unchecked Sendable {
         guard let replaced = replacedGenerations[record.id],
               let version = record.recordVersion else { return false }
         return CloudKitRecordVersion.isSameGeneration(version, replaced)
+    }
+
+    private func isKnown(_ record: WireRecord) -> Bool {
+        guard let known = knownGenerations[record.id],
+              let version = record.recordVersion else { return false }
+        return CloudKitRecordVersion.isSameGeneration(version, known)
+    }
+
+    /// The last guard against a stale copy, should CKSyncEngine deliver one outside its
+    /// documented event order. A wrong clock could drop a new record here, but only from
+    /// CKSyncEngine's page: the direct request reports it again and is never judged by
+    /// date.
+    private func isOlderThanKnown(_ record: WireRecord) -> Bool {
+        guard let known = knownGenerations[record.id],
+              let version = record.recordVersion else { return false }
+        return CloudKitRecordVersion.isOlder(version, than: known)
+    }
+
+    private func noteKnown(_ records: [WireRecord]) {
+        for record in records { knownGenerations[record.id] = record.recordVersion }
     }
 
     func nextBatch(
@@ -1314,6 +1634,7 @@ private nonisolated final class State: @unchecked Sendable {
 
         switch event {
         case .willFetch:
+            schedulerActivity &+= 1
             if var stage = fetchStage {
                 stage.activeFetchCount += 1
                 stage.isFullResync = stage.isFullResync || schedulerFetchIsFullResync
@@ -1331,6 +1652,8 @@ private nonisolated final class State: @unchecked Sendable {
                 throw SyncTransportFailure.rejected(.permanent(
                     detail: "CloudKit delivered an invalid physical deletion count"))
             }
+            schedulerActivity &+= 1
+            if !records.isEmpty { fetchStage?.deliveredRecords = true }
             pendingInbound.records.append(contentsOf: records)
             pendingInbound.physicalDeletionCount += deletionCount
             pendingInbound.isFullResync = pendingInbound.isFullResync
@@ -1348,7 +1671,10 @@ private nonisolated final class State: @unchecked Sendable {
 
         case .stateUpdate(let serialization):
             var sealed = pendingInbound
-            sealed.records.removeAll(where: isReplaced)
+            let isSnapshot = sealed.isFullResync
+            sealed.records.removeAll {
+                isReplaced($0) || (!isSnapshot && isOlderThanKnown($0))
+            }
             let fetchDepth = fetchStage?.activeFetchCount ?? 0
             let stateUpdateIsFullResync = sealed.isFullResync
                 || fetchStage?.isFullResync == true
@@ -1360,6 +1686,7 @@ private nonisolated final class State: @unchecked Sendable {
                 for: accountIdentity)
             durableSerialization = serialization
             pendingInbound = PendingInbound()
+            if !sealed.isFullResync { noteKnown(sealed.records) }
             var publishedGeneration = false
             if var stage = fetchStage {
                 stage.hasDurableStateAfterLatestRecords = true
@@ -1382,6 +1709,9 @@ private nonisolated final class State: @unchecked Sendable {
             stage.activeFetchCount -= 1
             let didFetchWasFullResync = stage.isFullResync
             let didFetchDepth = stage.activeFetchCount
+            if stage.activeFetchCount == 0, stage.deliveredRecords {
+                engineAnsweredAt = now()
+            }
             if stage.activeFetchCount == 0,
                !stage.hasDurableStateAfterLatestRecords,
                pendingInbound.isEmpty {

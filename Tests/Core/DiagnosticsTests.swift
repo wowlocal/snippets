@@ -611,6 +611,7 @@ struct DiagnosticsTests {
         ])
         #expect(eventFields["kind"] as? String == "state_update")
         #expect(eventFields["record_count"] as? Int == 3)
+        #expect(DiagnosticCloudSyncEventKind.zoneRequest.rawValue == "zone_request")
 
         let schedulerObject = try #require(
             JSONSerialization.jsonObject(with: schedulerRecord.jsonLine()) as? [String: Any])

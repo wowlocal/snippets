@@ -306,6 +306,8 @@ nonisolated enum DiagnosticCloudSyncEventKind: String, Codable, Sendable {
     case didFetch = "did_fetch"
     case sentRecords = "sent_records"
     case didSend = "did_send"
+    /// The app asked the zone itself. Its record count is what CKSyncEngine had missed.
+    case zoneRequest = "zone_request"
 }
 
 nonisolated enum DiagnosticCloudSchedulerAction: String, Codable, Sendable {

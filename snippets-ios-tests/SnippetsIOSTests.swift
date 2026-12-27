@@ -1714,6 +1714,16 @@ final class SnippetsIOSTests: XCTestCase {
             synchronous: true)
         service?.emit(
             .cloudKitSyncEvent(
+                kind: .zoneRequest,
+                recordCount: 1,
+                fetchDepth: 0,
+                submitActive: false,
+                fullResync: false,
+                generationSealed: true),
+            level: .info,
+            synchronous: true)
+        service?.emit(
+            .cloudKitSyncEvent(
                 kind: .stateUpdate,
                 recordCount: 2,
                 fetchDepth: 1,
@@ -1764,6 +1774,7 @@ final class SnippetsIOSTests: XCTestCase {
         XCTAssertTrue(export.contains("\"ax_error_code\":-25205"))
         XCTAssertTrue(export.contains("\"reason\":\"store_refresh_remote_sync\""))
         XCTAssertTrue(export.contains("\"event\":\"cloudkit_sync_event\""))
+        XCTAssertTrue(export.contains("\"kind\":\"zone_request\""))
         XCTAssertTrue(export.contains("\"generation_sealed\":true"))
         XCTAssertTrue(export.contains("\"event\":\"cloudkit_scheduler_transition\""))
         XCTAssertTrue(export.contains("\"reason\":\"checkpoint_repair\""))

@@ -17,7 +17,8 @@ nonisolated final class CloudKitTransport: SyncTransport, @unchecked Sendable {
     let supportsPush = true
 
     /// Remote notifications are primary. This is only a very infrequent missed-push
-    /// safety check; the old two-minute polling loop is intentionally gone.
+    /// safety check; the old two-minute polling loop is intentionally gone. Every round,
+    /// this one included, asks the server itself (`CloudKitSyncTransportAdapter`).
     let pollInterval: TimeInterval = 6 * 60 * 60
 
     let events: AsyncStream<SyncTransportEvent>
@@ -466,7 +467,11 @@ nonisolated final class CloudKitTransport: SyncTransport, @unchecked Sendable {
         let created = try CloudKitSyncTransportAdapter(
             accountIdentity: identity,
             checkpointStore: checkpointStore,
-            driver: driver)
+            driver: driver,
+            verifyScope: { [weak self] in
+                guard let self else { throw CancellationError() }
+                try await self.verifyAccountIdentity(identity)
+            })
 
         // Scope invalidation and competing creation are both excluded by
         // adapterCreationLock, so a successfully started adapter is installed exactly

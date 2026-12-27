@@ -281,6 +281,41 @@ private nonisolated enum CloudKitSyncCheckpointCodingFailure: Error {
     case unsupportedSchema
 }
 
+/// The app's own `CKServerChangeToken` for the zone, kept beside the checkpoint.
+///
+/// It would be a checkpoint field, but every released app refuses a checkpoint with an
+/// unknown field or a newer schema and stops for review, so a downgrade would halt sync.
+/// A second file does not. To make two files as safe as one, the token names the
+/// checkpoint it belongs to and is ignored unless that exact lineage is on disk and
+/// already holds the generations the token covers. A token that is behind, missing or
+/// ignored only makes the server repeat records.
+private nonisolated struct CloudKitZoneToken: Codable {
+    static let currentSchemaVersion = 1
+
+    var schemaVersion = Self.currentSchemaVersion
+    var accountIdentity: SyncAccountIdentity
+    /// Every reset gives the checkpoint a new epoch, which retires the token with it.
+    var epoch: UUID
+    /// `nextSequence` of the checkpoint that made this token's records durable.
+    var nextSequence: UInt64
+    var token: Data
+
+    init(token: Data, checkpoint: CloudKitSyncCheckpoint) {
+        accountIdentity = checkpoint.accountIdentity
+        epoch = checkpoint.epoch
+        nextSequence = checkpoint.nextSequence
+        self.token = token
+    }
+
+    func belongs(to checkpoint: CloudKitSyncCheckpoint) -> Bool {
+        schemaVersion == Self.currentSchemaVersion
+            && accountIdentity == checkpoint.accountIdentity
+            && epoch == checkpoint.epoch
+            && nextSequence <= checkpoint.nextSequence
+            && !token.isEmpty
+    }
+}
+
 /// Cursor returned to Core only after the corresponding encrypted inbox exists.
 nonisolated struct CloudKitSyncCursor: Codable, Equatable, Sendable {
     private static let prefix = "cksync-inbox-v1:"
@@ -322,6 +357,7 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
     }
 
     private let url: URL
+    private let zoneTokenURL: URL
     private let temporaryDirectory: URL
     private let cryptor: any CloudKitSyncCheckpointCrypting
     private let applyFileProtection: @Sendable (URL) throws -> Void
@@ -330,6 +366,7 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
 
     init(
         url: URL = SnippetStorageLocations.cloudKitSyncCheckpointFileURL,
+        zoneTokenURL: URL? = nil,
         temporaryDirectory: URL = SnippetStorageLocations.tmpFolderURL,
         cryptor: any CloudKitSyncCheckpointCrypting = LocalCloudKitSyncCheckpointCryptor(),
         now: @escaping @Sendable () -> Date = Date.init,
@@ -344,6 +381,10 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
         }
     ) {
         self.url = url
+        self.zoneTokenURL = zoneTokenURL ?? url.deletingLastPathComponent()
+            .appendingPathComponent(
+                SnippetStorageLocations.cloudKitZoneTokenFileURL.lastPathComponent,
+                isDirectory: false)
         self.temporaryDirectory = temporaryDirectory
         self.cryptor = cryptor
         self.now = now
@@ -366,6 +407,14 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
             var checkpoint = try checkpointForMutation(accountIdentity)
             checkpoint.serialization = serialization
             checkpoint.fullResyncInProgress = false
+            try write(checkpoint)
+        }
+    }
+
+    func stampFullResync(at date: Date, for accountIdentity: SyncAccountIdentity) throws {
+        try lock.withLock {
+            var checkpoint = try checkpointForMutation(accountIdentity)
+            checkpoint.lastFullResyncAt = date
             try write(checkpoint)
         }
     }
@@ -456,6 +505,61 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
             }
             try write(checkpoint)
             return generation
+        }
+    }
+
+    /// The token to continue the zone's change feed from; nil means from the beginning.
+    func zoneChangeToken(for accountIdentity: SyncAccountIdentity) -> Data? {
+        lock.withLock {
+            guard case .loaded(let checkpoint) = loadUnlocked(for: accountIdentity)
+            else { return nil }
+            return zoneTokenUnlocked(for: checkpoint)
+        }
+    }
+
+    /// Makes a complete answer to a direct zone request durable: the records first, as
+    /// one published generation, and only then the token which covers them.
+    ///
+    /// Returns the records it stored, or nil without storing anything while the inbox
+    /// still has pages of an unfinished CKSyncEngine fetch. `isSameGeneration` drops
+    /// what the inbox already holds as the newest value of that record.
+    func sealZoneChanges(
+        records: [WireRecord],
+        token: Data,
+        isFullResync: Bool,
+        for accountIdentity: SyncAccountIdentity,
+        isSameGeneration: (SyncRecordVersion, SyncRecordVersion) -> Bool
+    ) throws -> [WireRecord]? {
+        try lock.withLock {
+            guard !token.isEmpty else { throw Failure.unreadable }
+            var checkpoint = try checkpointForMutation(accountIdentity)
+            guard let serialization = checkpoint.serialization,
+                  checkpoint.generations.allSatisfy(\.isReadyForCore) else { return nil }
+
+            var newestVersion: [UUID: SyncRecordVersion] = [:]
+            for record in checkpoint.generations.flatMap(\.records) {
+                newestVersion[record.id] = record.recordVersion
+            }
+            let missing = records.filter { record in
+                guard let held = newestVersion[record.id],
+                      let version = record.recordVersion else { return true }
+                return !isSameGeneration(held, version)
+            }
+            if !missing.isEmpty {
+                checkpoint.generations.append(CloudKitSyncCheckpoint.Generation(
+                    sequence: checkpoint.nextSequence,
+                    serialization: serialization,
+                    records: missing,
+                    physicalDeletionCount: 0,
+                    isFullResync: isFullResync))
+                checkpoint.nextSequence &+= 1
+                guard checkpoint.nextSequence != 0 else { throw Failure.unreadable }
+                try write(checkpoint)
+            }
+            if zoneTokenUnlocked(for: checkpoint) != token {
+                writeZoneToken(token, for: checkpoint)
+            }
+            return missing
         }
     }
 
@@ -578,14 +682,24 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
     /// Replaces scheduler ancestry while retaining whether zone creation is authorized.
     /// Account migration is the only reviewed reset that may pass `true`; same-account
     /// repair and local crypto maintenance must always pass `false`.
+    ///
+    /// Only the daily resync passes `keepsZoneToken`: its scope is unchanged and
+    /// CKSyncEngine rereads everything, so the direct request need not do so as well.
     func reset(
         for accountIdentity: SyncAccountIdentity,
-        allowsZoneBootstrap: Bool
+        allowsZoneBootstrap: Bool,
+        keepsZoneToken: Bool = false
     ) throws {
         try lock.withLock {
-            try write(CloudKitSyncCheckpoint(
+            var token: Data?
+            if keepsZoneToken, case .loaded(let old) = loadUnlocked(for: accountIdentity) {
+                token = zoneTokenUnlocked(for: old)
+            }
+            let replacement = CloudKitSyncCheckpoint(
                 accountIdentity: accountIdentity,
-                allowsZoneBootstrap: allowsZoneBootstrap))
+                allowsZoneBootstrap: allowsZoneBootstrap)
+            try write(replacement)
+            if let token { writeZoneToken(token, for: replacement) }
         }
     }
 
@@ -632,7 +746,24 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
         }
     }
 
+    private func zoneTokenUnlocked(for checkpoint: CloudKitSyncCheckpoint) -> Data? {
+        guard let ciphertext = try? Data(contentsOf: zoneTokenURL),
+              let plaintext = try? cryptor.open(ciphertext),
+              let stored = try? JSONDecoder().decode(CloudKitZoneToken.self, from: plaintext),
+              stored.belongs(to: checkpoint) else { return nil }
+        return stored.token
+    }
+
+    /// A failure leaves the older token, which is safe, so it does not fail the fetch.
+    private func writeZoneToken(_ token: Data, for checkpoint: CloudKitSyncCheckpoint) {
+        try? write(CloudKitZoneToken(token: token, checkpoint: checkpoint), to: zoneTokenURL)
+    }
+
     private func write(_ checkpoint: CloudKitSyncCheckpoint) throws {
+        try write(checkpoint, to: url)
+    }
+
+    private func write(_ value: some Encodable, to url: URL) throws {
         let parent = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(
             at: parent,
@@ -656,7 +787,7 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let plaintext = try encoder.encode(checkpoint)
+        let plaintext = try encoder.encode(value)
         let ciphertext = try cryptor.seal(plaintext)
         try AtomicFileWriter.write(
             ciphertext,

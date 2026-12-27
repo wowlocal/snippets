@@ -2894,6 +2894,10 @@ private nonisolated final class FakeCloudKitSyncDriver: CloudKitSyncDriving, @un
 
     var onSend: (@Sendable () async throws -> Void)?
     var onFetch: (@Sendable () async throws -> Void)?
+    /// Answers a direct request. Without it the zone has no changes at all.
+    var onZoneRequest: (@Sendable (Data?) async throws -> CloudKitZoneChangesReply)?
+    private var zoneRequestsStorage: [Data?] = []
+    var zoneRequests: [Data?] { lock.withLock { zoneRequestsStorage } }
     var onFetchReplySnapshotValidated: (@Sendable () async -> Void)?
     var onCancel: (@Sendable () async -> Void)?
     var onRestart: (@Sendable () -> Void)?
@@ -2998,6 +3002,18 @@ private nonisolated final class FakeCloudKitSyncDriver: CloudKitSyncDriving, @un
             if callbackDepth > 0 { reentrantOperationsStorage.append(.fetchChanges) }
         }
         try await onFetch?()
+    }
+
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
+        lock.withLock {
+            zoneRequestsStorage.append(token)
+            if callbackDepth > 0 { reentrantOperationsStorage.append(.fetchChanges) }
+        }
+        guard let onZoneRequest else {
+            return .page(CloudKitZoneChangesPage(
+                records: [], token: token ?? Data("empty-zone".utf8), moreComing: false))
+        }
+        return try await onZoneRequest(token)
     }
 
     func fetchReplySnapshotValidated() async {
@@ -3184,6 +3200,10 @@ private nonisolated final class TransportReplacementDriver:
 
     func sendChanges() async throws {}
     func fetchChanges() async throws {}
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
+        .page(CloudKitZoneChangesPage(
+            records: [], token: token ?? Data("empty-zone".utf8), moreComing: false))
+    }
 
     func cancelOperations() async {
         if suspendsCancellation {

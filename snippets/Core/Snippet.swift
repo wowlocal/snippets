@@ -276,6 +276,12 @@ nonisolated enum SnippetStorageLocations {
         syncFolderURL.appendingPathComponent("cksync-checkpoint.bin", isDirectory: false)
     }
 
+    /// The app's own change token for the CloudKit zone. It belongs to the checkpoint
+    /// beside it, but released apps refuse a checkpoint with a field they do not know.
+    static var cloudKitZoneTokenFileURL: URL {
+        syncFolderURL.appendingPathComponent("cksync-zone-token.bin", isDirectory: false)
+    }
+
     /// The last envelope projected into the frozen local library files.
     ///
     /// Unlike `base.json`, this is the local side of the merge. It retains clocks,
