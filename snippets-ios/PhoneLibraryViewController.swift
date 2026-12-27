@@ -48,6 +48,8 @@ final class PhoneLibraryViewController: UIViewController {
     private var activeTagKeys = Set<String>()
     private var sections: [Section] = []
     private var syncObservation: UUID?
+    /// The search text the rows were last asked for.
+    private var requestedSearchText = ""
     private var pendingCoachingWorkItem: DispatchWorkItem?
     private var hasCompletedSync: Bool
     private let searchIndex = SnippetSearchIndex()
@@ -111,6 +113,8 @@ final class PhoneLibraryViewController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        // The editor covers the library now; an empty search has nothing to come back to.
+        if (searchController.searchBar.text ?? "").isEmpty { searchController.isActive = false }
         if navigationController?.isBeingDismissed == true, let syncObservation {
             environment.syncCoordinator.removeStateObserver(syncObservation)
             self.syncObservation = nil
@@ -124,6 +128,7 @@ final class PhoneLibraryViewController: UIViewController {
 
         let snippets = environment.store.snippetsSortedForDisplay()
         let searchText = searchController.searchBar.text ?? ""
+        requestedSearchText = searchText
         let matches: [Snippet]
         if SnippetSearchSnapshot.normalizedQuery(searchText).isEmpty {
             matches = SnippetSearchSnapshot.resultsForEmptySearch(
@@ -146,6 +151,7 @@ final class PhoneLibraryViewController: UIViewController {
 
         let snippets = environment.store.snippetsSortedForDisplay()
         let searchText = searchController.searchBar.text ?? ""
+        requestedSearchText = searchText
         guard !SnippetSearchSnapshot.normalizedQuery(searchText).isEmpty else {
             reload()
             return
@@ -185,7 +191,6 @@ final class PhoneLibraryViewController: UIViewController {
     /// search/filter flow (for example, after the user accepts an incoming share link).
     func clearActiveQuery() {
         searchController.searchBar.text = nil
-        searchController.isActive = false
         activeTagKeys.removeAll()
         reload()
     }
@@ -210,6 +215,13 @@ final class PhoneLibraryViewController: UIViewController {
     func selectSearch() {
         searchController.isActive = true
         searchController.searchBar.searchTextField.becomeFirstResponder()
+    }
+
+    /// Call before covering the library: UIKit gives the keyboard back on return to a
+    /// search that still had it. Search itself must not end here, because UIKit drops a
+    /// push that starts while a search is being dismissed.
+    func releaseSearchKeyboard() {
+        searchController.searchBar.searchTextField.resignFirstResponder()
     }
 
     /// Search leaves the title, More and the rows where they are. Only a phone on its
@@ -690,6 +702,7 @@ final class PhoneLibraryViewController: UIViewController {
     }
 
     private func showFilters() {
+        releaseSearchKeyboard()
         let controller = PhoneTagFilterViewController(
             tags: environment.store.tagUsage(),
             activeKeys: activeTagKeys
@@ -766,6 +779,9 @@ final class PhoneLibraryViewController: UIViewController {
 
 extension PhoneLibraryViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
+        // This also runs when search only gains or loses focus. Reloading then would
+        // take a row from under the finger that tapped it.
+        guard (searchController.searchBar.text ?? "") != requestedSearchText else { return }
         reloadSearchResults()
     }
 }
