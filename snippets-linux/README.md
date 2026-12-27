@@ -125,6 +125,12 @@ runtime passes its minimal reproductions, installed-GUI Cancel/focus/private-sta
 check and existing host-portal smoke with verified mapped libraries.
 The CLI and storage model also build without GTK or libsecret using `--no-default-features`.
 
+TLS is rustls with AWS-LC (`aws-lc-rs`), compiled from source and linked statically into
+the executables. It needs the C compiler listed above and, for this configuration, no
+CMake, Go, Perl or C++ compiler. AWS-LC and its Rust crates have permissive licences
+(ISC, Apache-2.0, MIT and BSD-3-Clause); a package that ships the executables includes
+their notices like those of the other crates.
+
 There are two desktop build configurations (Cargo features):
 
 | Feature | Desktop | Inline expansion | Native toolchain |
@@ -424,6 +430,27 @@ Restoring archived secure records into a different vault now uses separately
 authenticated source and current vaults. Its native dialog still needs live
 display verification. Startup stays offline unless automatic
 sync was explicitly enabled for a verified saved library.
+
+## HTTPS connections
+
+The app and `snippets-cli` make their own HTTPS requests only to Snippets Cloud and for
+the anonymous visibility check of a new plain-text Git library. Both offer the hybrid
+post-quantum key exchange X25519MLKEM768 first, and X25519, P-256 and P-384 beside it. With a
+server that supports the hybrid group, a recording of the traffic can't be decrypted
+later by breaking the elliptic-curve exchange alone. Any other server negotiates a
+classical group; without P-384 that takes one more round trip on a first connection.
+Snippets doesn't show which group was used.
+Certificate checks don't depend on the group: an unknown CA or another host name ends
+the connection before a request is sent.
+
+`src/tls_key_exchange_tests.rs` checks the agreed group, the fallback, TLS 1.2, refused
+certificates, a CONNECT proxy and the time limit against local TLS servers. The
+proxy variables (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) work as before, except that a
+percent-encoded user name or password in the proxy address is now decoded: write a
+literal `%` as `%25`.
+
+Git sync runs the system git, whose key exchange Snippets doesn't choose; see
+[Transport safety](../docs/linux/GIT_SYNC.md#transport-safety).
 
 ## Git sync
 

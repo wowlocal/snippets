@@ -36,6 +36,13 @@ These instructions apply to the whole repository.
   `~/Library/Application Support/SnippetsClone`; on iOS it is the same relative path
   inside the app data container. `SNIPPETS_SUPPORT_DIR` is a test-only override. Never
   point tests at the user's live support directory.
+- A Debug app on any other library folder is a test copy (`TestCopyIsolation`, decided
+  once at launch): it has keychain items and sync preferences of its own per folder, and
+  macOS cannot show a keychain window for it. On the normal folder every item keeps its
+  exact name, so never rename a service. Make all keychain calls through
+  `KeychainItemOperations.live`. A test copy finds no iCloud sync key and makes its own
+  when sync is switched on, so do not connect one to an iCloud account that holds a real
+  library.
 - macOS tests run inside the whole app, on somebody's Mac. `HostedTestProcess` (DEBUG)
   gives that process an in-memory keychain, a scratch library and no sync, and forbids
   macOS to show a keychain window. Every `SecItem` call must therefore go through

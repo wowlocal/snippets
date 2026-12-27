@@ -75,6 +75,8 @@ struct SyncConflictDependencyTests {
             lock.withLock { capturedStorage.append(records) }
             throw CancellationError()
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     private struct Harness {

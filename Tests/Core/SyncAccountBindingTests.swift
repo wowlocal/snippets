@@ -2084,4 +2084,6 @@ nonisolated private final class AccountRecordingTransport: SyncTransport, @unche
             accountIdentity: reply.account,
             datasetIdentity: datasetIdentity)
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }

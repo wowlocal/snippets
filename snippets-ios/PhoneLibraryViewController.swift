@@ -41,28 +41,17 @@ final class PhoneLibraryViewController: UIViewController {
     private let syncStatusHeader = UIView()
     private let syncStatusBanner = PhoneSyncStatusBanner()
     private let filterButton = UIButton(type: .system)
-    private let moreButton: UIButton = {
-        var configuration = UIButton.Configuration.glass()
-        configuration.image = UIImage(systemName: "ellipsis.circle")
-        configuration.baseForegroundColor = .label
-        configuration.contentInsets = .zero
-        let button = UIButton(configuration: configuration)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.showsMenuAsPrimaryAction = true
-        button.accessibilityIdentifier = "phone-library-more"
-        button.accessibilityLabel = "More"
-        return button
-    }()
     private let toastPresenter = AppToastPresenter()
     private lazy var copyFeedbackGenerator = UIImpactFeedbackGenerator(style: .soft)
     private var filterItem: UIBarButtonItem?
+    private lazy var moreItem = makeMoreItem()
     private var activeTagKeys = Set<String>()
     private var sections: [Section] = []
     private var syncObservation: UUID?
+    /// The search text the rows were last asked for.
+    private var requestedSearchText = ""
     private var pendingCoachingWorkItem: DispatchWorkItem?
     private var hasCompletedSync: Bool
-    private weak var moreButtonNavigationBar: UINavigationBar?
-    private var moreButtonBottomConstraint: NSLayoutConstraint?
     private let searchIndex = SnippetSearchIndex()
     private lazy var searchPipeline = SnippetSearchPipeline(index: searchIndex)
     private weak var activeSwipeCell: PhoneSnippetCell?
@@ -87,7 +76,7 @@ final class PhoneLibraryViewController: UIViewController {
         navigationController?.navigationBar.prefersLargeTitles = true
 
         configureSearch()
-        configureNavigationMenu()
+        updateSearchBarItems(isSearching: false)
         configureTable()
         configureEmptyView()
         configureToolbar()
@@ -97,7 +86,6 @@ final class PhoneLibraryViewController: UIViewController {
             if case .idle(let lastSync) = state, lastSync != nil {
                 self.hasCompletedSync = true
             }
-            self.configureNavigationMenu()
             self.updateSyncPresentation()
             self.updateEmptyState()
         }
@@ -109,25 +97,24 @@ final class PhoneLibraryViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setToolbarHidden(false, animated: animated)
-        installMoreButton()
         reload()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         closeActiveSwipe(animated: false)
-        removeMoreButton()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateSyncHeaderLayout()
         pinEmptyLibraryToScrollEdge()
-        updateMoreButtonPosition()
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        // The editor covers the library now; an empty search has nothing to come back to.
+        if (searchController.searchBar.text ?? "").isEmpty { searchController.isActive = false }
         if navigationController?.isBeingDismissed == true, let syncObservation {
             environment.syncCoordinator.removeStateObserver(syncObservation)
             self.syncObservation = nil
@@ -141,6 +128,7 @@ final class PhoneLibraryViewController: UIViewController {
 
         let snippets = environment.store.snippetsSortedForDisplay()
         let searchText = searchController.searchBar.text ?? ""
+        requestedSearchText = searchText
         let matches: [Snippet]
         if SnippetSearchSnapshot.normalizedQuery(searchText).isEmpty {
             matches = SnippetSearchSnapshot.resultsForEmptySearch(
@@ -163,6 +151,7 @@ final class PhoneLibraryViewController: UIViewController {
 
         let snippets = environment.store.snippetsSortedForDisplay()
         let searchText = searchController.searchBar.text ?? ""
+        requestedSearchText = searchText
         guard !SnippetSearchSnapshot.normalizedQuery(searchText).isEmpty else {
             reload()
             return
@@ -194,7 +183,6 @@ final class PhoneLibraryViewController: UIViewController {
         closeActiveSwipe(animated: false)
         tableView.reloadData()
         updateFilterItem()
-        configureNavigationMenu()
         updateSyncPresentation()
         updateEmptyState()
     }
@@ -203,7 +191,6 @@ final class PhoneLibraryViewController: UIViewController {
     /// search/filter flow (for example, after the user accepts an incoming share link).
     func clearActiveQuery() {
         searchController.searchBar.text = nil
-        searchController.isActive = false
         activeTagKeys.removeAll()
         reload()
     }
@@ -230,8 +217,23 @@ final class PhoneLibraryViewController: UIViewController {
         searchController.searchBar.searchTextField.becomeFirstResponder()
     }
 
+    /// Call before covering the library: UIKit gives the keyboard back on return to a
+    /// search that still had it. Search itself must not end here, because UIKit drops a
+    /// push that starts while a search is being dismissed.
+    func releaseSearchKeyboard() {
+        searchController.searchBar.searchTextField.resignFirstResponder()
+    }
+
+    /// Search leaves the title, More and the rows where they are. Only a phone on its
+    /// side gives the bar's height to the rows, or the keyboard would leave none.
+    private func updateSearchBarVisibility() {
+        searchController.hidesNavigationBarDuringPresentation =
+            traitCollection.verticalSizeClass == .compact
+    }
+
     private func configureSearch() {
         searchController.searchResultsUpdater = self
+        searchController.delegate = self
         searchController.obscuresBackgroundDuringPresentation = false
         searchController.searchBar.placeholder = "Search snippets"
         searchController.searchBar.accessibilityIdentifier = "phone-snippet-search"
@@ -242,9 +244,30 @@ final class PhoneLibraryViewController: UIViewController {
         navigationItem.hidesSearchBarWhenScrolling = true
         navigationItem.preferredSearchBarPlacement = .integrated
         definesPresentationContext = true
+        updateSearchBarVisibility()
+        registerForTraitChanges([UITraitVerticalSizeClass.self]) { (library: Self, _) in
+            library.updateSearchBarVisibility()
+        }
     }
 
-    private func configureNavigationMenu() {
+    /// UIKit owns this item's place in the bar through scrolling, search, rotation and
+    /// navigation. It is installed once: the menu asks for its elements when it opens,
+    /// so a sync state change never replaces the button or a menu that is on screen.
+    private func makeMoreItem() -> UIBarButtonItem {
+        let more = UIBarButtonItem(
+            image: UIImage(systemName: "ellipsis"),
+            menu: UIMenu(children: [
+                UIDeferredMenuElement.uncached { [weak self] completion in
+                    completion(self?.navigationMenuElements() ?? [])
+                },
+            ])
+        )
+        more.accessibilityIdentifier = "phone-library-more"
+        more.accessibilityLabel = "More"
+        return more
+    }
+
+    func navigationMenuElements() -> [UIMenuElement] {
         let providerName = environment.backendSelection.provider.displayName
         let recoveryAction = environment.syncCoordinator.recoveryAction
         let needsSettings = environment.syncCoordinator.requiresSyncSettingsAttention
@@ -260,7 +283,7 @@ final class PhoneLibraryViewController: UIViewController {
         let syncImage = recoveryAction != nil ? "exclamationmark.shield"
             : needsSettings ? "exclamationmark.triangle"
             : (SyncCoordinator.isEnabled ? "arrow.triangle.2.circlepath" : "icloud")
-        let menu = UIMenu(children: [
+        return [
             UIAction(title: "New from Clipboard", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in
                 guard let self else { return }
                 self.delegate?.phoneLibraryRequestedClipboardSnippet(self)
@@ -298,52 +321,7 @@ final class PhoneLibraryViewController: UIViewController {
                 guard let self else { return }
                 self.delegate?.phoneLibraryRequestedSettings(self)
             },
-        ])
-        moreButton.menu = menu
-        navigationItem.rightBarButtonItem = nil
-    }
-
-    /// UIKit keeps ordinary bar-button items in the compact row while a large title is
-    /// expanded. The library's only navigation action belongs with the title instead,
-    /// so it is hosted by the navigation bar and follows the bar's lower edge. As the
-    /// large title collapses, that same lower edge becomes the compact navigation row.
-    private func installMoreButton() {
-        guard let navigationBar = navigationController?.navigationBar else { return }
-        if moreButtonNavigationBar !== navigationBar {
-            removeMoreButton()
-            navigationBar.addSubview(moreButton)
-            let bottom = moreButton.bottomAnchor.constraint(equalTo: navigationBar.bottomAnchor)
-            NSLayoutConstraint.activate([
-                moreButton.widthAnchor.constraint(equalToConstant: 44),
-                moreButton.heightAnchor.constraint(equalToConstant: 44),
-                moreButton.trailingAnchor.constraint(
-                    equalTo: navigationBar.layoutMarginsGuide.trailingAnchor
-                ),
-                bottom,
-            ])
-            moreButtonNavigationBar = navigationBar
-            moreButtonBottomConstraint = bottom
-        }
-        navigationBar.bringSubviewToFront(moreButton)
-        updateMoreButtonPosition()
-    }
-
-    private func removeMoreButton() {
-        moreButton.removeFromSuperview()
-        moreButtonNavigationBar = nil
-        moreButtonBottomConstraint = nil
-    }
-
-    private func updateMoreButtonPosition() {
-        guard let navigationBar = moreButtonNavigationBar,
-              let moreButtonBottomConstraint else { return }
-        // The expanded large-title glyphs sit a few points above the bottom of their
-        // row, while the compact controls are vertically centered. Interpolate that
-        // small optical correction as UIKit collapses the navigation bar.
-        let expansion = min(max((navigationBar.bounds.height - 44) / 52, 0), 1)
-        let desiredConstant = -4 * expansion
-        guard moreButtonBottomConstraint.constant != desiredConstant else { return }
-        moreButtonBottomConstraint.constant = desiredConstant
+        ]
     }
 
     private func configureToolbar() {
@@ -371,13 +349,7 @@ final class PhoneLibraryViewController: UIViewController {
         let filter = UIBarButtonItem(customView: filterButton)
         filterItem = filter
 
-        let add = UIBarButtonItem(
-            image: UIImage(systemName: "plus"),
-            primaryAction: UIAction { [weak self] _ in
-                guard let self else { return }
-                self.delegate?.phoneLibraryRequestedNewSnippet(self)
-            }
-        )
+        let add = makeNewSnippetItem()
         add.accessibilityIdentifier = "phone-new-snippet"
 
         toolbarItems = [
@@ -387,6 +359,39 @@ final class PhoneLibraryViewController: UIViewController {
             UIBarButtonItem(systemItem: .flexibleSpace),
             add,
         ]
+    }
+
+    private func makeNewSnippetItem() -> UIBarButtonItem {
+        UIBarButtonItem(
+            image: UIImage(systemName: "plus"),
+            primaryAction: UIAction { [weak self] _ in
+                guard let self else { return }
+                self.delegate?.phoneLibraryRequestedNewSnippet(self)
+            }
+        )
+    }
+
+    /// While search is active, UIKit gives its field the whole toolbar. The toolbar's
+    /// other two actions move into the bar above the title until search ends.
+    private func updateSearchBarItems(isSearching: Bool) {
+        guard isSearching else {
+            navigationItem.leftBarButtonItem = nil
+            navigationItem.rightBarButtonItems = [moreItem]
+            return
+        }
+        let filter = UIBarButtonItem(
+            image: UIImage(systemName: activeTagKeys.isEmpty
+                ? "line.3.horizontal.decrease.circle"
+                : "line.3.horizontal.decrease.circle.fill"),
+            primaryAction: UIAction { [weak self] _ in self?.showFilters() }
+        )
+        filter.accessibilityIdentifier = "phone-search-tag-filter"
+        filter.accessibilityLabel = "Filter by tags"
+        filter.accessibilityValue = filterButton.accessibilityValue
+        let add = makeNewSnippetItem()
+        add.accessibilityIdentifier = "phone-search-new-snippet"
+        navigationItem.leftBarButtonItem = filter
+        navigationItem.rightBarButtonItems = [moreItem, add]
     }
 
     private func configureTable() {
@@ -524,6 +529,10 @@ final class PhoneLibraryViewController: UIViewController {
             ? "No active filters"
             : "\(count) active filter\(count == 1 ? "" : "s")"
         filterItem?.accessibilityValue = filterButton.accessibilityValue
+        if let filter = navigationItem.leftBarButtonItem {
+            filter.image = configuration.image
+            filter.accessibilityValue = filterButton.accessibilityValue
+        }
     }
 
     private func updateEmptyState() {
@@ -693,6 +702,7 @@ final class PhoneLibraryViewController: UIViewController {
     }
 
     private func showFilters() {
+        releaseSearchKeyboard()
         let controller = PhoneTagFilterViewController(
             tags: environment.store.tagUsage(),
             activeKeys: activeTagKeys
@@ -769,15 +779,24 @@ final class PhoneLibraryViewController: UIViewController {
 
 extension PhoneLibraryViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
+        // This also runs when search only gains or loses focus. Reloading then would
+        // take a row from under the finger that tapped it.
+        guard (searchController.searchBar.text ?? "") != requestedSearchText else { return }
         reloadSearchResults()
     }
 }
 
-extension PhoneLibraryViewController: UITableViewDataSource, UITableViewDelegate {
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        updateMoreButtonPosition()
+extension PhoneLibraryViewController: UISearchControllerDelegate {
+    func willPresentSearchController(_ searchController: UISearchController) {
+        updateSearchBarItems(isSearching: true)
     }
 
+    func willDismissSearchController(_ searchController: UISearchController) {
+        updateSearchBarItems(isSearching: false)
+    }
+}
+
+extension PhoneLibraryViewController: UITableViewDataSource, UITableViewDelegate {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         closeActiveSwipe(animated: true)
     }

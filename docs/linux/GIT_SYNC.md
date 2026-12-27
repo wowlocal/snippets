@@ -290,6 +290,15 @@ and the plain paths of `GitSyncTransport.swift` are the reference. On Linux:
   `StdinNull=no` and `ForkAfterAuthentication=no`, which a user config could set. An unknown or changed host key fails with
   `git_ssh_host_key_unverified` and is never accepted. The user verifies it once
   with `ssh` in a terminal.
+- Key exchange is negotiated by the system's git and ssh with the host; Snippets sets no
+  TLS or SSH algorithm options, so post-quantum protection depends on both ends. For
+  HTTPS it comes from the TLS library behind git's libcurl: OpenSSL offers
+  X25519MLKEM768 by default since 3.5; Debian and Ubuntu link git to the GnuTLS build of
+  libcurl, which was not checked. For SSH, OpenSSH has `mlkem768x25519-sha256` since 9.9
+  and uses it by default since 10.0; a `KexAlgorithms` line in the user's ssh
+  configuration applies. Omarchy (git 2.56.1, OpenSSL 4.1.1, OpenSSH 10.6p2) offers both. To see what
+  a host agrees to, run `GIT_CURL_VERBOSE=1 git ls-remote <address>` and read the
+  `SSL connection using` line, or `ssh -v -T git@host` and read `kex: algorithm`.
 - Timeouts are idle limits, not whole-exchange limits. For HTTPS, curl's
   `http.lowSpeedLimit=1`/`http.lowSpeedTime=120` aborts after 120 s without
   progress. For SSH, `ServerAliveInterval=15`/`ServerAliveCountMax=8` and

@@ -13,6 +13,7 @@ final class PhoneRootViewController: UINavigationController, SnippetsRootControl
     )
 
     let environment: AppEnvironment
+    var launchSearchFocus = LaunchSearchFocus(isPlainLaunch: false)
     private let libraryController: PhoneLibraryViewController
     private let incomingLinkCoordinator: IncomingSnippetLinkCoordinator
     private var documentPickerPurpose: DocumentPickerPurpose?
@@ -39,6 +40,15 @@ final class PhoneRootViewController: UINavigationController, SnippetsRootControl
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        focusSearchAfterLaunchIfNeeded()
+    }
+
+    var showsLibrary: Bool { topViewController === libraryController }
+
+    func focusLibrarySearch() { libraryController.selectSearch() }
 
     func open(_ url: URL) {
         incomingLinkCoordinator.open(
@@ -70,6 +80,7 @@ final class PhoneRootViewController: UINavigationController, SnippetsRootControl
         if let editor = topViewController as? PhoneSnippetEditorViewController {
             editor.refreshFromStore(change: change)
         }
+        focusSearchAfterLaunchIfNeeded()
     }
 
     private func createSnippet(content: String = "") {
@@ -103,6 +114,7 @@ final class PhoneRootViewController: UINavigationController, SnippetsRootControl
         if topViewController is PhoneSnippetEditorViewController {
             popViewController(animated: false)
         }
+        libraryController.releaseSearchKeyboard()
         let editor = PhoneSnippetEditorViewController(environment: environment, snippetID: id)
         editor.delegate = self
         pushViewController(editor, animated: true)
@@ -208,6 +220,7 @@ final class PhoneRootViewController: UINavigationController, SnippetsRootControl
 
     private func showSettings() {
         topViewController?.view.endEditing(true)
+        libraryController.releaseSearchKeyboard()
         let actions = SettingsBackupActions(
             importLibrary: { [weak self] in
                 guard let self else { return }

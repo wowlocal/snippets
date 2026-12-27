@@ -392,8 +392,11 @@ actual_background_modes="$(plist_value "$APP_PATH/Info.plist" \
     || fail "The signed app does not contain the shared keychain group"
 [ -n "$actual_aps_environment" ] \
     || fail "The signed app does not contain the APNs environment entitlement"
-[[ "$actual_associated_domains" == *"webcredentials:$oauth_callback_host"* ]] \
-    || fail "The signed app does not bind its HTTPS OAuth callback host"
+# Only a build that offers Snippets Cloud names a callback host; the released app does not.
+if [ -n "$oauth_callback_host" ]; then
+    [[ "$actual_associated_domains" == *"webcredentials:$oauth_callback_host"* ]] \
+        || fail "The signed app does not bind its HTTPS OAuth callback host"
+fi
 [[ "$actual_background_modes" == *"remote-notification"* ]] \
     || fail "The built app does not permit silent remote-notification background wakes"
 
@@ -425,9 +428,11 @@ profile_associated_domains="$(plist_value "$WORK_DIR/profile.plist" \
     || fail "The provisioning profile does not authorize the shared keychain group"
 [ "$profile_aps_environment" = "$actual_aps_environment" ] \
     || fail "The signed APNs environment does not match the provisioning profile"
-[[ "$profile_associated_domains" == *"webcredentials:$oauth_callback_host"* \
-    || "$profile_associated_domains" == *"*"* ]] \
-    || fail "The provisioning profile does not authorize the HTTPS OAuth callback domain"
+if [ -n "$oauth_callback_host" ]; then
+    [[ "$profile_associated_domains" == *"webcredentials:$oauth_callback_host"* \
+        || "$profile_associated_domains" == *"*"* ]] \
+        || fail "The provisioning profile does not authorize the HTTPS OAuth callback domain"
+fi
 
 # ISO 8601 UTC: a local zone printed as "+03" (Europe/Minsk) defeats `date -f %Z`.
 profile_expiry="$(plutil -extract ExpirationDate raw -o - "$WORK_DIR/profile.plist" 2>/dev/null || true)"

@@ -275,6 +275,8 @@ final class SyncCoordinator {
             throw SyncTransportFailure.rejected(.permanent(
                 detail: "local recovery transport cannot submit"))
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     /// Off unless the user has said otherwise. `UserDefaults.bool(forKey:)` returns
@@ -600,7 +602,7 @@ final class SyncCoordinator {
         #if DEBUG
         if let runtimeEnabledOverride { return runtimeEnabledOverride }
         #endif
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.librarySync
         if let value = defaults.object(forKey: enabledDefaultsKey) as? NSNumber {
             return value.boolValue
         }
@@ -614,7 +616,7 @@ final class SyncCoordinator {
             return
         }
         #endif
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.librarySync
         if !enabled {
             defaults.set(false, forKey: SyncBackendSelectionStore.legacyICloudEnabledDefaultsKey)
         }
@@ -822,7 +824,7 @@ final class SyncCoordinator {
             // this process remains halted in memory and the next launch does not build a
             // sync engine at all. Re-enabling the checkbox is then an explicit user act.
             Self.storeEnabledPreference(false)
-            _ = UserDefaults.standard.synchronize()
+            _ = UserDefaults.librarySync.synchronize()
         }
         let generation = lifecycleGeneration
         engine.onUserDeletionIntentsConsumed = { [weak self, weak engine] ids in
@@ -1591,7 +1593,7 @@ final class SyncCoordinator {
     ) throws {
         let fingerprint = SHA256.hash(data: material)
             .prefix(8).map { String(format: "%02x", $0) }.joined()
-        let defaults = UserDefaults.standard
+        let defaults = UserDefaults.librarySync
         let fingerprintDefaultsKey = locations.identifier == "icloud"
             ? Self.wireKeyFingerprintDefaultsKey
             : "\(Self.wireKeyFingerprintDefaultsKey).\(locations.identifier)"

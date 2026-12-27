@@ -314,4 +314,6 @@ private nonisolated final class LinkedAccountTransport: SyncTransport, @unchecke
             },
             cursor: cursor, accountIdentity: account)
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
