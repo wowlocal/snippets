@@ -128,6 +128,13 @@ final class CloudKitZoneChangesTests: XCTestCase {
         XCTAssertEqual(Set(fetched.records.map(\.rev)), Set(records.map(\.rev)))
         let again = try await fixture.adapter.hasRemoteChanges()
         XCTAssertFalse(again)
+
+        // A change that fits into the first page is no different.
+        let stored = try files()
+        zone.save(id: 1, "missed again")
+        let changedAgain = try await fixture.adapter.hasRemoteChanges()
+        XCTAssertTrue(changedAgain)
+        XCTAssertEqual(try files(), stored)
     }
 
     /// A push does not move the direct request's token.
