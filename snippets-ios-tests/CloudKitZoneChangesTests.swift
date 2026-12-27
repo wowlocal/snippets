@@ -158,7 +158,8 @@ final class CloudKitZoneChangesTests: XCTestCase {
         _ = try await fixture.adapter.fetchChanges(since: nil)
         XCTAssertEqual(nested.value as? SyncTransportFailure, .unreachable(
             detail: "a CloudKit fetch is already in progress"))
-        XCTAssertEqual(fixture.driver.zoneRequests.count, 1)
+        XCTAssertEqual(fixture.driver.zoneRequests.count, 2,
+                       "the refused fetch woke CKSyncEngine, so only the outer one asks again")
     }
 
     // MARK: - This device's own writes
