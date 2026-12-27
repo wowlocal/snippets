@@ -55,6 +55,7 @@ import com.khm.snippets.android.feature.shared.saveProblemText
 import com.khm.snippets.android.feature.shared.toUuidOrNull
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.feature.shared.vaultFailureFeedback
+import com.khm.snippets.android.nav.SettingsBackupRoute
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.platform.ClipboardService
@@ -370,7 +371,7 @@ class LibraryViewModel(
 
     override fun onExport() = transfers.send(TransferRequest.ExportForSharing)
 
-    override fun onEncryptedBackup() = transfers.send(TransferRequest.EncryptedBackup)
+    override fun onOpenBackup() = effectChannel.send(LibraryEffect.OpenSettings(SettingsBackupRoute))
 
     override fun onOpenSettings() = effectChannel.send(LibraryEffect.OpenSettings(null))
 

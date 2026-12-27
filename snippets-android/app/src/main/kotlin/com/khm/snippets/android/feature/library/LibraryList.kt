@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -49,6 +48,7 @@ internal fun LibraryList(
     selectedId: String?,
     onSelect: (String) -> Unit,
     listState: LazyListState,
+    onDragged: () -> Unit,
     bottomPadding: Dp,
     firstRowFocus: FocusRequester,
     onRowFocused: (String?) -> Unit,
@@ -56,10 +56,9 @@ internal fun LibraryList(
     returnFocus: FocusRequester,
     onRowLeft: (String) -> Unit,
 ) {
-    // The keyboard would cover half of the results.
-    val keyboard by rememberUpdatedState(LocalSoftwareKeyboardController.current)
+    val currentOnDragged by rememberUpdatedState(onDragged)
     LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) keyboard?.hide() }
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) currentOnDragged() }
     }
     val touchExploration = rememberTouchExplorationEnabled()
     val layout = if (isTwoPane) SnippetRowLayout.TwoPane else SnippetRowLayout.SinglePane
@@ -157,7 +156,10 @@ internal fun LibrarySyncStatus(sync: LibrarySyncUi, actionRunning: Boolean, acti
                 glyph = sync.glyph,
                 text = sync.text.resolve(),
                 actionTitle = when (val action = sync.action) {
-                    is SyncCardAction.Recovery -> stringResource(SyncPresentation.recoveryTitle(action.action))
+                    // Nothing is done before the review was read; what is done at once is called by its name.
+                    is SyncCardAction.Recovery -> stringResource(
+                        if (action.action.needsConfirmation) R.string.sync_card_review else SyncPresentation.recoveryTitle(action.action),
+                    )
                     SyncCardAction.OpenSyncSettings -> stringResource(R.string.sync_action_open_settings)
                     SyncCardAction.TryAgain -> stringResource(R.string.sync_recovery_try_again)
                     null -> null

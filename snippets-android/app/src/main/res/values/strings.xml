@@ -103,6 +103,7 @@
     <string name="sync_card_title_stopped">Sync Stopped</string>
     <string name="sync_card_title_attention">Sync Needs Attention</string>
     <string name="sync_card_title_waiting">Sync Is Waiting</string>
+    <string name="sync_card_review">Review</string>
     <string name="sync_card_value_action">%1$s Action: %2$s.</string>
     <string name="problem_code">Code: %1$s</string>
 

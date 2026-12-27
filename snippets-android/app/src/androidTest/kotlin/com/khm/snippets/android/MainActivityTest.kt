@@ -38,7 +38,8 @@ class MainActivityTest {
         launch(demo = true).use {
             rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(TestTags.LIBRARY_COUNT)).fetchSemanticsNodes().isNotEmpty() || rule.onAllNodes(hasTestTag("library.list")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).assertIsDisplayed()
-            rule.onNodeWithTag(TestTags.tagChip("links")).assertIsDisplayed()
+            // The filters are there because the library has tags.
+            rule.onNodeWithTag(TestTags.LIBRARY_FILTER).assertIsDisplayed()
         }
     }
 

@@ -21,8 +21,8 @@ sealed interface BackDecision {
     /** A full-screen dialog is working: back does nothing. */
     data object Blocked : BackDecision
 
-    /** The library's query is cleared. Tag filters are not touched. */
-    data object ClearSearch : BackDecision
+    /** The library's search closes and its query is cleared. Tag filters are not touched. */
+    data object CloseSearch : BackDecision
 
     /** [count] entries leave the back stack. */
     data class Pop(val count: Int) : BackDecision
@@ -34,14 +34,14 @@ sealed interface BackDecision {
 /**
  * Everything back depends on.
  *
- * @param libraryHasQuery The library is on screen with a non-empty search query.
+ * @param librarySearchIsOpen The library is on screen, and its search field has the focus or a query.
  */
 data class BackInput(
     val roles: List<PaneRole?>,
     val isTwoPane: Boolean,
     val hasOverlay: Boolean = false,
     val overlayIsWorking: Boolean = false,
-    val libraryHasQuery: Boolean = false,
+    val librarySearchIsOpen: Boolean = false,
 )
 
 /** Back and scene decisions as pure logic; the navigation host and the screens apply them. */
@@ -85,7 +85,7 @@ object BackPolicy {
 
     fun decide(input: BackInput): BackDecision {
         if (input.hasOverlay) return if (input.overlayIsWorking) BackDecision.Blocked else BackDecision.DismissOverlay
-        if (input.libraryHasQuery) return BackDecision.ClearSearch
+        if (input.librarySearchIsOpen) return BackDecision.CloseSearch
         val count = popCount(input.roles, input.isTwoPane)
         return if (count == 0) BackDecision.LeaveApp else BackDecision.Pop(count)
     }

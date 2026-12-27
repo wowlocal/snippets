@@ -19,14 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -115,14 +113,14 @@ fun TagPill(
  * @param tags In display order: selected chips first, in the order they were selected, then the
  *   rest alphabetically. The caller owns that order.
  * @param onToggleTag Toggles one filter. Perform [SnippetsHaptic.TagFilterToggled] there.
- * @param onOpenFilters Opens the tag filter sheet.
+ * @param onClear Removes every filter: the button after the chips. Null leaves it out.
  */
 @Composable
 fun TagFilterRow(
     tags: List<TagFilterUi>,
     onToggleTag: (TagUi) -> Unit,
-    onOpenFilters: () -> Unit,
     modifier: Modifier = Modifier,
+    onClear: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
 ) {
     val activeCount = tags.count { it.selected }
@@ -132,37 +130,44 @@ fun TagFilterRow(
         if (activeCount > previousActiveCount) listState.animateScrollToItem(0)
         previousActiveCount = activeCount
     }
-    Row(
+    LazyRow(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = Dimens.filterRowMinHeight),
+            .heightIn(min = Dimens.filterRowMinHeight)
+            .testTag(TestTags.LIBRARY_TAG_ROW),
+        state = listState,
+        contentPadding = PaddingValues(horizontal = Dimens.marginCompact),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.chipGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterButton(
-            activeCount = activeCount,
-            onClick = onOpenFilters,
-            modifier = Modifier.padding(start = Spacing.xs),
-        )
-        LazyRow(
-            modifier = Modifier.weight(1f).testTag(TestTags.LIBRARY_TAG_ROW),
-            state = listState,
-            contentPadding = PaddingValues(start = Spacing.xs, end = Dimens.marginCompact),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.chipGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items(items = tags, key = { it.tag.folded }) { filter ->
-                TagFilterChip(
-                    filter = filter,
-                    onClick = { onToggleTag(filter.tag) },
-                    modifier = Modifier.animateItem(),
-                )
+        items(items = tags, key = { it.tag.folded }) { filter ->
+            TagFilterChip(
+                filter = filter,
+                onClick = { onToggleTag(filter.tag) },
+                modifier = Modifier.animateItem(),
+            )
+        }
+        if (onClear != null) {
+            // Not a folded tag, which has no upper-case letters.
+            item(key = "CLEAR") {
+                val clickLabel = stringResource(R.string.tags_clear_click_label)
+                TextButton(
+                    onClick = onClear,
+                    modifier = Modifier
+                        .animateItem()
+                        .testTag(TestTags.LIBRARY_FILTER_CLEAR)
+                        .semantics { onClick(label = clickLabel, action = null) },
+                ) {
+                    Text(stringResource(R.string.tags_clear))
+                }
             }
         }
     }
 }
 
+/** Opens the tag filter sheet. A dot says that a filter is on; TalkBack hears how many. */
 @Composable
-private fun FilterButton(
+internal fun TagFilterButton(
     activeCount: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -172,37 +177,37 @@ private fun FilterButton(
     } else {
         pluralStringResource(R.plurals.library_filter_state_active, activeCount, activeCount)
     }
-    val clickLabel = stringResource(R.string.library_filter_click_label)
-    BadgedBox(
-        badge = {
-            if (activeCount > 0) {
-                Badge(modifier = Modifier.testTag(TestTags.LIBRARY_FILTER_BADGE)) {
-                    Text(text = activeCount.toString(), modifier = Modifier.clearAndSetSemantics { })
-                }
-            }
-        },
-        modifier = modifier,
-    ) {
+    Box(modifier) {
         SnippetsIconButton(
             icon = SnippetsIcon.FilterList,
             contentDescription = stringResource(R.string.library_filter_description),
             onClick = onClick,
             tag = TestTags.LIBRARY_FILTER,
-            tonal = activeCount > 0,
             stateDescription = state,
-            clickLabel = clickLabel,
+            clickLabel = stringResource(R.string.library_filter_click_label),
         )
+        if (activeCount > 0) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(Dimens.filterDotInset)
+                    .size(Dimens.filterDot)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    .testTag(TestTags.LIBRARY_FILTER_BADGE),
+            )
+        }
     }
 }
 
+/** Filled, without an outline. A selected one has a cross: tapping it takes the filter away. */
 @Composable
 private fun TagFilterChip(
     filter: TagFilterUi,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
     val tag = filter.tag
-    val tagColor = tagColorOf(tag)
     val label = stringResource(R.string.library_tag_chip_description, tag.name)
     val onOff = stringResource(
         if (filter.selected) R.string.library_tag_chip_state_on else R.string.library_tag_chip_state_off,
@@ -212,46 +217,42 @@ private fun TagFilterChip(
         onOff,
         pluralStringResource(R.plurals.library_count, filter.count, filter.count),
     )
-    FilterChip(
+    Surface(
         selected = filter.selected,
         onClick = onClick,
-        label = {
-            Row(
-                modifier = Modifier.clearAndSetSemantics { },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(text = tag.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        modifier = modifier
+            .testTag(TestTags.tagChip(tag.folded))
+            .semantics {
+                role = Role.Checkbox
+                contentDescription = label
+                stateDescription = state
+            },
+        shape = MaterialTheme.shapes.small,
+        color = if (filter.selected) colors.secondaryContainer else colors.surfaceContainer,
+        contentColor = if (filter.selected) colors.onSecondaryContainer else colors.onSurface,
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = Dimens.chipMinHeight)
+                .padding(start = Spacing.m, end = if (filter.selected) Spacing.s else Spacing.m)
+                .clearAndSetSemantics { },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = tag.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (filter.selected) {
+                Spacer(Modifier.width(Dimens.chipCrossGap))
+                Glyph(SnippetsIcon.Close, contentDescription = null, size = Dimens.iconSmall)
+            } else {
                 Spacer(Modifier.width(Spacing.xs))
                 Text(
                     text = filter.count.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
                 )
             }
-        },
-        modifier = modifier
-            .testTag(TestTags.tagChip(tag.folded))
-            .semantics {
-                contentDescription = label
-                stateDescription = state
-            },
-        leadingIcon = {
-            if (filter.selected) {
-                Glyph(SnippetsIcon.Check, contentDescription = null, size = Dimens.iconSmall)
-            } else {
-                Box(
-                    modifier = Modifier.size(Dimens.iconSmall),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(Dimens.chipDot).background(tagColor.text, CircleShape))
-                }
-            }
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
-    )
+        }
+    }
 }
 
 /**

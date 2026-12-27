@@ -27,9 +27,7 @@ object LibraryTags {
 
     // More menu items (§3): `menu.item.<action>`.
     const val ACTION_NEW_FROM_CLIPBOARD = "new-from-clipboard"
-    const val ACTION_IMPORT = "import"
-    const val ACTION_EXPORT = "export"
-    const val ACTION_BACKUP = "backup"
+    const val ACTION_TRANSFER = "import-export"
     const val ACTION_SYNC = "sync"
     const val ACTION_SHORTCUTS = "shortcuts"
     const val ACTION_SETTINGS = "settings"

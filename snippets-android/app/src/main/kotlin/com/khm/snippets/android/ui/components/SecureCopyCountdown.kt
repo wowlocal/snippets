@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,9 +44,9 @@ import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.CountdownFormat
 import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsRowStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
-import com.khm.snippets.android.ui.theme.TABULAR_DIGITS_FEATURES
 import kotlinx.coroutines.delay
 
 /** How often the row reads the clock: the bar moves by less than a pixel in between. */
@@ -57,8 +56,9 @@ private const val COUNTDOWN_TICK_MILLIS = 50L
 internal const val NAME_ARGUMENT = "\u0000"
 
 /**
- * The pinned row shown after every secure copy (components.md §10):
+ * The pinned card shown after every secure copy (components.md §10):
  * `Copied “name”. Clears in 0:42`, `Clear Now` and a bar that drains with the real deadline.
+ * Neutral on purpose: a copy that clears itself is the normal case. Glyph and bar are `secure`.
  *
  * The row draws what it is given: its owner (an application-scoped holder) clears the clipboard
  * at the deadline, switches to [CountdownUi.Cleared] for 3 s and then removes the row.
@@ -106,9 +106,12 @@ fun SecureCopyCountdown(
 
     val clearLabel = stringResource(R.string.countdown_clear)
     val currentOnClearNow by rememberUpdatedState(onClearNow)
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = Dimens.marginCompact)
+            .padding(top = Spacing.xs, bottom = Spacing.s)
             .testTag(TestTags.COUNTDOWN_ROW)
             .semantics {
                 if (state is CountdownUi.Running) {
@@ -120,51 +123,38 @@ fun SecureCopyCountdown(
                     )
                 }
             },
-        color = extended.secureContainer,
-        contentColor = extended.onSecureContainer,
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainer,
+        contentColor = colors.onSurface,
     ) {
         Column {
-            val textStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = TABULAR_DIGITS_FEATURES)
-            // At large font scales one line cannot hold the sentence and the button: the time
-            // left moves to a second line and the button under the text.
+            val textStyle = MaterialTheme.typography.bodyMedium
+            // At large font scales one line cannot hold the name and the button, which goes below then.
             val stacked = LocalDensity.current.fontScale >= Dimens.largeFontScale
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = Dimens.countdownMinHeight - Dimens.countdownBarHeight)
-                    .padding(start = Dimens.marginCompact, end = if (stacked) Dimens.marginCompact else Spacing.xs)
-                    .padding(vertical = if (stacked) Spacing.s else 0.dp),
+                    .heightIn(min = Dimens.countdownMinHeight)
+                    .padding(start = Dimens.cardPadding, end = if (stacked) Dimens.cardPadding else Spacing.xs)
+                    .padding(vertical = Spacing.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(SnippetsIcon.Timer, contentDescription = null, size = Dimens.iconSyncRow)
+                Glyph(SnippetsIcon.Timer, contentDescription = null, tint = extended.secure, size = Dimens.iconSyncRow)
                 Spacer(Modifier.width(Spacing.m))
                 when (state) {
                     is CountdownUi.Running -> {
                         val time = CountdownFormat.remaining(remainingMillis)
                         val parts = countdownSentence(stringResource(R.string.countdown_text, NAME_ARGUMENT, time), state.name)
-                        val textModifier = Modifier
-                            .weight(1f)
-                            .clearAndSetSemantics {
-                                testTag = TestTags.COUNTDOWN_TEXT
-                                text = AnnotatedString(parts.sentence)
-                            }
-                        // Only the name is ever cut; what follows it always shows in full.
-                        if (stacked) {
-                            Column(modifier = textModifier) {
-                                Row {
-                                    Text(
-                                        text = parts.head,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        style = textStyle,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(text = parts.closing, style = textStyle, maxLines = 1, softWrap = false)
-                                }
-                                Text(text = parts.rest, style = textStyle)
-                            }
-                        } else {
-                            Row(modifier = textModifier) {
+                        // One sentence for a screen reader. Only the name is ever cut.
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clearAndSetSemantics {
+                                    testTag = TestTags.COUNTDOWN_TEXT
+                                    text = AnnotatedString(parts.sentence)
+                                },
+                        ) {
+                            Row {
                                 Text(
                                     text = parts.head,
                                     modifier = Modifier.weight(1f, fill = false),
@@ -172,10 +162,11 @@ fun SecureCopyCountdown(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(text = parts.tail, style = textStyle, maxLines = 1, softWrap = false)
+                                Text(text = parts.closing, style = textStyle, maxLines = 1, softWrap = false)
                             }
-                            ClearNowButton(label = clearLabel, onClick = onClearNow)
+                            Text(text = parts.rest, style = SnippetsRowStyles.time, color = colors.onSurfaceVariant)
                         }
+                        if (!stacked) ClearNowButton(label = clearLabel, onClick = onClearNow)
                     }
                     CountdownUi.Cleared -> Text(
                         text = clearedText,
@@ -221,7 +212,6 @@ private fun ClearNowButton(label: String, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         modifier = Modifier.testTag(TestTags.COUNTDOWN_CLEAR),
-        colors = ButtonDefaults.textButtonColors(contentColor = SnippetsTheme.colors.onSecureContainer),
     ) {
         Text(label)
     }

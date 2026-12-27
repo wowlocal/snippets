@@ -23,12 +23,14 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.data.SyncOffer
+import com.khm.snippets.android.feature.library.LaunchSearch
 import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.library.LibraryViewModel
 import com.khm.snippets.android.platform.QrScanner
@@ -49,6 +51,9 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     /** The window the app gets; [PHONE] by default. Change it to rotate or resize. */
     var size: DpSize by mutableStateOf(PHONE)
     var fontScale: Float by mutableFloatStateOf(1f)
+
+    /** Most tests do not start from the launcher: the search field takes the focus only when a test asks for it. */
+    var launch = LaunchSearch(isWanted = false)
 
     /** Stands in for the on-screen keyboard's controller. */
     var keyboard: SoftwareKeyboardController? by mutableStateOf(null)
@@ -93,7 +98,11 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
                 LocalSoftwareKeyboardController provides (keyboard ?: LocalSoftwareKeyboardController.current),
                 LocalHapticFeedback provides (haptics ?: LocalHapticFeedback.current),
             ) {
-                if (hasKeyboard) SnippetsApp(container) else InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { SnippetsApp(container) }
+                if (hasKeyboard) {
+                    SnippetsApp(container, launch)
+                } else {
+                    InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { SnippetsApp(container, launch) }
+                }
             }
         }
     }
@@ -131,9 +140,17 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
         }
     }
 
-    /** Scrolls the tag chip row to a chip and returns it. */
+    /** Every tag is there while the search is open. */
+    fun openSearch() {
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).performClick()
+        waitFor(TestTags.LIBRARY_SEARCH_BACK)
+        rule.waitForIdle()
+    }
+
+    /** Opens the search when it is closed, scrolls the tag chip row to a chip and returns it. */
     fun chip(folded: String): SemanticsNodeInteraction {
         val tag = TestTags.tagChip(folded)
+        if (rule.onAllNodes(hasTestTag(TestTags.LIBRARY_SEARCH_BACK)).fetchSemanticsNodes().isEmpty()) openSearch()
         rule.onNodeWithTag(TestTags.LIBRARY_TAG_ROW).performScrollToNode(hasTestTag(tag))
         return rule.onNodeWithTag(tag)
     }

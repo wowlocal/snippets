@@ -20,10 +20,14 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.data.LibrarySnapshot
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.feature.library.LibraryTags
+import com.khm.snippets.android.feature.settings.SettingsRows
 import com.khm.snippets.android.feature.settings.SettingsTags
 import com.khm.snippets.android.feature.transfer.TransferTags
 import com.khm.snippets.android.platform.AppShortcut
@@ -118,6 +122,87 @@ class LibraryFlowTest {
         rule.onNodeWithTag("library.empty.title").assertTextEquals("No Snippets Match")
         rule.onNodeWithTag(TestTags.TAGS_CLEAR).performClick()
         app.waitForCount("9 snippets")
+    }
+
+    /** Tags are there when they can be used: with the search open. */
+    @Test
+    fun theTagsComeWithTheSearchAndGoWithIt() {
+        app.start()
+        rule.onAllNodesWithTag(TestTags.LIBRARY_TAG_ROW).assertCountEquals(0)
+        rule.onNodeWithTag(TestTags.LIBRARY_TITLE).assertIsDisplayed()
+        rule.onNodeWithTag(TestTags.LIBRARY_FILTER).assertIsDisplayed()
+
+        app.openSearch()
+        app.chip("work").assertIsDisplayed()
+        rule.onAllNodesWithTag(TestTags.LIBRARY_FILTER_CLEAR).assertCountEquals(0)
+        // Out of sight is also out of reach for a screen reader.
+        rule.onAllNodesWithTag(TestTags.LIBRARY_TITLE).assertCountEquals(0)
+
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).performClick()
+        app.waitUntilGone(TestTags.LIBRARY_TAG_ROW)
+        rule.onNodeWithTag(TestTags.LIBRARY_TITLE).assertIsDisplayed()
+        rule.onAllNodesWithTag(TestTags.LIBRARY_SEARCH_BACK).assertCountEquals(0)
+    }
+
+    @Test
+    fun aClosedSearchLeavesOnlyTheActiveTagsAndClear() {
+        app.start()
+        app.chip("work").performClick()
+        app.chip("links").performClick()
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).performClick()
+        app.waitFor(TestTags.LIBRARY_FILTER_CLEAR)
+        rule.onNodeWithTag(TestTags.tagChip("work")).assertIsDisplayed()
+        rule.onNodeWithTag(TestTags.tagChip("links")).assertIsDisplayed()
+        rule.onAllNodesWithTag(TestTags.tagChip("travel")).assertCountEquals(0)
+        app.waitForCount("2 of 9 snippets")
+
+        rule.onNodeWithTag(TestTags.tagChip("links")).performClick()
+        app.waitUntilGone(TestTags.tagChip("links"))
+        app.waitForCount("5 of 9 snippets")
+        rule.onNodeWithTag(TestTags.LIBRARY_FILTER_CLEAR).performClick()
+        app.waitForCount("9 snippets")
+        app.waitUntilGone(TestTags.LIBRARY_TAG_ROW)
+    }
+
+    @Test
+    fun theTitleLeavesWithTheListAndTheSearchStays() {
+        app.size = DpSize(411.dp, 600.dp)
+        app.start()
+        rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeUp() }
+        app.waitUntilGone(TestTags.LIBRARY_TITLE)
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).assertIsDisplayed()
+        // Back on the first movement down, long before the start of the list.
+        rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeDown(startY = centerY, endY = centerY + 120.dp.toPx()) }
+        app.waitFor(TestTags.LIBRARY_TITLE)
+        rule.onNodeWithTag(TestTags.LIBRARY_TITLE).assertIsDisplayed()
+    }
+
+    /** The area above the list opens and closes; what the user looks at stays where it is. */
+    @Test
+    fun openingAndClosingTheSearchDoesNotMoveAScrolledList() {
+        app.size = DpSize(411.dp, 600.dp)
+        app.hasKeyboard = false
+        app.start()
+        rule.onNodeWithTag(LibraryTags.LIST).performScrollToIndex(5)
+        rule.waitForIdle()
+        val row = rule.onNodeWithTag(AppHarness.rowTag(Demo.TRAVEL))
+        fun top() = row.fetchSemanticsNode().positionInRoot.y
+        val before = top()
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).performClick()
+        rule.waitForIdle()
+        assertEquals(before, top(), 1f)
+        rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).performClick()
+        rule.waitForIdle()
+        assertEquals(before, top(), 1f)
+    }
+
+    @Test
+    fun aShortWindowHasNoTitleAndMoreInTheSearchBar() {
+        app.size = AppHarness.PHONE_LANDSCAPE
+        app.start()
+        rule.onAllNodesWithTag(TestTags.LIBRARY_TITLE).assertCountEquals(0)
+        rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
+        rule.onNodeWithTag(TestTags.menuItem("settings")).assertIsDisplayed()
     }
 
     @Test
@@ -237,7 +322,7 @@ class LibraryFlowTest {
     }
 
     @Test
-    fun moreMenuOpensSettingsAndTheBackupPassword() {
+    fun moreMenuOpensSettingsAndEveryWayInAndOut() {
         app.start()
         rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem("settings")).performClick()
@@ -246,7 +331,10 @@ class LibraryFlowTest {
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)
         rule.onNodeWithTag(TestTags.LIBRARY_MORE).performClick()
-        rule.onNodeWithTag(TestTags.menuItem("backup")).performClick()
+        for (item in listOf("new-from-clipboard", "import-export", "sync", "settings")) rule.onNodeWithTag(TestTags.menuItem(item)).assertIsDisplayed()
+        rule.onNodeWithTag(TestTags.menuItem("import-export")).performClick()
+        for (row in listOf(SettingsRows.IMPORT, SettingsRows.EXPORT, SettingsRows.ENCRYPTED_BACKUP)) app.waitFor(TestTags.settingsRow(row))
+        rule.onNodeWithTag(TestTags.settingsRow(SettingsRows.ENCRYPTED_BACKUP)).performClick()
         app.waitFor(TransferTags.NEW_PASSWORD_SCREEN)
     }
 

@@ -23,6 +23,9 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
 
     val isInSettings: Boolean get() = SettingsRoute in backStack
 
+    /** Nothing was opened from the library: also no snippet beside it. */
+    val isAtLibrary: Boolean get() = backStack.lastOrNull() == LibraryRoute
+
     /** The library is on screen: alone, or beside the editor in two panes. */
     fun showsLibrary(isTwoPane: Boolean): Boolean = when (backStack.lastOrNull()) {
         LibraryRoute -> true

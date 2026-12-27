@@ -177,6 +177,7 @@ fun FullScreenDialogHost(
     secure: Boolean = false,
     content: @Composable (compact: Boolean) -> Unit,
 ) {
+    ReportDialogShown()
     val compact = isCompactWindow()
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
     val maxHeight: Dp = with(LocalDensity.current) { (windowHeightPx * Dimens.fullScreenDialogMaxHeightFraction).toDp() }
