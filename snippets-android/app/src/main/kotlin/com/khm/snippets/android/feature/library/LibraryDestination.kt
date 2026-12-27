@@ -41,6 +41,7 @@ import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.platform.openSecuritySettings
+import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.components.SnackbarKind
 import com.khm.snippets.android.ui.components.rememberAnnouncer
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
@@ -91,7 +92,8 @@ fun LibraryDestination(
     var searchHasFocus by remember { mutableStateOf(false) }
     val touchExploration = rememberTouchExplorationEnabled()
     // Drawn as open from the first frame: a title row that leaves at once would only be a flicker.
-    val opensAtLaunch = launch.isPending && !touchExploration && when (state.content) {
+    // Not over a copied secret either: a keyboard may show the start of the clip above its keys.
+    val opensAtLaunch = launch.isPending && !touchExploration && countdown !is CountdownUi.Running && when (state.content) {
         LibraryContent.Rows -> true
         is LibraryContent.Empty -> false
         is LibraryContent.Loading -> container.library.snapshot.value.let {

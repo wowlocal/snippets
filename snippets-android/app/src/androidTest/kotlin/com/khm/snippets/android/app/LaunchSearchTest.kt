@@ -114,4 +114,13 @@ class LaunchSearchTest {
         rule.onNodeWithTag(TestTags.LIBRARY_TITLE).assertIsDisplayed()
         assertNoSearchComes()
     }
+
+    /** A keyboard may show the start of the clip above its keys, although the clip is marked sensitive. */
+    @Test
+    fun aCopiedSecretKeepsTheKeyboardAway() {
+        app.start { clipboard.copySecure("Atlas API token", "sk-example") }
+        app.waitFor(TestTags.COUNTDOWN_ROW)
+        assertNoSearchComes()
+        rule.runOnUiThread { app.container.clipboard.clearSecureNow() }
+    }
 }
