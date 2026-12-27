@@ -14,6 +14,7 @@ import getpass
 import http.server
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -130,6 +131,11 @@ class Ssh:
         output = subprocess.run([KEYGEN, "-lf", os.path.join(self.directory, "host.pub")], capture_output=True, text=True, check=True, env={})
         return output.stdout.split()[1]
 
+    def key_exchanges(self):
+        """The key exchange algorithm of every connection so far, as sshd reports it."""
+        with open(os.path.join(self.directory, "log"), encoding="utf-8", errors="replace") as log:
+            return re.findall(r"kex: algorithm: (\S+)", log.read())
+
     def start(self):
         configuration = os.path.join(self.directory, "sshd_config")
         with open(configuration, "w", encoding="utf-8") as handle:
@@ -137,7 +143,7 @@ class Ssh:
                 f"Port {self.port}", "ListenAddress 127.0.0.1", f"HostKey {self.directory}/host", f"PidFile {self.directory}/sshd.pid",
                 f"AuthorizedKeysFile {self.directory}/authorized_keys", f"AllowUsers {getpass.getuser()}", "PasswordAuthentication no",
                 "KbdInteractiveAuthentication no", "UsePAM no", "StrictModes no", "PermitUserRC no", "PermitUserEnvironment no",
-                "SetEnv GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null", "LogLevel VERBOSE", ""]))
+                "SetEnv GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null", "LogLevel DEBUG1", ""]))
         with open(os.path.join(self.directory, "log"), "ab") as log:
             self.process = subprocess.Popen([SSHD, "-D", "-e", "-f", configuration], stdout=log, stderr=log, env={"PATH": "/usr/bin:/bin"})
         for _ in range(200):
@@ -236,6 +242,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return {"fingerprint": host.ssh.fingerprint()}
         if command == "ssh/fingerprint":
             return {"fingerprint": host.ssh.fingerprint()}
+        if command == "ssh/key-exchanges":
+            return {"algorithms": host.ssh.key_exchanges()}
         repository = host.repositories[arguments["name"]]
         if command == "git":
             if arguments["arguments"][0] not in READING:

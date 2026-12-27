@@ -35,7 +35,7 @@ Orchestrator's running plan. Updated as waves finish.
 - Timestamps are raw doubles since 2001 end to end. Tag/keyword folding matches Foundation through
   a generated table (`tools/foundation-tables`).
 - HTTP: OkHttp in `:core`, redirects and retries off. SSH: `mwiede/jsch` with an Android Keystore
-  P-256 key signing through the `Identity` interface.
+  P-256 key signing through the `Identity` interface, and Bouncy Castle for its post-quantum key exchange only.
 - Secure copy: clip marked sensitive, cleared after 60 s. Revealed secure bodies stay hidden from
   accessibility services. `FLAG_SECURE` on secure and recovery screens. Cancelled authentication is
   silent. Vault session 5 min idle / 30 min max, locks on background.
@@ -251,8 +251,9 @@ Orchestrator's running plan. Updated as waves finish.
   The engine stops at that, so every real transport has to mark each page.
 - Tests with a wall-clock limit fail when the Mac is overloaded (three did at load 167 and passed on
   Mojo). Repeat them there before looking for a defect.
-- Before each release: connect over SSH with a minified build. R8 once moved a JSch class and broke SSH
-  only there; the rule is in `snippets-core-jsch.pro`, and no automated test guards it.
+- Before each release: connect over SSH with a minified build, to an `sshd` with `LogLevel DEBUG1` whose log
+  must say `kex: algorithm: mlkem768x25519-sha256`. R8 once moved a JSch class and broke SSH only there; the
+  rules are in `snippets-core-jsch.pro`, and no automated test guards them.
 - `git_key_rotation` has no diagnostics event yet (`GitSyncSetup.onKeyRotation` is not connected).
 - Gboard shows the text of a sensitive clip in its suggestion strip (seen on the API 35 emulator),
   although the clip carries `EXTRA_IS_SENSITIVE` and the system's own overlay hides it.

@@ -976,6 +976,7 @@ Design notes for the JSch connector:
 - Decide deliberately whether to bundle BouncyCastle: without it a server that offers **only** an Ed25519 host key, or only curve25519
   kex, cannot be used and must map to `git_unsupported_ssh_algorithms` (JSch `JSchAlgoNegoFailException`). GitHub, GitLab, Codeberg and
   Bitbucket all offer ECDSA or RSA host keys and NIST ECDH. iOS has the mirror-image limitation (no RSA host keys).
+  *Decided:* bundled, for the post-quantum hybrid key exchanges only; the limits named here stay.
 - "Auth fail" → `sshPermissionDenied`. Offer exactly one identity.
 - Reproduce the timeouts of §6.1 with a watchdog over a "last progress" timestamp, not with a socket read timeout alone (a long upload
   makes no reads).

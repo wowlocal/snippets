@@ -13,6 +13,7 @@ enum class OpenSourceLicense(val shortName: String, private val textRes: Int = 0
     // One file with the texts and copyright lines of JSch and of the two libraries inside it.
     JschBsd3("BSD-3-Clause", asset = "licenses/JSch-LICENSE.txt"),
     JschIsc("ISC", asset = "licenses/JSch-LICENSE.txt"),
+    BouncyCastleMit("MIT", asset = "licenses/BouncyCastle-LICENSE.txt"),
     ;
 
     /** Blocks. */
@@ -33,6 +34,10 @@ class OpenSourceNotice(val id: String, val name: String, val copyright: String, 
 val OpenSourceNotices: List<OpenSourceNotice> = listOfNotNull(
     OpenSourceNotice(
         "androidx", "AndroidX and Jetpack Compose", "Copyright The Android Open Source Project", OpenSourceLicense.Apache2, listOf("androidx"),
+    ),
+    OpenSourceNotice(
+        "bouncycastle", "Bouncy Castle", "Copyright 2000-2026 The Legion of the Bouncy Castle Inc.",
+        OpenSourceLicense.BouncyCastleMit, listOf("org.bouncycastle"),
     ),
     SCANNER_PARTS?.let { OpenSourceNotice("google-scanner", it, "Copyright Google LLC", OpenSourceLicense.Apache2, listOf("com.google.android.gms")) },
     OpenSourceNotice("guava", "Guava ListenableFuture", "Copyright The Guava Authors", OpenSourceLicense.Apache2, listOf("com.google.guava")),

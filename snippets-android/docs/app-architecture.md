@@ -217,6 +217,18 @@ class 2 biometric, and app storage is locked until the first unlock anyway.
 The app's prompt is `AppAuthenticator`. `DeviceVaultAuthenticator` adapts it to `core.vault`; after a
 lockout its `lastResult` still has the system's own sentence, which the UI shows (D15).
 
+### SSH
+
+The device's SSH key is `KeystoreSshSigner`: P-256 in the Keystore, usable without a prompt. JSch gets a
+function that signs, never the key. The algorithms are a fixed list in `JschGitSshConnector`, with
+post-quantum hybrid key exchange first (`docs/git-sync.md` of the repository, "SSH").
+
+Bouncy Castle is in the app for that key exchange alone. JSch calls its classes directly; it is never
+registered as a security provider, and `packaging` in `app/build.gradle.kts` takes out the file by
+which it could be found as one. Android has a cut-down provider of its own called `BC`, and
+everything else in the app goes on using the platform's providers. JSch looks its algorithms up by
+class name, so each one the connector offers has a line in `snippets-core-jsch.pro`, or R8 removes it.
+
 ## Diagnostics
 
 `core.diagnostics` holds the closed vocabulary (`DiagnosticEvent`), the export schema
@@ -257,6 +269,8 @@ look at the privacy notice (`diagnostics_privacy`) and `docs/diagnostics.md` of 
 
 - **Git on a device** (`LiveGitTest`): through `tools/git-host/run.sh`, which starts a real
   `git http-backend` and `sshd` on the development machine and `adb reverse`. Skipped without it.
+  It asks that `sshd` which key exchange was negotiated and expects ML-KEM, so the machine needs
+  OpenSSH 9.9 or later; so does `JschGitSshConnectorTest` in `:core`.
 
 ## Fakes and how tests control them
 

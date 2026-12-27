@@ -270,6 +270,7 @@ class LiveGitTest {
             assertTrue(opens(repository, app.takeCode()))
             app.switchNow()
             assertEquals("Encrypted · SSH", app.textOf(GitTags.SUMMARY_MODE))
+            assertEquals("the host's sshd is OpenSSH 9.9 or later", setOf("mlkem768x25519-sha256"), GitHost.keyExchanges().toSet())
 
             for (type in listOf("ecdsa", "rsa")) {
                 val replaced = GitHost.newHostKey(type)

@@ -52,17 +52,25 @@ import kotlinx.coroutines.withTimeoutOrNull
  * file, password or prompt, and no logger. Nothing a server sends is kept; failures leave
  * as closed [GitRemoteFailure] codes.
  *
- * ## Algorithms, and why there is no Bouncy Castle
+ * ## Algorithms
  *
- * The offer is a fixed list that every Android version from API 28 can do with its own
- * cryptography, rather than whatever JSch finds at run time, so that a host presents the
- * same key on every device: NIST ECDH and classic Diffie-Hellman key exchange, ECDSA and
- * RSA (SHA-2) host keys, AES-CTR and AES-GCM. GitHub, GitLab, Codeberg and Bitbucket all
- * accept it (scanned 2026-12-25), and so do OpenSSH and Gitea with their default settings.
+ * The offer is a fixed list that works the same on every Android version from API 28, rather
+ * than whatever JSch finds at run time, so that a host presents the same key on every device.
  *
- * What it cannot reach is a server restricted to Ed25519 host keys, to curve25519 (or
- * post-quantum) key exchange, or to ChaCha20-Poly1305: `UnsupportedServer("ssh_algorithms")`,
- * for which setup recommends the HTTPS address.
+ * Key exchange is a post-quantum hybrid where the host has one: ML-KEM-768 with X25519, else
+ * Streamlined NTRU Prime 761 with X25519. NIST ECDH and classic Diffie-Hellman follow for
+ * hosts without. The first of this list that the host also has is used, and the signed
+ * handshake covers both lists, so nobody in between can take the hybrid out. The hybrids are
+ * JSch's, over Bouncy Castle's lightweight classes. Those are called directly: Bouncy Castle
+ * is never registered as a security provider, and everything else (ECDH, host key signatures,
+ * AES, HMAC, SHA-2) stays with the platform's own.
+ *
+ * Host keys are ECDSA and RSA (SHA-2), ciphers AES-CTR and AES-GCM. GitHub, GitLab, Codeberg
+ * and Bitbucket all accept the offer, and so do OpenSSH and Gitea with their default settings.
+ *
+ * What it cannot reach is a server restricted to Ed25519 host keys, to plain curve25519 key
+ * exchange, or to ChaCha20-Poly1305: `UnsupportedServer("ssh_algorithms")`, for which setup
+ * recommends the HTTPS address.
  */
 class JschGitSshConnector(
     private val signer: GitSshSigner,
@@ -615,8 +623,14 @@ class JschGitSshConnector(
             "PreferredAuthentications" to "publickey",
             "PubkeyAcceptedAlgorithms" to OpenSshKeys.ECDSA_P256,
             "MaxAuthTries" to "1",
-            "kex" to "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521," +
+            // Post-quantum hybrids first. `@openssh.com` is the name OpenSSH before 9.9 knows the second one by.
+            "kex" to "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com," +
+                "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521," +
                 "diffie-hellman-group16-sha512,diffie-hellman-group14-sha256,diffie-hellman-group-exchange-sha256",
+            // By name, because JSch would choose by Java version: the same code on a device as in the tests.
+            "mlkem768" to "com.jcraft.jsch.bc.MLKEM768",
+            "sntrup761" to "com.jcraft.jsch.bc.SNTRUP761",
+            "xdh" to "com.jcraft.jsch.bc.XDH",
             "cipher.c2s" to CIPHERS,
             "cipher.s2c" to CIPHERS,
             "mac.c2s" to MACS,

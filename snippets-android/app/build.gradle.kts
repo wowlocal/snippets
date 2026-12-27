@@ -84,6 +84,17 @@ android {
         compose = true
         buildConfig = true
     }
+
+    packaging {
+        resources {
+            // JSch and Bouncy Castle both have these, for OSGi.
+            excludes += "META-INF/versions/*/OSGI-INF/MANIFEST.MF"
+            // Bouncy Castle is used by JSch's key exchange alone and must not be found as a
+            // security provider; its other files are the texts of a certificate checker.
+            excludes += "META-INF/services/java.security.Provider"
+            excludes += "org/bouncycastle/**"
+        }
+    }
 }
 
 // The token decides per build type, so the scanner does too (also in the build types of the baseline

@@ -1,8 +1,8 @@
 # Git sync: an ordinary git host as the sync backend
 
 Status: **available on Mac, iPhone and iPad** as a third sync provider beside iCloud
-and Snippets Cloud (Settings → Sync → Cloud Provider → Git Repository). Android and
-Linux do not implement it yet.
+and Snippets Cloud (Settings → Sync → Cloud Provider → Git Repository). The Android app
+(`snippets-android/`) and the Linux app (see "Linux") implement the same layout.
 
 ## What it is
 
@@ -76,8 +76,23 @@ retryable race (`git_ref_moved`).
   (for example Gitea's built-in SSH server with default settings) cannot be used from
   iOS (`git_unsupported_ssh_handshake`); use HTTPS there. A refused device key ends
   the connection at once instead of waiting out the server's login grace time.
+- **Android** uses JSch (`JschGitSshConnector`) with one ECDSA P-256 key per device in the
+  Android Keystore and the same confirmation of host keys. It offers, in this order:
+  - key exchange `mlkem768x25519-sha256`, `sntrup761x25519-sha512` (also under its older
+    name with `@openssh.com`), `ecdh-sha2-nistp256`, `-nistp384`, `-nistp521`,
+    `diffie-hellman-group16-sha512`, `diffie-hellman-group14-sha256` and
+    `diffie-hellman-group-exchange-sha256`. The first three are post-quantum hybrids; the
+    first algorithm the server also has is used, so a server without a hybrid works as
+    before, and the app doesn't say which one it was. Bouncy Castle provides ML-KEM,
+    NTRU Prime and X25519 for them and nothing else;
+  - ECDSA host keys, and RSA ones signed with SHA-2;
+  - AES-CTR and AES-GCM.
 
-Both connectors fail an exchange only after 120 seconds without progress (bytes read
+  A server with only Ed25519 host keys, only plain curve25519 key exchange or only
+  ChaCha20-Poly1305 cannot be used from Android (`git_unsupported_ssh_algorithms`); use
+  HTTPS there.
+
+These connectors fail an exchange only after 120 seconds without progress (bytes read
 or written, or the SSH send window reopening), so a slow but moving push is never cut
 off; cancellation is reported as cancellation, not as a network failure. ssh's exit
 status 255 is classified only by ssh's own messages, so a login script's noise cannot
@@ -804,8 +819,6 @@ existing Linux sync owner through `receiver::Remote`/`sender::Remote`. See
 
 ## Next phases
 
-1. **Android** transport implementing the same layout, CAS rules and
-   `keys/recovery.json` envelope (Linux: see `docs/linux/GIT_SYNC.md`).
-2. Optional device pairing through short-lived files on the branch, as an alternative
+1. Optional device pairing through short-lived files on the branch, as an alternative
    to typing the recovery code.
-3. History compaction, which other devices would treat as a reviewed reset.
+2. History compaction, which other devices would treat as a reviewed reset.

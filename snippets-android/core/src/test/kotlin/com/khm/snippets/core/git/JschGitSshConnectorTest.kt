@@ -18,6 +18,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.Security
 import java.util.UUID
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -213,7 +214,41 @@ class JschGitSshConnectorTest {
         }
     }
 
-    /** The servers this client cannot talk to without Bouncy Castle, reported as what they are. */
+    /** What `sshd` says was negotiated: a post-quantum hybrid with every server that has one, else what both have. */
+    @Test fun theKeyExchangeIsAHybridWhereTheServerHasOne() = withGitFixture { fixture ->
+        val classical = "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512," +
+            "diffie-hellman-group14-sha256,diffie-hellman-group-exchange-sha256"
+        val mlkem = "mlkem768x25519-sha256"
+        val sntrup = "sntrup761x25519-sha512"
+        SshServer(fixture.root).use { server ->
+            server.trust("ecdsa")
+            suspend fun negotiated(options: List<String>): String {
+                server.restart(options)
+                val before = server.keyExchanges.size
+                assertEquals(GitSyncTransport.RepositoryState.Empty, transport(server, fixture, "kex").inspectRepository(), "$options")
+                return server.keyExchanges.drop(before).single()
+            }
+            assertEquals(mlkem, negotiated(emptyList()), "sshd with its default settings (OpenSSH 9.9 or later)")
+            assertEquals(mlkem, negotiated(listOf("KexAlgorithms $classical,$sntrup,$mlkem")), "the client's order decides")
+            assertEquals(sntrup, negotiated(listOf("KexAlgorithms $classical,$sntrup")))
+            assertEquals("$sntrup@openssh.com", negotiated(listOf("KexAlgorithms $classical,$sntrup@openssh.com")))
+            for (only in listOf(mlkem, sntrup, "$sntrup@openssh.com")) assertEquals(only, negotiated(listOf("KexAlgorithms $only")))
+            assertEquals("ecdh-sha2-nistp256", negotiated(listOf("KexAlgorithms curve25519-sha256,$classical")))
+        }
+    }
+
+    /** Android has a provider of the same name, and nothing else here may start using another one. */
+    @Test fun bouncyCastleIsNotRegisteredAsAProvider() = withGitFixture { fixture ->
+        val before = Security.getProviders().toList()
+        SshServer(fixture.root).use { server ->
+            server.trust("ecdsa")
+            transport(server, fixture, "ssh").inspectRepository()
+        }
+        assertEquals(before, Security.getProviders().toList())
+        assertNull(Security.getProvider("BC"))
+    }
+
+    /** The servers this client offers nothing to, reported as what they are. */
     @Test fun serversWithOnlyOtherAlgorithmsAreIncompatible() = withGitFixture { fixture ->
         val expected = permanent("git_unsupported_ssh_algorithms")
         SshServer(fixture.root, hostKeyTypes = listOf("ed25519")).use { server ->

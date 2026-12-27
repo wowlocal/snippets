@@ -89,6 +89,9 @@ internal object GitHost {
 
     fun newHostKey(type: String = "ecdsa"): String = call("ssh/new-host-key", "type" to JsonPrimitive(type)).getValue("fingerprint").jsonPrimitive.content
 
+    /** Of every SSH connection of this run, as `sshd` reports them. */
+    fun keyExchanges(): List<String> = call("ssh/key-exchanges").getValue("algorithms").jsonArray.map { it.jsonPrimitive.content }
+
     private fun call(command: String, vararg arguments: Pair<String, kotlinx.serialization.json.JsonElement>): JsonObject {
         val connection = URL("$CONTROL/$command").openConnection() as HttpURLConnection
         connection.connectTimeout = 2_000
