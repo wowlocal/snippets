@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -133,7 +134,7 @@ class CloudFlowTest {
         assertTrue(h.overlay is CloudOverlay.ShowKit)
         h.answer(CloudAnswer.Confirm)
         h.answer(CloudAnswer.Text("WRNGWRNG"))
-        assertEquals(CloudOverlay.CheckKit(hasMismatch = true), h.overlay)
+        assertEquals(CloudOverlay.CheckKit(mismatches = 1), h.overlay)
         h.answer(CloudAnswer.Back)
         assertTrue(h.overlay is CloudOverlay.ShowKit)
         h.answer(CloudAnswer.Confirm)
@@ -173,6 +174,41 @@ class CloudFlowTest {
         assertTrue(h.overlay is CloudOverlay.ShowKit)
     }
 
+    /** Typing takes the error away. An overlay equal to the one before would not bring it back. */
+    @Test
+    fun theSameRefusalAgainIsANewOne() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        h.act(viewModel, CloudAction.SignIn)
+        h.answer(CloudAnswer.UseKey)
+        h.answer(CloudAnswer.Text("7K2M"))
+        val key = h.overlay as CloudOverlay.EnterKey
+        h.answer(CloudAnswer.Text("7K2N"))
+        assertEquals(key.problem, (h.overlay as CloudOverlay.EnterKey).problem)
+        assertNotEquals(key, h.overlay)
+        h.answer(CloudAnswer.Back)
+        h.answer(CloudAnswer.CreateAccount)
+        h.answer(CloudAnswer.Confirm)
+        h.answer(CloudAnswer.Confirm)
+        h.answer(CloudAnswer.Text("WRNGWRNG"))
+        val check = h.overlay
+        h.answer(CloudAnswer.Text("WRNGWRNH"))
+        assertTrue(h.overlay is CloudOverlay.CheckKit)
+        assertNotEquals(check, h.overlay)
+    }
+
+    @Test
+    fun anAccountThatIsNotMadeTwiceIsSaidTwice() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        h.act(viewModel, CloudAction.SignIn)
+        for (refusals in 1..2) {
+            h.refuse(CloudProblem.UNAVAILABLE)
+            h.answer(CloudAnswer.CreateAccount)
+            assertEquals(CloudOverlay.Choose(offersDevice = true, CloudProblem.UNAVAILABLE, refusals), h.overlay)
+        }
+    }
+
     /** What can be put right in the form is said there; the way back is never lost. */
     @Test
     fun aRefusedKeyIsCorrectedInTheForm() = runTest {
@@ -181,7 +217,7 @@ class CloudFlowTest {
         h.act(viewModel, CloudAction.SignIn)
         h.answer(CloudAnswer.UseKey)
         h.answer(CloudAnswer.Text("7K2M"))
-        assertEquals(CloudOverlay.EnterKey(CloudProblem.ACCOUNT_KEY_MALFORMED), h.overlay)
+        assertEquals(CloudOverlay.EnterKey(CloudProblem.ACCOUNT_KEY_MALFORMED, refusals = 1), h.overlay)
         h.refuse(CloudProblem.RATE_LIMITED, retryAfter = 12)
         h.answer(key)
         val limited = h.overlay as CloudOverlay.EnterKey
@@ -314,6 +350,9 @@ class CloudFlowTest {
         h.answer(CloudAnswer.Text("WRNG".repeat(13)))
         assertEquals("secure_setup_failed", viewModel.uiState.value.overlayCard!!.code)
         assertNull("its own button is right below", viewModel.uiState.value.overlayCard!!.action)
+        val refused = h.overlay as CloudOverlay.EnterKit
+        h.answer(CloudAnswer.Text("WRNH".repeat(13)))
+        assertEquals("the same again is news", refused.copy(refusals = 2), h.overlay)
         h.answer(CloudAnswer.Scan)
         assertTrue((h.overlay as CloudOverlay.EnterKit).hasNoCamera)
         h.answer(CloudAnswer.Dismiss)

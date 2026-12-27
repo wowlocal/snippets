@@ -29,9 +29,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.feature.shared.CollectEffects
+import com.khm.snippets.android.feature.shared.FocusMoves
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
-import com.khm.snippets.android.feature.shared.requestFocusIfAttached
-import com.khm.snippets.android.feature.shared.requestFocusOnceAttached
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
@@ -63,6 +62,7 @@ fun LibraryDestination(
     val searchFocus = remember { FocusRequester() }
     val firstRowFocus = remember { FocusRequester() }
     val returnFocus = remember { FocusRequester() }
+    val focusMoves = remember { FocusMoves() }
     var focusedRowId by remember { mutableStateOf<String?>(null) }
     // Unlike [focusedRowId] not the last one while the focus is on something else in the list.
     var rowWithFocus by remember { mutableStateOf<String?>(null) }
@@ -96,7 +96,7 @@ fun LibraryDestination(
             LibraryEffect.ShowKeyboardShortcuts -> activity?.requestShowKeyboardShortcuts()
             LibraryEffect.FocusSearch -> {
                 initialFocusDecided = true
-                searchFocus.requestFocusOnceAttached()
+                focusMoves.onceAttached(searchFocus)
                 keyboard?.show()
             }
             LibraryEffect.ScrollToTop -> listState.scrollToItem(0)
@@ -136,7 +136,7 @@ fun LibraryDestination(
         if (initialFocusDecided) return@LaunchedEffect
         initialFocusDecided = true
         if (inputModeManager.inputMode == InputMode.Keyboard && viewModel.uiState.value.content == LibraryContent.Rows) {
-            firstRowFocus.requestFocusOnceAttached()
+            focusMoves.onceAttached(firstRowFocus)
         }
     }
 
@@ -148,7 +148,7 @@ fun LibraryDestination(
             container.shortcuts.shortcuts.collect { shortcut ->
                 when (shortcut) {
                     AppShortcut.Search -> {
-                        searchFocus.requestFocusIfAttached()
+                        focusMoves.to(searchFocus)
                         keyboard?.show()
                     }
                     AppShortcut.NewSnippet -> viewModel.onNewSnippet()
@@ -161,12 +161,12 @@ fun LibraryDestination(
                         val index = listOfNotNull(navigator.selectedSnippetId, lastRowId).firstNotNullOfOrNull(listing::listIndexOf)
                         if (index == null) {
                             listState.scrollToItem(0)
-                            firstRowFocus.requestFocusOnceAttached()
+                            focusMoves.onceAttached(firstRowFocus)
                         } else {
                             if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
                                 listState.scrollToItem(index)
                             }
-                            returnFocus.requestFocusOnceAttached()
+                            focusMoves.onceAttached(returnFocus)
                         }
                     }
                     AppShortcut.Import -> viewModel.onImport()

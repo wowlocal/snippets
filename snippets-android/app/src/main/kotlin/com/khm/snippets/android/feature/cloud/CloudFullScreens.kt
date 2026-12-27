@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -108,14 +109,17 @@ internal fun ChooseSignIn(step: CloudOverlay.Choose, isWorking: Boolean, onAnswe
         ) {
             Intro(R.string.cloud_signin_choose_title, R.string.cloud_signin_choose_body)
             step.problem?.let {
-                Text(
-                    text = stringResource(CloudText.signInProblem(it)),
-                    modifier = Modifier
-                        .padding(top = Spacing.l)
-                        .testTag(CloudTags.SIGN_IN_ERROR)
-                        .semantics { liveRegion = LiveRegionMode.Assertive },
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-                )
+                // A new one with each refusal: a screen reader says only what is new.
+                key(step.refusals) {
+                    Text(
+                        text = stringResource(CloudText.signInProblem(it)),
+                        modifier = Modifier
+                            .padding(top = Spacing.l)
+                            .testTag(CloudTags.SIGN_IN_ERROR)
+                            .semantics { liveRegion = LiveRegionMode.Assertive },
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             Spacer(Modifier.height(Spacing.xl))
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -527,7 +531,7 @@ internal fun EnterKit(
     val submit = { if (isComplete && !isWorking) onAnswer(CloudAnswer.Text(symbols)) }
     val close = { if (!isWorking) onAnswer(CloudAnswer.Dismiss) }
     val haptics = rememberSnippetsHaptics()
-    LaunchedEffect(card) { if (card != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
+    LaunchedEffect(step.refusals) { if (card != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
     SecureWindowEffect(active = symbols.isNotEmpty())
     FullScreenDialogHost(onDismissRequest = close, secure = symbols.isNotEmpty()) { compact ->
         FullScreenDialogScaffold(
@@ -556,10 +560,13 @@ internal fun EnterKit(
                 if (canScan) TextAction(R.string.cloud_unlock_scan, CloudTags.KIT_ENTRY_SCAN, !isWorking) { onAnswer(CloudAnswer.Scan) }
             }
             if (card != null) {
-                ProblemCard(
-                    problem = ProblemUi(card.code, card.title.resolve(), card.message.resolve(), card.severity), tagArea = CloudTags.AREA,
-                    onCopyCode = { onCopyCode(card.code) }, modifier = Modifier.bringIntoViewWhen(card).padding(top = Spacing.m),
-                )
+                val modifier = Modifier.bringIntoViewWhen(card).padding(top = Spacing.m)
+                key(step.refusals) {
+                    ProblemCard(
+                        problem = ProblemUi(card.code, card.title.resolve(), card.message.resolve(), card.severity), tagArea = CloudTags.AREA,
+                        onCopyCode = { onCopyCode(card.code) }, modifier = modifier,
+                    )
+                }
             }
         }
     }
@@ -613,7 +620,7 @@ internal fun ShowKit(step: CloudOverlay.ShowKit, onCopy: (String) -> Unit, onSha
 @Composable
 internal fun CheckKit(step: CloudOverlay.CheckKit, isWorking: Boolean, onAnswer: (CloudAnswer) -> Unit) {
     var symbols by remember { mutableStateOf("") }
-    var hasMismatch by remember(step) { mutableStateOf(step.hasMismatch) }
+    var hasMismatch by remember(step) { mutableStateOf(step.mismatches > 0) }
     val showAgain = { if (!isWorking) onAnswer(CloudAnswer.Back) }
     val canSubmit = symbols.length == KIT_CHECK_SYMBOLS && !isWorking
     val submit = { if (canSubmit) onAnswer(CloudAnswer.Text(symbols)) }

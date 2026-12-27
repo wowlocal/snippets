@@ -297,8 +297,9 @@ class CloudFlow(
     /** @return the step to go on with, or null when this is over. */
     private suspend fun chooseWay(offersDevice: suspend () -> Boolean): Step? {
         var problem: CloudProblem? = null
+        var refusals = 0
         while (true) {
-            when (ask(CloudOverlay.Choose(offersDevice(), problem))) {
+            when (ask(CloudOverlay.Choose(offersDevice(), problem, refusals))) {
                 CloudAnswer.UseKey -> return Step.Key
                 CloudAnswer.UseDevice -> return Step.Device
                 CloudAnswer.CreateAccount -> try {
@@ -307,6 +308,7 @@ class CloudFlow(
                 } catch (failure: CloudAccountFailure) {
                     if (!failure.belongsToTheForm) return end(failure)
                     problem = failure.problem
+                    refusals += 1
                 }
                 else -> return null
             }
@@ -322,7 +324,7 @@ class CloudFlow(
                     return null
                 } catch (failure: CloudAccountFailure) {
                     if (!failure.belongsToTheForm) return end(failure)
-                    overlay = CloudOverlay.EnterKey(failure.problem, failure.retryAfterSeconds?.let { epochSeconds() + it })
+                    overlay = CloudOverlay.EnterKey(failure.problem, failure.retryAfterSeconds?.let { epochSeconds() + it }, overlay.refusals + 1)
                 }
                 CloudAnswer.Back -> return Step.Choose
                 else -> return null
@@ -467,7 +469,7 @@ class CloudFlow(
                 return opened()
             } catch (failed: CloudAccountFailure) {
                 if (failed.problem == CloudProblem.SIGN_IN_REQUIRED) return report(failed)
-                overlay = CloudOverlay.EnterKit(failureOf(failed))
+                overlay = CloudOverlay.EnterKit(failureOf(failed), refusals = overlay.refusals + 1)
             }
         }
     }
@@ -623,7 +625,7 @@ class CloudFlow(
                         report(failure)
                         return true
                     }
-                    CloudOverlay.CheckKit(hasMismatch = true)
+                    CloudOverlay.CheckKit(((overlay as? CloudOverlay.CheckKit)?.mismatches ?: 0) + 1)
                 }
                 else -> CloudOverlay.ShowKit(kit)
             }

@@ -39,11 +39,17 @@ enum class CloudRequestEnd { Expired, Rejected, Unsupported, Failed }
  */
 @Immutable
 sealed interface CloudOverlay {
-    /** @param offersDevice The server lets one device sign in another; false until it has said so. */
-    data class Choose(val offersDevice: Boolean = false, val problem: CloudProblem? = null) : CloudOverlay
+    /**
+     * @param offersDevice The server lets one device sign in another; false until it has said so.
+     * @param refusals As those of [EnterKey].
+     */
+    data class Choose(val offersDevice: Boolean = false, val problem: CloudProblem? = null, val refusals: Int = 0) : CloudOverlay
 
-    /** @param retryAt Seconds since 1970 before which the server does not want to be asked again. */
-    data class EnterKey(val problem: CloudProblem? = null, val retryAt: Long? = null) : CloudOverlay
+    /**
+     * @param retryAt Seconds since 1970 before which the server does not want to be asked again.
+     * @param refusals How often it was refused: typing takes the error away, and the same one again is news.
+     */
+    data class EnterKey(val problem: CloudProblem? = null, val retryAt: Long? = null, val refusals: Int = 0) : CloudOverlay
     data class SaveKey(val key: CloudAccountKey) : CloudOverlay
 
     /** @param invitation Null while it is being made. */
@@ -57,15 +63,20 @@ sealed interface CloudOverlay {
         val isExpired: Boolean = false,
     ) : CloudOverlay
 
-    /** @param hasNoCamera Said over it, and what was typed is still there. */
-    data class EnterKit(val failure: CloudFailureUi? = null, val hasNoCamera: Boolean = false) : CloudOverlay
+    /**
+     * @param hasNoCamera Said over it, and what was typed is still there.
+     * @param refusals As those of [EnterKey].
+     */
+    data class EnterKit(val failure: CloudFailureUi? = null, val hasNoCamera: Boolean = false, val refusals: Int = 0) : CloudOverlay
 
     /** @param isForKit Else for the invitation of another device. */
     data class NoCamera(val isForKit: Boolean) : CloudOverlay
     data object Paste : CloudOverlay
     data class Approve(val approval: CloudApproval) : CloudOverlay
     data class ShowKit(val kit: CloudKit) : CloudOverlay
-    data class CheckKit(val hasMismatch: Boolean = false) : CloudOverlay
+
+    /** @param mismatches As the refusals of [EnterKey]. */
+    data class CheckKit(val mismatches: Int = 0) : CloudOverlay
 
     /** @param isUnsaved The user has never said that it is saved, and can do that here. */
     data class ShowKey(val key: CloudAccountKey, val isUnsaved: Boolean = false) : CloudOverlay
