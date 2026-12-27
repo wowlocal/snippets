@@ -1,5 +1,6 @@
 package com.khm.snippets.core.sync.engine
 
+import com.khm.snippets.core.clock.AppleTime
 import com.khm.snippets.core.state.HaltReason
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.testing.InMemoryTransport
@@ -20,11 +21,11 @@ class UndoneDeletionTest {
     /** Of the transport's checkpoint, of `base.json` beside a journal that still counts, and of an unreadable `base.json`. */
     private enum class Review { OF_THE_TRANSPORT, OF_THE_FILES, WITHOUT_A_BASE }
 
-    private inner class World(private val scope: EngineTestScope, private val review: Review) {
+    private inner class World(private val scope: EngineTestScope, private val review: Review, isPeerLater: Boolean) {
         val backend = InMemoryTransport()
         val connection = HookedTransport(backend)
         val device = scope.fileDevice("bbbbbbb2", connection)
-        private val peer = scope.fileDevice("aaaaaaa1", backend)
+        private val peer = scope.fileDevice("aaaaaaa1", backend) { AppleTime.fromUnixMillis(if (isPeerLater) 1_790_000_060_000 else 1_790_000_000_000) }
 
         /** "mine" is on both devices. */
         suspend fun begin() {
@@ -90,10 +91,10 @@ class UndoneDeletionTest {
         }
     }
 
-    private fun afterEachReview(reviews: List<Review> = Review.entries, test: suspend World.() -> Unit) {
+    private fun afterEachReview(reviews: List<Review> = Review.entries, isPeerLater: Boolean = true, test: suspend World.() -> Unit) {
         for (review in reviews) {
             try {
-                engineTest { World(this, review).run { begin(); test() } }
+                engineTest { World(this, review, isPeerLater).run { begin(); test() } }
             } catch (failure: Throwable) {
                 throw AssertionError("$review: $failure", failure)
             }
@@ -152,9 +153,10 @@ class UndoneDeletionTest {
     }
 
     private suspend fun World.refused(diesAt: (List<String>) -> Boolean) {
+        val before = device.library.ordinary
         device.library.edit(id, isPinned = true)
         sendWithoutAnswer(arrives = false)
-        device.library.edit(id, isPinned = false)
+        device.library.replaceSnippets(before)
         peerWrites("theirs")
         val steps = ArrayList<String>()
         device.disk.beforeStep = {
@@ -179,8 +181,11 @@ class UndoneDeletionTest {
         refused { steps -> "library:apply" in steps && steps.last() == "write:base.json" }
     }
 
-    /** The same, once it is in the base. A repair of the files does not have the generations to tell, and would keep both. */
-    @Test fun norWhenTheBaseKnowsAlready() = afterEachReview(listOf(Review.OF_THE_TRANSPORT)) {
+    /**
+     * The same, once it is in the base, and with a clock of its own from the merge, so that nobody takes it for
+     * what was fetched. A repair of the files does not have the generations to tell, and would keep both.
+     */
+    @Test fun norWhenTheBaseKnowsAlready() = afterEachReview(listOf(Review.OF_THE_TRANSPORT), isPeerLater = false) {
         refused { steps -> "write:base.json" in steps && steps.last() == "write:journal.json" }
     }
 }

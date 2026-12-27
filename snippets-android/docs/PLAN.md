@@ -154,6 +154,11 @@ Orchestrator's running plan. Updated as waves finish.
 
   Also there: a sealed conflict copy that the user deleted comes back after a change of provider, because its
   new seal no longer matches the receipt (read in Swift; reproduced and fixed in Kotlin).
+- **Swift loses the text of an undone deletion** (run with the real engine, in-memory library and backend): the
+  deletion is sent and its answer is lost, another device writes over it, and the user takes the deletion
+  back. The restored text looks like the last agreed version, so the other one replaces it on every device,
+  without a copy. After a damaged checkpoint Swift keeps both. Kotlin keeps both in either case
+  (`UndoneDeletionTest`, `SyncJournal.mergeAncestor`).
 - Needs a rule shared by Swift, Linux and Kotlin: a deleted secure record of another vault stops a device
   that has a different vault for good.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
@@ -211,10 +216,8 @@ Orchestrator's running plan. Updated as waves finish.
 - Engine, long simulations: `twoDevicesThroughResets` seed 713788 loses a text. The user undoes a deletion after
   the library was recovered without that snippet, and the old text goes over the newer one of another
   device without a copy. The app offers Undo only while its message shows, so not there. Not fixed.
-- Engine, long simulations: `twoDevicesThroughResets` seed 719214 loses a text, and this order is possible in the
-  app. A deletion is sent without an answer and undone, another device meanwhile puts its own text over the
-  deletion, and then the first device's checkpoint is damaged. After the review the undone snippet looks
-  unchanged and the other text replaces it without a copy. Older than the journal fixes. Not fixed.
+- Engine: when `journal.json` itself is damaged, a repair does not know what was sent without an answer. A
+  deletion or an edit that was taken back then still loses to another device's version (`CheckpointRepair`).
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
