@@ -20,7 +20,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.util.lerp
 import com.khm.snippets.android.ui.theme.Motion
 import com.khm.snippets.android.ui.theme.SnippetsTheme
@@ -50,7 +52,12 @@ internal class LibraryTopState(private val list: LazyListState, startTitle: Floa
     private var followsList by mutableStateOf(false)
     private var isSettled = false
     private var wasOpen = false
-    private var isFlinging = false
+
+    /** A finger is on the list. */
+    private var isHeld = false
+
+    /** The list moves on after a finger or a wheel, until it rests. */
+    private var isCoasting = false
     private var staysAway = false
 
     /** Where the title row is going, for a move that takes over from an unfinished one. */
@@ -105,9 +112,9 @@ internal class LibraryTopState(private val list: LazyListState, startTitle: Floa
         snapshotFlow { Triple(followsList, list.isScrollInProgress, list.canScrollBackward) }.collectLatest { (follows, scrolls, isScrolled) ->
             if (!scrolls) {
                 if (follows) animateTo(if (!isScrolled || title >= 0.5f) 1f else 0f, tags, spec)
-                // A fling that a finger stopped says nothing. One that is only starting cancels this before the frame.
+                // Between a drag and its fling the list rests too; the fling cancels this before the frame.
                 withFrameNanos { }
-                isFlinging = false
+                isCoasting = false
             }
         }
     }
@@ -128,11 +135,12 @@ internal class LibraryTopState(private val list: LazyListState, startTitle: Floa
     /**
      * Only a finger, a wheel and the fling after them move the title row. A scroll that brings something
      * into view, for the keyboard focus or a screen reader, belongs to the list: a title row that took a
-     * short one and then came back would leave the row where it was.
+     * short one and then came back would leave the row where it was. Compose calls those scrolls user
+     * input as well, so the pointer itself is watched ([watchPointer]).
      */
     val connection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.UserInput) isFlinging = false else if (!isFlinging) return Offset.Zero
+            if (!isHeld && !isCoasting) return Offset.Zero
             if (!followsList || titleHeight == 0 || available.y == 0f) return Offset.Zero
             // A list that has no more to show does not need the room.
             if (available.y < 0f && !list.canScrollForward) return Offset.Zero
@@ -140,15 +148,21 @@ internal class LibraryTopState(private val list: LazyListState, startTitle: Floa
             title = (before + available.y / titleHeight).coerceIn(0f, 1f)
             return Offset(0f, (title - before) * titleHeight)
         }
+    }
 
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            isFlinging = true
-            return Velocity.Zero
-        }
-
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            isFlinging = false
-            return Velocity.Zero
+    /** Sees each pointer event before the list does and takes none. */
+    suspend fun watchPointer(scope: PointerInputScope) = scope.awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val wasHeld = isHeld
+            isHeld = event.changes.any { it.pressed }
+            when (event.type) {
+                PointerEventType.Press -> isCoasting = false
+                PointerEventType.Move, PointerEventType.Enter, PointerEventType.Exit -> Unit
+                PointerEventType.Release -> if (wasHeld && !isHeld) isCoasting = list.isScrollInProgress
+                // A wheel or a trackpad.
+                else -> isCoasting = true
+            }
         }
     }
 

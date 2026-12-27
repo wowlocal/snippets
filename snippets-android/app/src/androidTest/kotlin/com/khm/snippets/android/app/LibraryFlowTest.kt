@@ -197,6 +197,33 @@ class LibraryFlowTest {
         assertTrue(rule.showsLibraryTitle())
     }
 
+    /** The same scroll after a touch and after a swipe: what the finger did before says nothing about it. */
+    @Test
+    fun aScrollAfterTheFingerLeftMovesTheListToo() {
+        app.size = DpSize(411.dp, 600.dp)
+        app.start()
+        val list = rule.onNodeWithTag(LibraryTags.LIST)
+        val row = rule.onNodeWithTag(AppHarness.rowTag(Demo.PROJECT_BRIEF))
+        val distance = with(rule.density) { 24.dp.toPx() }
+        fun top() = row.fetchSemanticsNode().positionInRoot.y
+        fun scrollsTheList() {
+            val before = top()
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }
+            rule.waitForIdle()
+            assertEquals(before - distance, top(), 2f)
+            assertTrue(rule.showsLibraryTitle())
+        }
+        list.performTouchInput {
+            down(center)
+            cancel()
+        }
+        rule.waitForIdle()
+        scrollsTheList()
+        list.performTouchInput { swipeDown(startY = centerY, endY = centerY + 60.dp.toPx()) }
+        rule.waitForIdle()
+        scrollsTheList()
+    }
+
     /** A drag of the same length is the finger's: the title row springs back and the list stands. */
     @Test
     fun aShortDragSpringsBack() {

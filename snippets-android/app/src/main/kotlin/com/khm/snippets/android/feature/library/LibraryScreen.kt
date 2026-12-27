@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -119,6 +120,7 @@ internal fun LibraryScreen(
                 .fillMaxSize()
                 .padding(start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction))
                 .nestedScroll(top.connection)
+                .pointerInput(top) { top.watchPointer(this) }
                 .semantics { this.paneTitle = paneTitle },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
