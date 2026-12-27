@@ -33,34 +33,8 @@ class StatesOfThePushedVersionTest {
     private val follows = SyncEngine.PRODUCTION_FOLLOW_UP_ROUNDS
     private val states = Json.parseToJsonElement(javaClass.getResource("/fixtures/journal/pushed-states.json")!!.readText()).jsonObject
 
-    private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.content
-    private fun bytes(base64: String): ByteArray = Base64.getDecoder().decode(base64)
-
-    private fun backendOf(state: JsonObject): InMemoryTransport {
-        val backend = InMemoryTransport()
-        for (record in state.getValue("backend").jsonArray.map { it.jsonObject }) {
-            val stored = WireRecord(UUID.fromString(record.text("id")), record.text("rev"), record.getValue("deleted").jsonPrimitive.boolean, bytes(record.text("blob")))
-            val version = SyncRecordVersion(record.text("version").toByteArray())
-            // The backend counts its writes, and earlier versions of a record have used up numbers.
-            var writes = 0
-            do {
-                backend.seed(listOf(stored))
-                check(++writes < 100) { "the version cannot be reached" }
-            } while (backend.snapshot.single { it.id == stored.id }.recordVersion != version)
-        }
-        return backend
-    }
-
-    private fun EngineTestScope.deviceOf(state: JsonObject, backend: InMemoryTransport): SimpleFileDevice {
-        val device = fileDevice("aaaaaaa1", backend, TestVault.SHARED)
-        val root = device.storage.syncStateFile.parentFile.parentFile
-        for ((path, data) in state.getValue("disk").jsonObject) device.disk.put(File(root, path), bytes(data.jsonPrimitive.content))
-        device.library.open(
-            LibrarySnapshot(SnippetLibraryCodec.decode(state.text("snippets").toByteArray()), VaultFile.decode(state.text("vault").toByteArray())),
-            assertIs<ProjectionSidecarLoad.Loaded>(ProjectionSidecarFile.decode(FileRead.Bytes(state.text("sidecar").toByteArray()))).sidecar,
-        )
-        return device
-    }
+    private fun EngineTestScope.deviceOf(state: JsonObject, backend: InMemoryTransport): SimpleFileDevice =
+        fileDevice("aaaaaaa1", backend, TestVault.SHARED).also { it.open(state) }
 
     @Test fun whatThePushedVersionBeganIsFinishedWithEveryText() {
         assertEquals(JournalOfThePushedVersionTest.Stage.entries.map { it.name }.toSet(), states.keys)
@@ -88,4 +62,33 @@ class StatesOfThePushedVersionTest {
             assertEquals(device.library.bodies(), other.library.bodies(), "$stage")
         }
     }
+}
+
+private fun JsonObject.text(name: String): String = getValue(name).jsonPrimitive.content
+private fun bytes(base64: String): ByteArray = Base64.getDecoder().decode(base64)
+
+/** What the backend of a [writtenState] has, with the versions it had. */
+internal fun backendOf(state: JsonObject): InMemoryTransport {
+    val backend = InMemoryTransport()
+    for (record in state.getValue("backend").jsonArray.map { it.jsonObject }) {
+        val stored = WireRecord(UUID.fromString(record.text("id")), record.text("rev"), record.getValue("deleted").jsonPrimitive.boolean, bytes(record.text("blob")))
+        val version = SyncRecordVersion(record.text("version").toByteArray())
+        // The backend counts its writes, and earlier versions of a record have used up numbers.
+        var writes = 0
+        do {
+            backend.seed(listOf(stored))
+            check(++writes < 100) { "the version cannot be reached" }
+        } while (backend.snapshot.single { it.id == stored.id }.recordVersion != version)
+    }
+    return backend
+}
+
+/** The files of a [writtenState], as the app finds them after the update. */
+internal fun SimpleFileDevice.open(state: JsonObject) {
+    val root = storage.syncStateFile.parentFile.parentFile
+    for ((path, data) in state.getValue("disk").jsonObject) disk.put(File(root, path), bytes(data.jsonPrimitive.content))
+    library.open(
+        LibrarySnapshot(SnippetLibraryCodec.decode(state.text("snippets").toByteArray()), VaultFile.decode(state.text("vault").toByteArray())),
+        assertIs<ProjectionSidecarLoad.Loaded>(ProjectionSidecarFile.decode(FileRead.Bytes(state.text("sidecar").toByteArray()))).sidecar,
+    )
 }

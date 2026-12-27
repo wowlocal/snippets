@@ -74,7 +74,7 @@ internal fun JournalDraft.resetForLibraryRecovery(
             // A pair that was ordered again froze the copy as it was then, and the one in the recovered
             // library may be older. That is no change to the frozen one, which the backend may have.
             // The copy of a sealed losing version is always frozen as it was first, before any other.
-            snapshot = copy?.takeIf { requirement.carrierValue == null } ?: requirement.snapshot,
+            snapshot = copy?.takeIf { requirement.carrierValue == null }?.let(::frozenCopy) ?: requirement.snapshot,
             hasReachedLibrary = copy != null, isMissingFromRecovery = copy == null,
         )
     }

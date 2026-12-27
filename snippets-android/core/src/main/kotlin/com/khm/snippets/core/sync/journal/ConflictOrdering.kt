@@ -44,7 +44,7 @@ internal fun JournalDraft.stage(source: SyncEnvelope, conflictCopies: List<SyncE
         // The carrier stays when both describe one body. Swift forgets it, and the journal
         // cannot be read back until the next reconcile finds the carrier again.
         val carrier = additions[provenance.fingerprint]?.carrierValue
-        additions[provenance.fingerprint] = ConflictRequirement(copy.id, provenance.fingerprint, carrier, snapshot = copy)
+        additions[provenance.fingerprint] = ConflictRequirement(copy.id, provenance.fingerprint, carrier, snapshot = frozenCopy(copy))
     }
     if (additions.isEmpty()) return
 
@@ -83,6 +83,35 @@ internal fun JournalDraft.stage(source: SyncEnvelope, conflictCopies: List<SyncE
             sourceOffered = existing?.sourceOffered.takeUnless { startsNewEpoch },
         ),
     )
+}
+
+/**
+ * [copy] as it is frozen and sent: without the losing versions of a conflict of its own that its
+ * own edge has. That one holds the text, publishes it as a record, and until then [copy] is kept
+ * back ([pendingEnvelopes]). A losing version that no edge has stays where it is.
+ *
+ * Swift freezes the copy with them. A device whose vault is locked then waits with a first version
+ * of its own, and later puts that over whatever the copy has become since.
+ */
+internal fun JournalDraft.frozenCopy(copy: SyncEnvelope): SyncEnvelope {
+    if (!ConflictCopies.hasUnresolvedContentConflict(copy)) return copy
+    val held = dependencies[copy.id]?.requirements?.values?.mapTo(HashSet()) { it.carrierKey } ?: return copy
+    return if (copy.x.keys.none { it in held }) copy else copy.copy(x = copy.x - held)
+}
+
+/**
+ * Takes the losing versions out of copies that were frozen with them: by an earlier build, or
+ * when their own edge was not there yet. Not once the copy was offered: those bytes may be on the
+ * backend, and are sent again exactly.
+ */
+private fun JournalDraft.cleanFrozenCopies() {
+    for ((sourceId, dependency) in dependencies.toList()) {
+        val requirements = dependency.requirements.mapValues { (_, requirement) ->
+            if (requirement.snapshot == null || requirement.offered != null || requirement.isAccepted) requirement
+            else frozenCopy(requirement.snapshot).let { if (it === requirement.snapshot) requirement else requirement.with(snapshot = it) }
+        }
+        if (requirements.any { (key, value) -> value !== dependency.requirements[key] }) put(sourceId, dependency.with(requirements = requirements))
+    }
 }
 
 /**
@@ -137,6 +166,8 @@ internal fun JournalDraft.reconcileEdges(
     for (sourceId in dependencies.keys.toList()) {
         put(sourceId, refreshed(sourceId, dependencies.getValue(sourceId), current, confirmed))
     }
+    // After it: what the backend has is recognised by its bytes.
+    cleanFrozenCopies()
     for (sourceId in acceptedSourceIds) removeIfFinished(sourceId, confirmed)
 }
 
@@ -269,7 +300,19 @@ internal fun JournalDraft.releaseUnsealable(vaultKeyId: String?) {
             val snapshot = dependency.sourceSnapshot
             put(sourceId, dependency.with(snapshot.copy(x = snapshot.x - unsealable.mapTo(HashSet()) { it.carrierKey }), requirements))
         }
+        giveBack(sourceId, unsealable)
     }
+}
+
+/** The edge of [copyId] has let go of [released]. What was taken out of that copy for it goes along with the copy again. */
+private fun JournalDraft.giveBack(copyId: UUID, released: List<ConflictRequirement>) {
+    val owner = ownerOf(copyId) ?: return
+    val requirement = requirement(owner)
+    val snapshot = requirement.snapshot ?: return
+    if (requirement.offered != null || requirement.isAccepted) return
+    val members = LinkedHashMap(snapshot.x)
+    for (each in released) each.carrierValue?.let { unite(members, each.carrierKey, it) }
+    put(owner, requirement.with(snapshot = snapshot.copy(x = members)))
 }
 
 /** Whether the losing version [carrier] was sealed for the vault [vaultKeyId], so that this device can open it, or will. */

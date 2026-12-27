@@ -57,7 +57,7 @@ internal class OwedCopies(private val context: EngineContext) {
             },
         )
         suspend fun owed() = context.compute {
-            context.journal.conflictPrerequisiteRecovery({ reading.primaryState(it) == PrimaryState.Absent }, receipts)
+            context.journal.conflictPrerequisiteRecovery({ isMissing(it, reading) }, receipts)
         }
         var recovery = owed()
         // Another device made such a copy too, and its user has deleted it since. It stays
@@ -72,6 +72,15 @@ internal class OwedCopies(private val context: EngineContext) {
             withContext(NonCancellable) { context.library.materializeConflictPrerequisites(recovery) }
         }
     }
+
+    /**
+     * Whether the copy [id] never got into the library. One that this journal has seen there was
+     * deleted by the user, also when the receipt is of another seal: after a change of the provider
+     * the copy is sealed anew. (Swift installs it again.) An incomplete library proves nothing.
+     */
+    private fun isMissing(id: UUID, reading: SyncLibrarySnapshot): Boolean =
+        reading.primaryState(id) == PrimaryState.Absent &&
+            (context.base.requiresNonDestructiveLibraryMerge || !context.journal.hasSeenCopyInLibrary(id))
 
     /** The same for ordinary copies the backend will not bring back. */
     private suspend fun installPlain(): ApplyOutcome {
@@ -138,9 +147,7 @@ internal class OwedCopies(private val context: EngineContext) {
 
         val reading = context.readLibrary()
         val rest = context.compute {
-            context.journal.conflictPrerequisiteRecovery(
-                { reading.primaryState(it) == PrimaryState.Absent }, reading.installedConflictPrerequisiteHashes,
-            )
+            context.journal.conflictPrerequisiteRecovery({ isMissing(it, reading) }, reading.installedConflictPrerequisiteHashes)
         }
         if (!rest.isEmpty) throw SafetyStop(HaltReason.LOCAL_LIBRARY_QUARANTINED, SyncHaltCode.CONFLICT_GRAPH_CONTRADICTED)
         return outcome
