@@ -77,6 +77,10 @@ final class AndroidPhoneLinkMacTests: XCTestCase {
         XCTAssertEqual(copied, [ICloudPhoneLinkFake.code.text])
         XCTAssertEqual(confirmation.alphaValue, 1)
         XCTAssertTrue(controller.validateMenuItem(menuItem))
+        // Command-C finds its way to the sheet with nothing in it focused.
+        XCTAssertTrue(sheet.makeFirstResponder(nil))
+        XCTAssertTrue(sheet.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+        XCTAssertEqual(copied.count, 2)
         XCTAssertEqual((try view("androidLink.code") as? NSTextField)?.isSelectable, false,
                        "selecting would copy the code without the markers")
 
@@ -153,7 +157,7 @@ final class AndroidPhoneLinkMacTests: XCTestCase {
         XCTAssertEqual(try button("androidLink.retry").keyEquivalent, "\r")
         link.set(.linked)
         XCTAssertEqual(try button("androidLink.done").keyEquivalent, "\r")
-        controller.cancelOperation(nil)
+        try pressEscape()
         settle()
         XCTAssertNil(parent.attachedSheet)
         XCTAssertEqual(link.calls, ["open", "close"])
@@ -191,7 +195,11 @@ final class AndroidPhoneLinkMacTests: XCTestCase {
     func testEveryWayOutWithdrawsTheCodeOnce() {
         let ways: [(String, () -> Void)] = [
             ("Close", { self.press("androidLink.close") }),
-            ("Command-W", { self.sheet.performClose(nil) }),
+            ("Command-W", {
+                let item = NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+                XCTAssertTrue(self.sheet.validateUserInterfaceItem(item), "the menu item is enabled")
+                self.sheet.performClose(nil)
+            }),
             ("closing Settings", { self.parent.close() }),
             ("hiding to the menu bar", { self.sheet.orderOut(nil) }),
             ("quitting", {
@@ -298,6 +306,13 @@ final class AndroidPhoneLinkMacTests: XCTestCase {
 
     private func press(_ identifier: String) {
         do { try button(identifier).performClick(nil) } catch { XCTFail("\(error)") }
+    }
+
+    private func pressEscape() throws {
+        sheet.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: sheet.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
     }
 
     private func drawn(_ view: NSView) throws -> CGImage {

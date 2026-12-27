@@ -48,7 +48,7 @@ final class AndroidPhoneLinkViewController: NSViewController, NSWindowDelegate, 
     @discardableResult
     static func present(on parent: NSWindow, link: any ICloudPhoneLinking) -> NSWindow {
         let controller = AndroidPhoneLinkViewController(link: link)
-        let sheet = NSWindow(contentViewController: controller)
+        let sheet = Sheet(contentViewController: controller)
         sheet.title = ICloudPhoneLinkText.title
         sheet.styleMask = [.titled, .closable]
         sheet.isReleasedWhenClosed = false
@@ -57,6 +57,20 @@ final class AndroidPhoneLinkViewController: NSViewController, NSWindowDelegate, 
         sheet.delegate = controller
         parent.beginSheet(sheet)
         return sheet
+    }
+
+    /// A sheet has no close button, so AppKit disables Command-W on it, and Escape does
+    /// nothing where no button has it (Phone Linked). Both close this one.
+    private final class Sheet: NSWindow {
+        override func performClose(_ sender: Any?) { _ = delegate?.windowShouldClose?(self) }
+
+        override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+            item.action == #selector(performClose(_:)) || super.validateUserInterfaceItem(item)
+        }
+
+        override func keyDown(with event: NSEvent) {
+            if event.charactersIgnoringModifiers == "\u{1b}" { performClose(nil) } else { super.keyDown(with: event) }
+        }
     }
 
     override func loadView() {
@@ -91,7 +105,9 @@ final class AndroidPhoneLinkViewController: NSViewController, NSWindowDelegate, 
 
     override func viewDidDisappear() {
         super.viewDidDisappear()
-        // Settings was closed, or Snippets went to the menu bar.
+        // Command-H hides Snippets and its sheet comes back with it: the ten minutes go on.
+        // Anything else is a way out: Settings was closed, or Snippets went to the menu bar.
+        guard !NSApp.isHidden else { return }
         dismiss()
         clear()
     }
@@ -422,9 +438,6 @@ final class AndroidPhoneLinkViewController: NSViewController, NSWindowDelegate, 
     @objc private func createPressed() { link.createCode() }
 
     @objc private func dismissPressed() { dismiss() }
-
-    /// Escape where no button has it (Phone Linked).
-    override func cancelOperation(_ sender: Any?) { dismiss() }
 
     /// Copy Code, and Command-C while the code shows.
     @objc func copy(_ sender: Any?) {
