@@ -42,6 +42,8 @@ final class AndroidPhoneLinkViewController: UIViewController {
     private weak var firstSpoken: UIView?
     private var secretViews: [UIView] = []
     private var isWide = false
+    /// The last height asked for. The navigation controller answers with its bar added.
+    private var sheetHeight: CGFloat = 0
 
     init(
         link: any ICloudPhoneLinking,
@@ -152,8 +154,10 @@ final class AndroidPhoneLinkViewController: UIViewController {
             column, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
         // Without the navigation bar: the sheet adds the room that takes.
         let height = ceil(Layout.topSpace + measured.height + Layout.margin)
-        guard abs(preferredContentSize.height - height) > 1 else { return }
-        preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
+        guard let navigationController, abs(sheetHeight - height) > 1 else { return }
+        sheetHeight = height
+        // Set there and not here: it follows a child that grows, but not one that shrinks.
+        navigationController.preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
     }
 
     private func finish() {
