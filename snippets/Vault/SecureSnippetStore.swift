@@ -237,7 +237,7 @@ final class SecureSnippetStore: SecureSnippetProviding {
         keychain: KeychainSecretStore? = nil,
         maintainsKeychainInBackground: Bool = false,
         selectedSyncProvider: @escaping @MainActor () -> SyncBackendSelectionStore.Provider? = {
-            guard let stored = UserDefaults.standard.object(
+            guard let stored = UserDefaults.librarySync.object(
                 forKey: SyncBackendSelectionStore.providerDefaultsKey) else { return .iCloud }
             guard let raw = stored as? String else { return nil }
             return SyncBackendSelectionStore.Provider(rawValue: raw)

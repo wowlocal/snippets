@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     #if DEBUG
     // First of all stored properties: the next ones already open files.
     private let hostedTestIsolation: Void = HostedTestProcess.isolate()
+    private let testCopyIsolation = TestCopyIsolation.current
     #endif
     // Declaration order is load-bearing: diagnostics creates `Diagnostics/` and
     // `Tmp/` first, then the usage store creates `Usage/`, and only then does
