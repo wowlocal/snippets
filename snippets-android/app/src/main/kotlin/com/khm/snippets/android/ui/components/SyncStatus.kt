@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,6 +61,7 @@ import com.khm.snippets.android.ui.model.SyncGlyph
 import com.khm.snippets.android.ui.model.SyncReviewKind
 import com.khm.snippets.android.ui.model.SyncReviewUi
 import com.khm.snippets.android.ui.model.SyncStatusUi
+import com.khm.snippets.android.ui.theme.CardTitleStyle
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
 import com.khm.snippets.android.ui.theme.SnippetsTheme
@@ -162,7 +164,9 @@ fun SyncStatusRow(
 
 /**
  * The Review card (components.md §7.3) that replaces the quiet row while sync needs the user.
- * It cannot be dismissed.
+ * It cannot be dismissed. The card is neutral: glyph, title and place say that sync stopped, and
+ * red stays for deleting. A long reason is cut after two lines; the next screen has all of it, and
+ * so has a screen reader.
  *
  * @param onClick Tap on the card body: the Review screen for halts, Sync settings otherwise.
  * @param onAction Tap on the button.
@@ -175,12 +179,7 @@ fun SyncReviewCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val extended = SnippetsTheme.colors
-    val (container, content) = when (review.kind) {
-        SyncReviewKind.HaltedDataAtRisk -> colors.errorContainer to colors.onErrorContainer
-        SyncReviewKind.Halted, SyncReviewKind.NeedsAttention -> extended.warningContainer to extended.onWarningContainer
-        SyncReviewKind.WaitingForVault -> extended.secureContainer to extended.onSecureContainer
-    }
+    val growsWithText = LocalDensity.current.fontScale >= Dimens.largeFontScale
     val title = stringResource(
         when (review.kind) {
             SyncReviewKind.Halted, SyncReviewKind.HaltedDataAtRisk -> R.string.sync_card_title_stopped
@@ -201,13 +200,13 @@ fun SyncReviewCard(
             .fillMaxWidth()
             .padding(horizontal = Dimens.marginCompact, vertical = Dimens.cardMarginVertical)
             .testTag(TestTags.LIBRARY_SYNC_CARD),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.medium)
+                .clip(MaterialTheme.shapes.large)
                 .clickable(
                     // The click label is the button title in lower case.
                     onClickLabel = actionTitle?.lowercase(locale),
@@ -226,21 +225,22 @@ fun SyncReviewCard(
                 ),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SyncStatusGlyph(review.glyph, tint = content)
-                Spacer(Modifier.width(Spacing.s))
+                SyncStatusGlyph(review.glyph)
+                Spacer(Modifier.width(Spacing.m))
                 Text(
                     text = title,
                     modifier = Modifier.testTag(TestTags.LIBRARY_SYNC_CARD_TITLE),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = CardTitleStyle,
                 )
             }
             Text(
                 text = review.text,
                 modifier = Modifier
-                    .padding(top = Spacing.xs)
+                    .padding(start = Dimens.cardTextIndent, top = Spacing.xs)
                     .testTag(TestTags.LIBRARY_SYNC_CARD_TEXT),
+                color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = Dimens.reviewCardMaxLines,
+                maxLines = if (growsWithText) Int.MAX_VALUE else Dimens.reviewCardMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -248,14 +248,15 @@ fun SyncReviewCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = Dimens.cardPadding, end = Dimens.cardPadding, top = Spacing.s, bottom = Spacing.m),
-                contentAlignment = Alignment.CenterEnd,
+                    // The label lines up with the text above it.
+                    .padding(start = Dimens.cardPadding + Dimens.cardTextIndent - Spacing.m, end = Spacing.s),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 SnippetsButton(
                     label = actionTitle,
                     onClick = onAction,
                     modifier = Modifier.testTag(TestTags.LIBRARY_SYNC_CARD_ACTION),
-                    level = ButtonLevel.Secondary,
+                    level = ButtonLevel.Tertiary,
                     working = review.isActionRunning,
                 )
             }

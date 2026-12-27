@@ -35,9 +35,7 @@
 
     <!-- More menu (§3) -->
     <string name="library_menu_new_from_clipboard">New from Clipboard</string>
-    <string name="library_menu_import">Import</string>
-    <string name="library_menu_export">Export for Sharing</string>
-    <string name="library_menu_backup">Encrypted Backup</string>
+    <string name="library_menu_transfer">Import and Export</string>
     <string name="library_menu_shortcuts">Keyboard Shortcuts</string>
     <string name="library_menu_settings">Settings</string>
 

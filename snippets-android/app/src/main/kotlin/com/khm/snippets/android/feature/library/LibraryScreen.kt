@@ -1,8 +1,8 @@
 package com.khm.snippets.android.feature.library
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -29,13 +29,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import com.khm.snippets.android.R
 import com.khm.snippets.android.feature.shared.AppDialogHost
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
@@ -50,17 +55,18 @@ import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.theme.Dimens
 
 /**
- * LIB — the library (screens-library-editor.md §1 to §5): search bar, tag filter row,
- * countdown row, then the scrolling list (sync row, `Pinned`, rows, count footer) or an empty
+ * LIB — the library (screens-library-editor.md §1 to §5): title, search bar, tags on demand,
+ * countdown card, then the scrolling list (sync row, `Pinned`, rows, count footer) or an empty
  * state, under pull to refresh. The FAB, sheets and dialogs belong to it as well.
  *
  * @param query The search text, read from the ViewModel's snapshot state so typing never waits.
+ * @param searchOpen The search field has the focus or a query, or is about to get the focus.
  * @param selectedId The entry the detail pane shows (two-pane only).
  * @param showsSnackbars This pane hosts the window's snackbars (always, in every layout).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun LibraryScreen(
+internal fun LibraryScreen(
     state: LibraryUiState,
     query: String,
     countdown: CountdownUi?,
@@ -69,7 +75,8 @@ fun LibraryScreen(
     isTwoPane: Boolean,
     selectedId: String?,
     onSelect: (String) -> Unit,
-    searchFocus: FocusRequester,
+    search: LibrarySearch,
+    searchOpen: Boolean,
     firstRowFocus: FocusRequester,
     onRowFocused: (String?) -> Unit,
     returnRow: String?,
@@ -79,8 +86,17 @@ fun LibraryScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val snackbars = LocalAppSnackbars.current
-    val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val hasRows = state.content == LibraryContent.Rows
+    val isScrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val imeVisible = WindowInsets.isImeVisible
+    val keyboard = LocalSoftwareKeyboardController.current
+    val top = rememberLibraryTopState(
+        list = listState,
+        searchOpen = searchOpen,
+        showsTags = state.showsTagRow(searchOpen),
+        hasRows = hasRows,
+        isReady = state.content !is LibraryContent.Loading,
+    )
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -102,6 +118,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction))
+                .nestedScroll(top.connection)
                 .semantics { this.paneTitle = paneTitle },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -112,18 +129,20 @@ fun LibraryScreen(
                 query = query,
                 state = state,
                 actions = actions,
-                searchFocus = searchFocus,
+                top = top,
+                search = search,
+                searchOpen = searchOpen,
+                hasTitle = !layout.isShort,
                 firstRowFocus = firstRowFocus,
                 topInset = padding.calculateTopPadding(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (scrolled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth(),
                 contentModifier = contentWidth,
             )
             state.saveError?.let { ErrorBanner(it.resolve(), LibraryTags.SAVE_ERROR) }
             if (countdown != null) {
-                SecureCopyCountdown(state = countdown, onClearNow = actions::onClearClipboardNow)
+                SecureCopyCountdown(state = countdown, onClearNow = actions::onClearClipboardNow, modifier = contentWidth)
             }
+            if (hasRows && isScrolled) ScrolledUnderLine()
             val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
@@ -151,6 +170,15 @@ fun LibraryScreen(
                         selectedId = selectedId,
                         onSelect = onSelect,
                         listState = listState,
+                        onDragged = {
+                            // The keyboard would cover half of the rows. Without a query there is nothing to come back to.
+                            if (searchOpen && query.isEmpty()) {
+                                top.keepTitleAway()
+                                search.onClose()
+                            } else {
+                                keyboard?.hide()
+                            }
+                        },
                         bottomPadding = padding.calculateBottomPadding() +
                             if (state.showFab) Dimens.listBottomPaddingWithFab else Dimens.listBottomPadding,
                         firstRowFocus = firstRowFocus,
@@ -171,6 +199,18 @@ fun LibraryScreen(
     }
     LibrarySheets(state = state, actions = actions)
     AppDialogHost(dialog = state.dialog, onConfirm = actions::onConfirmDialog, onDismiss = actions::onDismissDialog)
+}
+
+/** Where rows go under the top area. It takes no room, so the list does not move when it comes. */
+@Composable
+private fun ScrolledUnderLine() {
+    val color = MaterialTheme.colorScheme.outlineVariant
+    Spacer(
+        Modifier
+            .fillMaxWidth()
+            .zIndex(1f)
+            .drawBehind { drawLine(color, Offset.Zero, Offset(size.width, 0f), Dimens.borderThin.toPx()) },
+    )
 }
 
 @Composable

@@ -93,14 +93,18 @@ object Dimens {
     // Tag filter row and chips
     val filterRowMinHeight = 48.dp
     val chipGap = 8.dp
-    val chipDot = 8.dp
+    val chipMinHeight = 32.dp
+    val chipCrossGap = 6.dp
+    val filterDot = 8.dp
+    val filterDotInset = 10.dp
     val tagFieldInputMinWidth = 96.dp
     val inputChipHeight = 32.dp
 
     // Search bar
-    val searchBarMinHeight = 56.dp
-    val searchBarTopGap = 8.dp
+    val searchBarMinHeight = 52.dp
+    val searchBarTopGap = 4.dp
     val searchBarBottomGap = 4.dp
+    val libraryTitleMinHeight = 56.dp
 
     // Section header, footer
     val headerPaddingTop = 16.dp
@@ -114,7 +118,8 @@ object Dimens {
     val syncRowMinHeight = 48.dp
     val cardPadding = 16.dp
     val cardMarginVertical = 8.dp
-    val reviewCardMaxLines = 4
+    val reviewCardMaxLines = 2
+    val cardTextIndent = 32.dp
 
     // Secure body panel, secret block
     val securePanelMinHeight = 200.dp

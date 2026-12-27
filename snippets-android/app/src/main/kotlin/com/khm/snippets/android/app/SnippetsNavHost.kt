@@ -28,6 +28,7 @@ import com.khm.snippets.android.feature.editor.EditorDestination
 import com.khm.snippets.android.feature.editor.EditorEmptyPane
 import com.khm.snippets.android.feature.git.GitDestination
 import com.khm.snippets.android.feature.icloud.ICloudDestination
+import com.khm.snippets.android.feature.library.LaunchSearch
 import com.khm.snippets.android.feature.library.LibraryDestination
 import com.khm.snippets.android.feature.secure.SecureSettingsDestination
 import com.khm.snippets.android.feature.settings.AboutSettingsDestination
@@ -70,7 +71,7 @@ import com.khm.snippets.android.ui.theme.SnippetsTheme
  * Every route has an entry, also one whose screen only some builds have: it then leads back.
  */
 @Composable
-fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, navigator: AppNavigator, layout: WindowLayout) {
+fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, navigator: AppNavigator, layout: WindowLayout, launch: LaunchSearch) {
     val highlight = remember { SettingsHighlight() }
     val twoPane = remember(layout) { TwoPaneSceneStrategy<NavKey>(layout) }
     val reducedMotion = SnippetsTheme.reducedMotion
@@ -89,7 +90,7 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
         popTransitionSpec = { sharedAxis(forward = false, slidePx, reducedMotion) },
         entryProvider = entryProvider {
             entry<LibraryRoute>(metadata = Panes.list(width = { it.listPaneWidth }, placeholder = { EditorEmptyPane() })) {
-                LibraryDestination(container, navigator, layout)
+                LibraryDestination(container, navigator, layout, launch)
             }
             entry<EditorRoute>(metadata = Panes.detail()) { route ->
                 EditorDestination(route, container, navigator, layout)

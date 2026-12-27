@@ -135,8 +135,8 @@ class FontScaleTest {
     @Test
     fun libraryChromeGrowsWithTheFont() {
         setScaled {
-            LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = {})
-            TagFilterRow(tags = listOf(TagFilterUi(tag("work"), 12, true)), onToggleTag = {}, onOpenFilters = {})
+            LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = {}, onOpenFilters = {})
+            TagFilterRow(tags = listOf(TagFilterUi(tag("work"), 12, true)), onToggleTag = {}, onClear = {})
             SecureCopyCountdown(
                 state = CountdownUi.Running("Atlas API token", deadlineMillis = 42_000),
                 onClearNow = {},
@@ -152,7 +152,7 @@ class FontScaleTest {
             PinnedHeader()
             LibraryCountFooter(visibleCount = 3, totalCount = 42, filtered = true)
         }
-        assertNoTextIsCut(expectedAtLeast = 9)
+        assertNoTextIsCut(expectedAtLeast = 10)
         // The time left is never shortened, whatever happens to the name.
         val tail = allNodes().first { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.contains("Clears in 0:42") } == true &&

@@ -94,12 +94,12 @@ class TouchTargetTest {
 
     @Test
     fun libraryChrome() {
-        assertAllTargets(expectedAtLeast = 12) {
-            LibrarySearchBar(query = "atlas", onQueryChange = {}, onMoreClick = {})
+        assertAllTargets(expectedAtLeast = 13) {
+            LibrarySearchBar(query = "atlas", onQueryChange = {}, onMoreClick = {}, activeFilterCount = 1, onOpenFilters = {})
             TagFilterRow(
                 tags = listOf(TagFilterUi(tag("work"), 12, true), TagFilterUi(tag("a"), 1, false)),
                 onToggleTag = {},
-                onOpenFilters = {},
+                onClear = {},
             )
             SecureCopyCountdown(
                 state = CountdownUi.Running("Atlas", deadlineMillis = 60_000),

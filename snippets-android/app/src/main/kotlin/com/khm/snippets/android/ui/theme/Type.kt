@@ -69,6 +69,12 @@ val SnippetsRowStyles = SnippetsRowTypography(
     time = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontFeatureSettings = TABULAR_DIGITS_FEATURES),
 )
 
+/** The library's title, which scrolls away with the list. */
+val LibraryTitleStyle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+
+/** Title of a card above the list. */
+val CardTitleStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+
 /** Monospace styles (DESIGN.md §6.2), exposed through [LocalSnippetsTypography]. */
 @Immutable
 data class SnippetsTypography(

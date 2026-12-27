@@ -185,11 +185,14 @@ class LiveLibraryTest {
         app.waitUntil("a copy is set aside") { backups.list().orEmpty().any { it.startsWith("unsaved-") } }
 
         // The process ends here; the disk has room again.
-        app.launch()
+        app.launch(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
         app.waitFor(UNSAVED_DIALOG_TAG)
         assertEquals("on disk", app.entries().single().snippet.content)
-        // Put off: offered again.
+        // Put off: offered again. The question took the focus of the launch from the search for good.
         app.tap(TestTags.DIALOG_DISMISS)
+        app.waitUntil("the library has the window") { rule.onAllNodes(hasTestTag(UNSAVED_DIALOG_TAG)).fetchSemanticsNodes().isEmpty() }
+        rule.waitForIdle()
+        rule.onNode(hasTestTag(TestTags.LIBRARY_SEARCH) and isFocused(), useUnmergedTree = true).assertDoesNotExist()
         app.launch()
         app.waitFor(UNSAVED_DIALOG_TAG)
         app.tap(TestTags.DIALOG_CONFIRM)

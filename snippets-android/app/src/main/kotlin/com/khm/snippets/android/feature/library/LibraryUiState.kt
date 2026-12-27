@@ -132,9 +132,16 @@ data class LibraryUiState(
 ) {
     val visibleCount: Int get() = pinned.size + others.size
 
-    /** The tag row shows when the library has a tag or a filter is active; never on first run. */
-    val showFilterRow: Boolean
+    /** There is something to filter by: the library has a tag or a filter is active; never on first run. */
+    val offersFilters: Boolean
         get() = filterChips.isNotEmpty() && !isFirstRun
+
+    /** The tags are there on demand: while the search is open, and as long as a filter is on. */
+    fun showsTagRow(searchOpen: Boolean): Boolean = offersFilters && (searchOpen || activeFilterCount > 0)
+
+    /** Every tag to choose from while the search is open, else the active ones to take away. */
+    fun tagRow(searchOpen: Boolean): List<TagFilterUi> =
+        if (searchOpen || activeFilterCount == 0) filterChips else filterChips.filter { it.selected }
 
     val isFirstRun: Boolean
         get() = (content as? LibraryContent.Empty)?.reason is LibraryEmptyUi.FirstRun

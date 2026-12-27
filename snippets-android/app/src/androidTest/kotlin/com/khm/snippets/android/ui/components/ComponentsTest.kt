@@ -87,7 +87,10 @@ class ComponentsTest {
     @Test
     fun tagFilterRowTogglesAndDescribesItsChips() {
         rule.setThemedContent {
-            TagFilterRow(tags = filters, onToggleTag = { events += it.folded }, onOpenFilters = { events += "open" })
+            Column {
+                LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = null, activeFilterCount = 1, onOpenFilters = { events += "open" })
+                TagFilterRow(tags = filters, onToggleTag = { events += it.folded }, onClear = { events += "clear" })
+            }
         }
         val work = rule.onNodeWithTag("library.tag-chip.work")
         work.assertContentDescriptionEquals("Filter by tag work")
@@ -105,13 +108,16 @@ class ComponentsTest {
         assertEquals("show tag filters", filterConfig[SemanticsActions.OnClick].label)
         assertEquals(listOf("Filter by tags"), filterConfig[SemanticsProperties.ContentDescription])
         rule.onNodeWithTag("library.filter.badge", useUnmergedTree = true).assertExists()
-        assertEquals(listOf("links", "open"), events)
+        assertEquals("remove every tag filter", rule.onNodeWithTag("library.filter.clear").fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        rule.onNodeWithTag("library.filter.clear").assertTextEquals("Clear").performClick()
+        assertEquals(listOf("links", "open", "clear"), events)
+        rule.onNodeWithTag("library.more").assertDoesNotExist() // it is in the title row then
     }
 
     @Test
-    fun tagFilterRowWithoutActiveFiltersHasNoBadge() {
+    fun searchBarWithoutActiveFiltersHasNoBadge() {
         rule.setThemedContent {
-            TagFilterRow(tags = filters.map { it.copy(selected = false) }, onToggleTag = {}, onOpenFilters = {})
+            LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = null, onOpenFilters = {})
         }
         rule.onNodeWithTag("library.filter.badge", useUnmergedTree = true).assertDoesNotExist()
         val config = rule.onNodeWithTag("library.filter").fetchSemanticsNode().config

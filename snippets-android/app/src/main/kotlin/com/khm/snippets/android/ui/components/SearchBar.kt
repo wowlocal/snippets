@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -40,23 +42,31 @@ import com.khm.snippets.android.ui.theme.Spacing
  * The library's always-visible search bar (components.md §4.1). It never expands into a search
  * view: the list below is the result set.
  *
- * The leading icon is decorative until the field has focus or a query; then it is a back arrow
- * that clears the query and the focus. IME `Search` hides the keyboard and keeps the query.
+ * The leading icon is decorative until the search is open; then it is a back arrow that clears the
+ * query and the focus. IME `Search` hides the keyboard and keeps the query.
  *
- * @param onMoreClick Opens the More menu.
- * @param focusRequester Lets the screen focus the field (Ctrl+F, the Search shortcut). The field
- *   never takes focus by itself.
+ * @param onMoreClick Opens the More menu; null when More has a place of its own.
+ * @param focusRequester Lets the screen focus the field (Ctrl+F, the Search shortcut, a launch). The
+ *   field never takes focus by itself.
  * @param moreMenu Slot for the `DropdownMenu`; it is anchored to the More button.
+ * @param isOpen Whether the search is open; null leaves it to the field: with focus or a query.
+ * @param onClose The back arrow; null clears the query and the focus.
+ * @param onOpenFilters Opens the tag filter sheet; null while there are no tags to filter by.
  */
 @Composable
 fun LibrarySearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    onMoreClick: () -> Unit,
+    onMoreClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() },
     onSearch: () -> Unit = {},
     moreMenu: @Composable () -> Unit = {},
+    isOpen: Boolean? = null,
+    onFocusChange: (Boolean) -> Unit = {},
+    onClose: (() -> Unit)? = null,
+    activeFilterCount: Int = 0,
+    onOpenFilters: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     SearchField(
@@ -68,12 +78,14 @@ fun LibrarySearchBar(
         clearTag = TestTags.LIBRARY_SEARCH_CLEAR,
         focusRequester = focusRequester,
         onSearch = onSearch,
+        onFocusChange = onFocusChange,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         leading = { active ->
-            if (active) {
+            if (isOpen ?: active) {
                 SnippetsIconButton(
                     icon = SnippetsIcon.ArrowBack,
                     contentDescription = stringResource(R.string.library_search_back_description),
-                    onClick = {
+                    onClick = onClose ?: {
                         onQueryChange("")
                         focusManager.clearFocus()
                     },
@@ -84,17 +96,24 @@ fun LibrarySearchBar(
             }
         },
         trailing = {
-            Box {
-                SnippetsIconButton(
-                    icon = SnippetsIcon.MoreVert,
-                    contentDescription = stringResource(R.string.action_more),
-                    onClick = onMoreClick,
-                    tag = TestTags.LIBRARY_MORE,
-                )
-                moreMenu()
-            }
+            if (onOpenFilters != null) TagFilterButton(activeCount = activeFilterCount, onClick = onOpenFilters)
+            if (onMoreClick != null) LibraryMoreButton(onClick = onMoreClick, menu = moreMenu)
         },
     )
+}
+
+/** Opens the library's More menu, which [menu] anchors to it. */
+@Composable
+fun LibraryMoreButton(onClick: () -> Unit, modifier: Modifier = Modifier, menu: @Composable () -> Unit = {}) {
+    Box(modifier) {
+        SnippetsIconButton(
+            icon = SnippetsIcon.MoreVert,
+            contentDescription = stringResource(R.string.action_more),
+            onClick = onClick,
+            tag = TestTags.LIBRARY_MORE,
+        )
+        menu()
+    }
 }
 
 @Composable
@@ -105,7 +124,7 @@ private fun DecorativeSearchIcon() {
 }
 
 /**
- * The search-bar visuals: a full-shape `surfaceContainerHigh` surface with a single-line field,
+ * The search-bar visuals: a full-shape surface without an outline, with a single-line field,
  * a clear button while there is text, and optional leading and trailing content. Autocorrect and
  * capitalisation are off; the IME action is `Search`.
  *
@@ -121,6 +140,8 @@ fun SearchField(
     clearTag: String? = null,
     focusRequester: FocusRequester = remember { FocusRequester() },
     onSearch: () -> Unit = {},
+    onFocusChange: (Boolean) -> Unit = {},
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     leading: @Composable (active: Boolean) -> Unit = { DecorativeSearchIcon() },
     trailing: @Composable () -> Unit = {},
 ) {
@@ -132,7 +153,7 @@ fun SearchField(
     Surface(
         modifier = modifier.heightIn(min = Dimens.searchBarMinHeight),
         shape = CircleShape,
-        color = colors.surfaceContainerHigh,
+        color = containerColor,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Spacing.xs),
@@ -148,6 +169,7 @@ fun SearchField(
                             .fillMaxWidth()
                             .padding(horizontal = Spacing.xs)
                             .focusRequester(focusRequester)
+                            .onFocusChanged { onFocusChange(it.isFocused) }
                             .then(if (fieldTag != null) Modifier.testTag(fieldTag) else Modifier),
                         textStyle = textStyle,
                         singleLine = true,

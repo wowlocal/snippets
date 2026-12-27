@@ -23,12 +23,14 @@ object TestTags {
     fun menuItem(action: String): String = "menu.item.$action"
 
     // Library
+    const val LIBRARY_TITLE = "library.title"
     const val LIBRARY_SEARCH = "library.search"
     const val LIBRARY_SEARCH_CLEAR = "library.search.clear"
     const val LIBRARY_SEARCH_BACK = "library.search.back"
     const val LIBRARY_MORE = "library.more"
     const val LIBRARY_FILTER = "library.filter"
     const val LIBRARY_FILTER_BADGE = "library.filter.badge"
+    const val LIBRARY_FILTER_CLEAR = "library.filter.clear"
     const val LIBRARY_HEADER_PINNED = "library.header.pinned"
     const val LIBRARY_COUNT = "library.count"
     const val LIBRARY_FAB = "library.fab"
