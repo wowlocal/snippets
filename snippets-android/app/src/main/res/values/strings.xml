@@ -111,7 +111,7 @@
     <string name="secure_panel_authenticating">Authenticating…</string>
     <string name="secure_panel_revealed">Revealed</string>
     <string name="secure_panel_lock">Lock</string>
-    <string name="secure_panel_placeholder">Paste or type</string>
+    <string name="secure_panel_placeholder">Snippet text</string>
     <string name="secure_panel_footer_locked">Content is encrypted. Metadata remains searchable.</string>
     <string name="secure_panel_footer_revealed">Secure content is revealed and editable until you leave this screen.</string>
     <string name="secure_panel_recording">Screen recording detected. Secure content stays hidden.</string>

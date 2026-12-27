@@ -33,7 +33,8 @@ enum class EditorField { Name, Body, Keyword, Tags, SecureBody }
  * @param keywordSuggestions Up to three, offered while the keyword is empty and focused.
  * @param existingKeywords Offered while the keyword is non-empty and focused.
  * @param tagCompletions Up to eight library tags that complete the typed tag.
- * @param savedAt `Saved … at …` for an ordinary entry; null before the first save is known.
+ * @param savedAt `Saved … at …` for an ordinary entry; null before the first save is known, and while nothing
+ *   has been entered.
  * @param saveError The last save failed; cleared by the next successful save.
  * @param isKeptAsOrdinary Text typed here is an ordinary copy now: the snippet was made secure on
  *   another device and the vault was locked. Stays until the editor closes.

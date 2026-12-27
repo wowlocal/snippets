@@ -88,11 +88,12 @@ class RecordingScheduler : ClipClearScheduler {
     }
 }
 
-/** Deterministic texts: `t:<seconds>`, `d:<seconds>`. */
+/** Deterministic texts: `t:<seconds>`, `d:<seconds>`, `s:<seconds>`. */
 class FakeTimeFormatter(var today: Boolean = true) : TimeFormatter {
     override fun rowTime(appleSeconds: Double): String = "row:${appleSeconds.toLong()}"
     override fun shortTime(appleSeconds: Double): String = "t:${appleSeconds.toLong()}"
     override fun mediumDate(appleSeconds: Double): String = "d:${appleSeconds.toLong()}"
+    override fun shortDate(appleSeconds: Double): String = "s:${appleSeconds.toLong()}"
     override fun isToday(appleSeconds: Double): Boolean = today
 }
 

@@ -371,6 +371,26 @@ fun NoSuggestionsInput(content: @Composable () -> Unit) {
     )
 }
 
+/**
+ * Wraps a text field that breaks its text into lines but holds a single one (the name of a snippet): the keyboard sees a
+ * single-line field and offers its action instead of a line break.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun SingleLineInput(content: @Composable () -> Unit) {
+    InterceptPlatformTextInput(
+        interceptor = { request, nextHandler ->
+            val singleLine = PlatformTextInputMethodRequest { outAttributes ->
+                request.createInputConnection(outAttributes).also {
+                    outAttributes.inputType = outAttributes.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+                }
+            }
+            nextHandler.startInputMethod(singleLine)
+        },
+        content = content,
+    )
+}
+
 /** [inputType] with `TYPE_TEXT_FLAG_NO_SUGGESTIONS`; other classes than text have no such flag. */
 internal fun withoutSuggestions(inputType: Int): Int =
     if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) {

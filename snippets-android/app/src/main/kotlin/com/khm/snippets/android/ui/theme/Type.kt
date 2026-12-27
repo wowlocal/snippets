@@ -69,12 +69,23 @@ val SnippetsRowStyles = SnippetsRowTypography(
     time = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontFeatureSettings = TABULAR_DIGITS_FEATURES),
 )
 
+/** The editor's name, its tabs and the captions of its form fields (components.md §11.4, §11.5). */
+@Immutable
+data class SnippetsEditorTypography(val name: TextStyle, val tab: TextStyle, val selectedTab: TextStyle, val caption: TextStyle)
+
+val SnippetsEditorStyles = SnippetsEditorTypography(
+    name = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+    tab = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+    selectedTab = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+    caption = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+)
+
 /** Monospace styles (DESIGN.md §6.2), exposed through [LocalSnippetsTypography]. */
 @Immutable
 data class SnippetsTypography(
-    /** Snippet body field, placeholder preview, link-review preview. */
+    /** Snippet body field, keyword field, placeholder preview, link-review preview. */
     val monoBody: TextStyle,
-    /** Keyword token, keyword field, `Existing ·` line, suggestion chips. */
+    /** Keyword token, `Existing ·` line, suggestion chips. */
     val monoToken: TextStyle,
     /** SSH public key, fingerprints, failure codes. */
     val monoKey: TextStyle,
@@ -101,7 +112,7 @@ private fun monoStyle(
 )
 
 val DefaultSnippetsTypography = SnippetsTypography(
-    monoBody = monoStyle(14.sp, 20.sp, FontWeight.Normal),
+    monoBody = monoStyle(15.sp, 24.sp, FontWeight.Normal),
     monoToken = monoStyle(13.sp, 20.sp, FontWeight.Medium),
     monoKey = monoStyle(13.sp, 20.sp, FontWeight.Normal),
     monoCode = monoStyle(22.sp, 32.sp, FontWeight.SemiBold, letterSpacing = 0.5.sp),

@@ -89,8 +89,8 @@ class EditorInputTest {
     @Test
     fun theNamePlaceholderNeverUsesASecureBody() {
         assertEquals(UiText.Raw("Hello"), EditorInput.namePlaceholder("\n  Hello  \nWorld", isSecure = false))
-        assertEquals(uiText(R.string.library_row_untitled), EditorInput.namePlaceholder("Hello", isSecure = true))
-        assertEquals(uiText(R.string.library_row_untitled), EditorInput.namePlaceholder("   ", isSecure = false))
+        assertEquals(uiText(R.string.editor_name_caption), EditorInput.namePlaceholder("Hello", isSecure = true))
+        assertEquals(uiText(R.string.editor_name_caption), EditorInput.namePlaceholder("   ", isSecure = false))
         val long = "x".repeat(60)
         assertEquals(UiText.Raw("x".repeat(50) + "…"), EditorInput.namePlaceholder(long, isSecure = false))
     }
@@ -128,5 +128,18 @@ class EditorInputTest {
         val typing = TextFieldValue("hell", TextRange(4), TextRange(0, 4))
         assertEquals(typing, EditorInput.replaced(typing, "hell"))
         assertNull(EditorInput.replaced(typing, "hello").composition)
+    }
+
+    @Test
+    fun aNameStaysOneLineOfText() {
+        val pasted = TextFieldValue("Dear\r\nAlex,", TextRange(6), TextRange(0, 4))
+        val edited = EditorInput.nameEdit("Dear,", pasted)
+        assertEquals("Dear  Alex,", edited.text)
+        assertEquals("the cursor and the word being composed stay", pasted.selection to pasted.composition, edited.selection to edited.composition)
+        // A line break nobody typed now is not touched.
+        assertEquals("One\nTwo!", EditorInput.nameEdit("One\nTwo", TextFieldValue("One\nTwo!")).text)
+        assertEquals("One\nTwo ", EditorInput.nameEdit("One\nTwo", TextFieldValue("One\nTwo\n")).text)
+        val plain = TextFieldValue("Plain")
+        assertEquals(plain, EditorInput.nameEdit("Plai", plain))
     }
 }

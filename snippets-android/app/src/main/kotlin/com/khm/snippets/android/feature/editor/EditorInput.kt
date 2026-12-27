@@ -40,6 +40,28 @@ object EditorInput {
         return KeywordEdit.Text(Snippet.sanitizedKeyword(new))
     }
 
+    /**
+     * The name after an edit. It wraps on the screen but is one line of text: a line break that was typed or pasted
+     * becomes a space. One that has been in the name before stays, nobody asked to change it.
+     */
+    fun nameEdit(old: String, new: TextFieldValue): TextFieldValue {
+        val text = new.text
+        if (text.none(::isLineBreak)) return new
+        val limit = minOf(old.length, text.length)
+        var start = 0
+        while (start < limit && old[start] == text[start]) start += 1
+        var kept = 0
+        while (kept < limit - start && old[old.length - 1 - kept] == text[text.length - 1 - kept]) kept += 1
+        val end = text.length - kept
+        val inserted = text.substring(start, end)
+        if (inserted.none(::isLineBreak)) return new
+        val oneLine = inserted.map { if (isLineBreak(it)) ' ' else it }.joinToString("")
+        // As long as before, so the cursor and an input method's composition keep their place.
+        return TextFieldValue(text.substring(0, start) + oneLine + text.substring(end), new.selection, new.composition)
+    }
+
+    private fun isLineBreak(character: Char): Boolean = character == '\n' || character == '\r'
+
     /** Index of the one character [new] adds to [old], or null when the edit is anything else. */
     private fun singleInsertion(old: String, new: String): Int? {
         if (new.length != old.length + 1) return null
@@ -124,16 +146,16 @@ object EditorInput {
 
     /**
      * The name field's placeholder: an unnamed ordinary entry with content shows its first
-     * content line (cut to 50 characters); otherwise `Untitled Snippet`. A secure body is never
-     * used.
+     * content line (cut to 50 characters), which the library lists it under; otherwise `Name`. A
+     * secure body is never used.
      */
     fun namePlaceholder(content: String, isSecure: Boolean): UiText {
         val firstLine = if (isSecure) "" else Snippet(name = "", keyword = "", content = content).contentFirstLine
-        return if (firstLine.isEmpty()) uiText(R.string.library_row_untitled) else UiText.Raw(firstLine)
+        return if (firstLine.isEmpty()) uiText(R.string.editor_name_caption) else UiText.Raw(firstLine)
     }
 
     /**
-     * The top bar title: the trimmed name, else the first content line of an ordinary entry;
+     * The title of the pane: the trimmed name, else the first content line of an ordinary entry;
      * blank when both are missing (the screen then shows `Untitled Snippet`).
      */
     fun title(name: String, content: String, isSecure: Boolean): String {

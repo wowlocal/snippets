@@ -44,7 +44,7 @@ class AdaptiveAndStateTest {
         rule.onNodeWithTag("editor.empty.title").assertTextEquals("Select a snippet")
         app.row(Demo.MEETING_NOTES).performClick()
         app.waitFor(EditorTags.SCREEN)
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Meeting notes")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Meeting notes")
         // No Up arrow in the detail pane, no tabs: one form with the preview always open.
         rule.onAllNodesWithTag(TestTags.TOPBAR_BACK).assertCountEquals(0)
         rule.onAllNodesWithTag(EditorTags.TAB_DETAILS).assertCountEquals(0)
@@ -68,11 +68,11 @@ class AdaptiveAndStateTest {
         rule.runOnIdle { app.size = AppHarness.PHONE }
         // Compact: the selected entry is the editor on top of the library.
         rule.waitUntil(15_000) { rule.onAllNodesWithTag(TestTags.TOPBAR_BACK).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Project brief")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Project brief")
         rule.onAllNodesWithTag(LibraryTags.SCREEN).assertCountEquals(0)
         rule.runOnIdle { app.size = AppHarness.TABLET }
         app.waitFor(LibraryTags.SCREEN)
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Project brief")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Project brief")
     }
 
     /** Settings cover both panes, so the user has left the screen the body was revealed on. */
@@ -89,7 +89,7 @@ class AdaptiveAndStateTest {
         rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
         app.waitFor(TestTags.SECURE_REVEAL)
         rule.onAllNodesWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).assertCountEquals(0)
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Atlas API token")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Atlas API token")
     }
 
     @Test
@@ -127,7 +127,7 @@ class AdaptiveAndStateTest {
 
         // The editor is back, its body locked: a revealed secret is never saved.
         app.waitFor(EditorTags.SCREEN)
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Atlas API token")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Atlas API token")
         rule.onAllNodesWithTag(TestTags.SECURE_BODY, useUnmergedTree = true).assertCountEquals(0)
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)

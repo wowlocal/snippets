@@ -213,12 +213,13 @@ class EditorViewModel(
         val older = replacedNames.under(textVersion, value.text)
         // Only the cursor moved, in a text that is not there any more.
         if (value.text == older) return
-        val isEdit = value.text != name
-        nameField = value
+        val edited = EditorInput.nameEdit(older ?: name, value)
+        val isEdit = edited.text != name
+        nameField = edited
         if (!isEdit) return
         if (older != null) unsaved.agreed = unsaved.agreed.copy(name = older)
         replacedNames.clear()
-        queue(SnippetEdit(name = value.text))
+        queue(SnippetEdit(name = edited.text))
     }
 
     override fun onBodyChange(value: TextFieldValue, textVersion: Int) {
@@ -400,8 +401,10 @@ class EditorViewModel(
         }
         tagInput = ""
         // The store decides what blank means and only ever takes back its own draft.
-        unsaved.leave(unsavedEditor, isBlank = !isSecure && name.isEmpty() && keyword.text.isEmpty() && body.isEmpty() && tags.isEmpty())
+        unsaved.leave(unsavedEditor, isBlank = isBlank())
     }
+
+    private fun isBlank(): Boolean = !isSecure && name.isEmpty() && keyword.text.isEmpty() && body.isEmpty() && tags.isEmpty()
 
     // endregion
 
@@ -837,7 +840,7 @@ class EditorViewModel(
                 tagCompletions = EditorInput.tagCompletions(tagInput, libraryTags, tags),
                 isEnabled = enabled,
                 isPinned = pinned,
-                savedAt = if (isSecure) null else savedText(entry.snippet.updatedAt),
+                savedAt = if (isSecure || isBlank()) null else savedText(entry.snippet.updatedAt),
                 saveError = saveError,
             )
         }
@@ -858,7 +861,7 @@ class EditorViewModel(
     }
 
     private fun savedText(appleSeconds: Double): UiText =
-        uiText(R.string.editor_footer_saved, time.mediumDate(appleSeconds), time.shortTime(appleSeconds))
+        uiText(R.string.editor_footer_saved, time.shortDate(appleSeconds), time.shortTime(appleSeconds))
 
     private fun displayName(): String = library.snapshot.value.entry(id)?.displayName ?: Snippet(name = name, keyword = "", content = "").displayName
 
