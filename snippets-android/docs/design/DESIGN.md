@@ -89,6 +89,7 @@ Source keys: `inv` = inventory section or checklist number, `RL`/`RS`/`RSS` = re
 | D46 | Keys come from an Apple device by one 27-symbol `link code`, valid for 10 minutes, scanned or typed. Scanned with the code screen’s own button it is submitted at once; a link that another app opens only fills the field. | The first user to link a real phone found 27 symbols painful to type and no button to scan (2026-12-27). Typing stays: it works without a camera and without Play services. The button is the user’s own request, a link from outside is not. | Owner; `../spec/05-icloud.md` §7 |
 | D47 | The limits (Advanced Data Protection, repeated sign-in, an Apple device is needed) are stated before the sign-in button, with Git as the alternative. | Apple’s page does not tell the app why a sign-in failed, so a later explanation can only guess. | `../spec/05-icloud.md` §6 |
 | D48 | An ended iCloud sign-in is a quiet row, never a dialog or notification. | It happens at least every two weeks; the library is local and complete. | principle 4 |
+| D49 | Settings pages are calm: one row pattern, 24 dp of space between groups instead of headings and lines, no boxes around state, an icon only where it tells a row from its neighbours, and at most one coloured action per page. Destructive rows stay red, warnings and reasons stay. The search is an icon that opens its field. | The owner missed the elegance of the iPhone app: too much noise, the same icon in every row, and many coloured links that all asked for attention (2026-12-27). | Owner |
 
 ---
 
@@ -382,15 +383,22 @@ Sans: `FontFamily.Default` (device font, no bundling). Monospace: JetBrains Mono
 | Role | Size / line | Weight | Used for |
 |---|---|---|---|
 | headlineSmall | 24 / 32 | 400 | Secret-screen headings, Review heading |
-| titleLarge | 22 / 28 | 400 | Top app bar titles of screens, empty-state titles |
-| titleMedium | 16 / 24 | 500 | Row name, dialog section labels, settings pane titles in two-pane mode |
-| titleSmall | 14 / 20 | 500 | Section headers (`Pinned`, `Library`, `Support`) |
-| bodyLarge | 16 / 24 | 400 | Text-field input (sans fields), settings row headline, dialog body in full-screen dialogs |
+| titleLarge | 22 / 28 | 400 | Empty-state titles |
+| titleMedium | 16 / 24 | 500 | Dialog section labels, titles of problem cards |
+| titleSmall | 14 / 20 | 500 | Section headers (`Pinned`, `Search Results`, form sections) |
+| bodyLarge | 16 / 24 | 400 | Text-field input (sans fields), dialog body in full-screen dialogs |
 | bodyMedium | 14 / 20 | 400 | Row preview, supporting text, `AlertDialog` body, empty-state message, snackbar |
 | bodySmall | 12 / 16 | 400 | Footers, status lines, helper text, counters |
 | labelLarge | 14 / 20 | 500 | Buttons, tabs, field captions above fields, `Copied` state |
 | labelMedium | 12 / 16 | 500 | Row time, chip counts, badges |
 | labelSmall | 11 / 16 | 500 | Tag pills, `+N` |
+
+Two styles of settings pages and sheets are no M3 roles (`SnippetsPageStyles`):
+
+| Style | Size / line | Weight | Used for |
+|---|---|---|---|
+| title | 20 / 26 | 600 | Titles of settings pages, sheets and full-screen dialogs |
+| rowName | 16 / 22 | 500 | Name of a settings row, of a tag in the filter sheet, first line of a connected library |
 
 Top app bar title in the editor uses titleMedium (one line, ellipsis) so long names fit beside two actions.
 

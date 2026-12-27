@@ -31,9 +31,9 @@ Apple’s sign-in page is a system surface (an Auth Tab), not a route.
 
 New first option in SHEET-PROVIDER (`screens-settings-data.md` §3.1):
 
-| Option | Icon | Supporting text | Tap |
-|---|---|---|---|
-| `iCloud…` | `cloud` | `The library on your Mac, iPhone or iPad` / when linked: `Linked` / when signed out: `Sign in again` | Not linked or current: `settings/sync/icloud`. Linked and not current: `dialog/switch` |
+| Option | Supporting text | Tap |
+|---|---|---|
+| `iCloud…` | `The library on your Mac, iPhone or iPad` / when linked: `Linked` / when signed out: `Sign in again` | Not linked or current: `settings/sync/icloud`. Linked and not current: `dialog/switch` |
 
 Order: `iCloud…`, `Git Repository…`, `Snippets Cloud…` (Cloud builds). No option is preselected. The provider name in sentences is `iCloud`. Tag: `provider.option.icloud`.
 
@@ -62,8 +62,8 @@ Title `iCloud`. Not linked:
 │ ┌──────────────────────────────────────────┐ │
 │ │          Sign In with Apple…             │ │  icloud.sign-in
 │ └──────────────────────────────────────────┘ │
-│ Use Another Apple Account                    │  icloud.other-account (TextButton), signed in only
-│ Use a Git Repository Instead                 │  icloud.use-git (TextButton)
+│ Use Another Apple Account                    │  icloud.other-account (plain row), signed in only
+│ Use a Git Repository Instead                 │  icloud.use-git (plain row)
 │ (status area)                                │  icloud.status, progress.step.<n>, icloud.error.<code>
 └──────────────────────────────────────────────┘
 ```
@@ -73,7 +73,7 @@ Title `iCloud`. Not linked:
 
 - `Use Another Apple Account` is there whenever the phone is signed in but not linked: the account the browser went on with may be the wrong one. The page then opens without the browser’s remembered sign-in, where the browser can do that.
 
-Steps shown in the status area. After linking they stay until the question about sync is answered and for a moment more; opening the screen again does not bring them back:
+Steps shown in the status area while they run, and when one has failed. Once all are done the list goes; the page then says that the phone is linked:
 
 | # | Step label (the running form ends with `…`) | When |
 |---|---|---|
@@ -177,23 +177,25 @@ A link opened while the phone is not signed in keeps the code in memory for ten 
 ## 7. Linked
 
 ```
-│ [cloud] iCloud                               │  icloud.summary
-│   Linked with your Apple devices.            │  .state
-│   On. Last synced at 9:04 PM.                │  .sync
-│   Secure snippets are ready on this device.  │  .vault
-│ Sync Now                                     │  icloud.sync-now
+│ Linked with your Apple devices.              │  icloud.summary, .state (rowName)
+│ On. Last synced at 9:04 PM.                  │  .sync (bodyMedium)
+│                                              │
+│ Sync Now                                     │  icloud.sync-now (the one coloured row)
+│                                              │  24 dp
 │ Sign In Again…                               │  icloud.sign-in-again
 │ Link Again with a New Code…                  │  icloud.relink
 │ Unlink This Device…                          │  icloud.unlink (destructive)
+│                                              │
+│ Secure snippets are ready on this device.    │  .vault, bodySmall
 │ Snippets checks iCloud when you open it and  │  footer, bodySmall
 │ every minute while it is open.               │
 ```
 
 | Row | Behaviour |
 |---|---|
-| `Sign In Again…` | Always shown. When Apple has ended the sign-in it moves to the top as a filled button, with the card `sign_in_required`. Another Apple Account is refused (`other_account`) |
+| `Sign In Again…` | Always shown. When Apple has ended the sign-in it moves to the top as a filled button, with the card `sign_in_required`; `Sync Now` is then a plain row. Another Apple Account is refused (`other_account`) |
 | `Link Again with a New Code…` | §5. Needed when the keys changed or secure snippets were set up later |
-| `.vault` line | `Secure snippets are ready on this device.` / `This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.` The vault on this device is asked, not what was true when it was linked |
+| `.vault` line | `Secure snippets are ready on this device.` stands quietly at the end. What is missing stands under the state, in `onSurface`: `This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.` The vault on this device is asked, not what was true when it was linked |
 | Not the active provider | first row `Switch and Sync` instead of `Sync Now` |
 
 ICLOUD-UNLINK — `dialog/icloud-unlink`:

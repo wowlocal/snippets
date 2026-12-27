@@ -81,14 +81,14 @@ class SettingsHomeViewModel(
         savedState[KEY_QUERY] = text
     }
 
-    fun onSearchOpen() = setSearching(true)
+    fun onSearchOpen() = showSearch(true)
 
     fun onSearchClose() {
         onQueryChange("")
-        setSearching(false)
+        showSearch(false)
     }
 
-    private fun setSearching(open: Boolean) {
+    private fun showSearch(open: Boolean) {
         isSearching = open
         savedState[KEY_SEARCHING] = open
     }

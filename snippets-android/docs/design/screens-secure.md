@@ -281,21 +281,21 @@ Pane title `Secure Snippets`.
 ```
 ┌──────────────────────────────────────────────┐
 │ [←]  Secure Snippets                         │
-│ [lock]  Secure Snippets Status               │  settings.row.vault-status
-│         Locked. Secure snippets stay         │
-│         encrypted until you authenticate.    │
-│ [key]   Key Storage                          │  settings.row.key-storage
-│         Stored on this device, protected by  │
-│         Android Keystore. …                  │
-│ ──────────────────────────────────────────── │
-│ Lock Now                                     │  settings.row.lock-now        (action)
+│ Secure Snippets Status                       │  settings.row.vault-status
+│   Locked. Secure snippets stay encrypted     │
+│   until you authenticate.                    │
+│ Key Storage                                  │  settings.row.key-storage
+│   Stored on this device, protected by        │
+│   Android Keystore. …                        │
+│                                              │  24 dp
+│ Lock Now                                     │  settings.row.lock-now        (action, the one coloured row)
 │ Add Recovery Key                             │  settings.row.add-recovery-key
 │   Create the offline recovery key this vault │
 │   does not have yet.                         │
 │ Restore with Recovery Key                    │  settings.row.restore
-│ ──────────────────────────────────────────── │
+│                                              │  24 dp
 │ Locking  ·  Copying  ·  Screen               │  three static facts (bodyMedium), §7.2
-│ ──────────────────────────────────────────── │
+│                                              │  24 dp
 │ Remove Secure Snippets from This Device      │  settings.row.remove-vault    (destructive)
 │   This also removes the vault key stored on  │
 │   this device.                               │
@@ -318,7 +318,7 @@ While iCloud is the provider, `Add Recovery Key` is absent (a key added here wou
 
 ### 7.2 Static facts *(Android)*
 
-Shown as three non-interactive `ListItem`s with headline and supporting text; values the user cannot change are prose, not disabled controls.
+Shown as three non-interactive rows with name and supporting text; values the user cannot change are prose, not disabled controls.
 
 | Headline | Text |
 |---|---|
