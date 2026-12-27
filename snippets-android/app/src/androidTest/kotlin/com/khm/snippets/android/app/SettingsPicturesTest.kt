@@ -40,16 +40,20 @@ import com.khm.snippets.android.feature.settings.SettingsPane
 import com.khm.snippets.android.feature.settings.SettingsTags
 import com.khm.snippets.android.feature.sync.SyncTags
 import com.khm.snippets.android.platform.AppShortcut
+import com.khm.snippets.android.ui.components.TagFilterSheetContent
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.setThemedContent
+import com.khm.snippets.android.ui.model.TagFilterUi
+import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.core.cloud.CloudKitStatus
 import com.khm.snippets.core.git.GitCoordinates
 import com.khm.snippets.core.git.GitLibraryMode
 import com.khm.snippets.core.git.GitRepositoryLocation
-import org.junit.Rule
-import org.junit.Test
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import org.junit.Rule
+import org.junit.Test
 
 /**
  * Pictures of Settings and its sheets for a person to look at. Dark or light as the device is set.
@@ -60,6 +64,9 @@ class SettingsPicturesTest {
     private val app = AppHarness(rule).apply { hasKeyboard = false }
     private val iCloudOffer = SyncOffer(hasICloud = true, hasSnippetsCloud = false)
     private val git = SyncProvider.Git("github.com/me/library", "main")
+
+    private val isNight: Boolean
+        get() = app.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /** The sheet or dialog in front if there is one: it is a window of its own. */
     private fun picture(name: String) {
@@ -76,8 +83,7 @@ class SettingsPicturesTest {
                 result.get(10, TimeUnit.SECONDS)
             }
         }
-        val mode = app.context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        val look = if (mode == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+        val look = if (isNight) "dark" else "light"
         val folder = File(app.context.getExternalFilesDir(null), "screenshots/settings-$look").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -238,12 +244,6 @@ class SettingsPicturesTest {
             fakes.iCloud.setState(ICloudState.Linked(hasVault = true))
             fakes.sync.setStatus(SyncStatus(true, SyncProvider.ICloud, SyncState.Idle(null), hasFetchedLibrary = true))
         }
-        tap(TestTags.LIBRARY_FILTER)
-        app.waitFor(TestTags.TAGS_SHEET)
-        tap(TestTags.tagsRow("work"))
-        picture("large-text-tags")
-        back()
-        app.waitUntilGone(TestTags.TAGS_SHEET)
         openSettings()
         picture("large-text-home")
         search("key")
@@ -262,6 +262,21 @@ class SettingsPicturesTest {
         tap(SyncTags.option("icloud"))
         app.waitFor(ICloudTags.SCREEN)
         picture("large-text-icloud")
+    }
+
+    /** The content alone: a sheet is a window of its own and does not take the font scale of the harness. */
+    @Test
+    fun tagSheetWithTheLargestText() {
+        rule.setThemedContent(fontScale = 2f, darkTheme = isNight) {
+            TagFilterSheetContent(
+                tags = listOf(
+                    TagFilterUi(TagUi("links", "links"), 2, false), TagFilterUi(TagUi("infrastructure and hosting", "infrastructure"), 12, true),
+                    TagFilterUi(TagUi("work", "work"), 5, false),
+                ),
+                libraryTagCount = 3, activeFilterCount = 1, query = "", onQueryChange = {}, onToggleTag = {}, onClear = {},
+            )
+        }
+        picture("large-text-tags")
     }
 
     @Test

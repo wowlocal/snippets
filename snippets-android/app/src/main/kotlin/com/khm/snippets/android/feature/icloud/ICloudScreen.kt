@@ -187,14 +187,19 @@ private fun Linked(linked: ICloudLinkedUi, state: ICloudUiState, actions: ICloud
             stringResource(R.string.icloud_linked), modifier = Modifier.testTag(ICloudTags.SUMMARY_STATE),
             style = SnippetsPageStyles.rowName,
         )
-        Text(
-            text = linked.status.resolve(),
-            modifier = Modifier
-                .testTag(ICloudTags.SUMMARY_SYNC)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        val card = state.card?.takeIf { state.isCardTheStatus }
+        if (card != null) {
+            StandingProblem(card, actions, Modifier.padding(vertical = Spacing.s), hasActions = false)
+        } else {
+            Text(
+                text = linked.status.resolve(),
+                modifier = Modifier
+                    .testTag(ICloudTags.SUMMARY_SYNC)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (linked.isVaultMissing) {
             Text(
                 linked.vault.resolve(),
@@ -260,24 +265,30 @@ private fun StatusArea(state: ICloudUiState, actions: ICloudViewModel) = Column(
             style = MaterialTheme.typography.bodyMedium,
         )
     }
-    state.card?.let { card ->
-        ProblemCard(
-            problem = ProblemUi(
-                code = card.code,
-                title = card.title.resolve(),
-                message = card.message.resolve(),
-                severity = card.severity,
-                primaryAction = card.actions.getOrNull(0)?.let { stringResource(it.label) },
-                secondaryAction = card.actions.getOrNull(1)?.let { stringResource(it.label) },
-                tertiaryAction = card.actions.getOrNull(2)?.let { stringResource(it.label) },
-            ),
-            tagArea = ICloudTags.AREA,
-            onCopyCode = { actions.onCopyCode(card.code) },
-            onPrimaryAction = { card.actions.getOrNull(0)?.let(actions::onCardAction) },
-            onSecondaryAction = { card.actions.getOrNull(1)?.let(actions::onCardAction) },
-            onTertiaryAction = { card.actions.getOrNull(2)?.let(actions::onCardAction) },
-        )
-    }
+    state.card?.takeIf { !state.isCardTheStatus }?.let { StandingProblem(it, actions) }
+}
+
+/** @param hasActions Without them the screen has a button of its own for what [card] asks. */
+@Composable
+private fun StandingProblem(card: ICloudCardUi, actions: ICloudViewModel, modifier: Modifier = Modifier, hasActions: Boolean = true) {
+    val offered = if (hasActions) card.actions else emptyList()
+    ProblemCard(
+        problem = ProblemUi(
+            code = card.code,
+            title = card.title.resolve(),
+            message = card.message.resolve(),
+            severity = card.severity,
+            primaryAction = offered.getOrNull(0)?.let { stringResource(it.label) },
+            secondaryAction = offered.getOrNull(1)?.let { stringResource(it.label) },
+            tertiaryAction = offered.getOrNull(2)?.let { stringResource(it.label) },
+        ),
+        tagArea = ICloudTags.AREA,
+        onCopyCode = { actions.onCopyCode(card.code) },
+        modifier = modifier,
+        onPrimaryAction = { offered.getOrNull(0)?.let(actions::onCardAction) },
+        onSecondaryAction = { offered.getOrNull(1)?.let(actions::onCardAction) },
+        onTertiaryAction = { offered.getOrNull(2)?.let(actions::onCardAction) },
+    )
 }
 
 /** Coming back from Apple's page (§10): a screen reader goes on at the status, not at the top of the screen. */

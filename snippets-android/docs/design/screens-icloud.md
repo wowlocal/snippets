@@ -193,7 +193,7 @@ A link opened while the phone is not signed in keeps the code in memory for ten 
 
 | Row | Behaviour |
 |---|---|
-| `Sign In Again…` | Always shown. When Apple has ended the sign-in it moves to the top as a filled button, with the card `sign_in_required`; `Sync Now` is then a plain row. Another Apple Account is refused (`other_account`) |
+| `Sign In Again…` | Always shown. When Apple has ended the sign-in the card `sign_in_required` stands in the place of the `.sync` line, without a button of its own, and `Sign In Again…` moves under it as the filled button; `Sync Now` is then a plain row. So the warning is said once and has one button. Another Apple Account is refused (`other_account`) |
 | `Link Again with a New Code…` | §5. Needed when the keys changed or secure snippets were set up later |
 | `.vault` line | `Secure snippets are ready on this device.` stands quietly at the end. What is missing stands under the state, in `onSurface`: `This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.` The vault on this device is asked, not what was true when it was linked |
 | Not the active provider | first row `Switch and Sync` instead of `Sync Now` |

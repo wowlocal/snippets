@@ -360,6 +360,7 @@ class ICloudFlowTest {
         h.fakes.sync.setStatus(h.fakes.sync.status.value.copy(state = SyncState.NeedsAuthentication(SyncFailureCode(ICloudFailureCode.SIGN_IN))))
         val viewModel = h.viewModel()
         assertTrue(viewModel.uiState.value.linked!!.needsSignIn)
+        assertTrue("one warning, one button", viewModel.uiState.value.isCardTheStatus)
         val rounds = h.fakes.sync.manualRounds
         viewModel.onSignInAgain()
         h.settle()
@@ -367,6 +368,7 @@ class ICloudFlowTest {
         h.settle()
         assertNull(h.decision)
         assertFalse(viewModel.uiState.value.linked!!.needsSignIn)
+        assertFalse(viewModel.uiState.value.isCardTheStatus)
         assertEquals(rounds + 1, h.fakes.sync.manualRounds)
     }
 

@@ -58,6 +58,9 @@ data class ICloudUiState(
 ) {
     /** Signed in but not linked: the account can still be another one. */
     val canChangeAccount: Boolean get() = isSignedIn
+
+    /** [card] only says that Apple has ended the sign-in: it stands for the status, above the button that renews it. */
+    val isCardTheStatus: Boolean get() = linked?.needsSignIn == true && card != null && flow.problem == null
 }
 
 /** ICLOUD (screens-icloud.md §3 to §8), a view of [ICloudFlow]. */

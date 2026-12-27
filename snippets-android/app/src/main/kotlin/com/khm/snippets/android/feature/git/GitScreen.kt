@@ -76,7 +76,8 @@ fun GitScreen(
             Text(
                 text = stringResource(R.string.git_intro),
                 modifier = Modifier
-                    .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s)
+                    .padding(horizontal = Dimens.marginCompact)
+                    .padding(top = Spacing.s, bottom = Spacing.l)
                     .testTag(GitTags.INTRO),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,

@@ -273,8 +273,18 @@ class SyncFlowTest {
             .assertTextEquals("This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.")
         rule.onNodeWithTag(ICloudTags.SIGN_IN_AGAIN).assertIsEnabled()
         for (tag in listOf(ICloudTags.SYNC_NOW, ICloudTags.RELINK, ICloudTags.UNLINK)) rule.onNodeWithTag(tag).performScrollTo().assertHasClickAction()
-        node(ICloudTags.SUMMARY_SYNC).assertExists()
-        rule.runOnIdle { app.container.fakes.iCloud.setState(ICloudState.Linked(hasVault = true)) }
+        // The ended sign-in is said once, in the card, and renewed by the one filled button.
+        val card = TestTags.problem(ICloudTags.AREA, "sign_in_required")
+        rule.onNodeWithTag(card + TestTags.Problem.MESSAGE).performScrollTo()
+            .assertTextEquals("Apple ended your sign-in. Your changes are kept on this device until you sign in again.").assertIsDisplayed()
+        rule.onNodeWithTag(card + TestTags.Problem.ACTION).assertDoesNotExist()
+        node(ICloudTags.SUMMARY_SYNC).assertDoesNotExist()
+        rule.runOnIdle {
+            app.container.fakes.sync.setStatus(SyncStatus(true, SyncProvider.ICloud, SyncState.Idle(null), hasFetchedLibrary = true))
+            app.container.fakes.iCloud.setState(ICloudState.Linked(hasVault = true))
+        }
+        app.waitFor(ICloudTags.SUMMARY_SYNC)
+        rule.onNodeWithTag(card).assertDoesNotExist()
         app.waitFor(hasTestTag(ICloudTags.SUMMARY_VAULT) and hasText("Secure snippets are ready on this device."))
     }
 

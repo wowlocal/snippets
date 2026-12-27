@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -19,7 +18,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -154,7 +154,7 @@ class SettingsFlowTest {
         rule.onAllNodesWithTag(SettingsTags.SEARCH).assertCountEquals(0)
         node(TestTags.TOPBAR_TITLE).assertTextEquals("Settings")
         val open = node(SettingsTags.SEARCH_OPEN)
-        open.assertContentDescriptionEquals("Search Settings").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        open.assertContentDescriptionEquals("Search Settings").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         openSearch()
         node(SettingsTags.SEARCH).assertIsFocused()
         // An empty query still shows every pane.
