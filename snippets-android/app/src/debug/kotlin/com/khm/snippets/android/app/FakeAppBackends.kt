@@ -14,8 +14,11 @@ import com.khm.snippets.android.data.fake.FakeBackends
 import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.android.platform.PreferencesAppSettings
+import com.khm.snippets.android.platform.QrScanner
+import com.khm.snippets.android.platform.qrScanner
 import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.android.platform.sync.SyncTask
+import com.khm.snippets.core.cloud.CloudAccountOperations
 import java.io.File
 
 /** The library in memory, for the debug demo and for tests that are about screens. Debug builds only. */
@@ -39,6 +42,8 @@ class FakeAppBackends(
     override val gitFlowStore = GitFlowStore(File(services.context.cacheDir, "FakeGit/${System.nanoTime()}/setup.json"))
     override val iCloud: ICloudLinking? get() = fakes.iCloud.takeIf { SyncProviderKind.ICloud in offer }
 
+    override val snippetsCloud: CloudAccountOperations? get() = fakes.snippetsCloud.takeIf { SyncProviderKind.SnippetsCloud in offer }
+
     override fun open() = Unit
 
     override suspend fun onForegrounded() = fakes.vault.refresh()
@@ -61,6 +66,7 @@ fun AppContainer(
     dispatchers: AppDispatchers = AppDispatchers(),
     hermetic: Boolean,
     offer: SyncOffer = SyncOffer(hasICloud = false, hasSnippetsCloud = false),
+    scanner: QrScanner? = qrScanner(context),
 ): AppContainer {
     val diagnostics = FakeDiagnosticsArchive()
     val authenticator = FakeDeviceAuthenticator()
@@ -68,6 +74,7 @@ fun AppContainer(
         context,
         dispatchers,
         memoryDiagnostics = if (hermetic) AppDiagnostics(diagnostics, diagnostics) else null,
+        scanner = scanner,
     ) { FakeAppBackends(it, diagnostics, authenticator, hermetic, offer) }
     if (hermetic) container.authenticator.scripted = authenticator
     return container

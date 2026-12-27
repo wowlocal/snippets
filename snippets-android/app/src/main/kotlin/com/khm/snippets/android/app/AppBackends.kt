@@ -16,6 +16,7 @@ import com.khm.snippets.android.platform.DeviceVaultAuthenticator
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.android.platform.sync.SyncTask
+import com.khm.snippets.core.cloud.CloudAccountOperations
 import com.khm.snippets.core.diagnostics.Diagnostics
 import com.khm.snippets.core.vault.VaultKeyStore
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,12 @@ interface AppBackends {
 
     /** Links this device to an iCloud library; null in a build without an Apple API token. */
     val iCloud: ICloudLinking?
+
+    /**
+     * The Snippets Cloud account; null in a build without the flag or without a server. Failures are
+     * [com.khm.snippets.core.cloud.CloudAccountFailure].
+     */
+    val snippetsCloud: CloudAccountOperations?
 
     /** Starts loading. Until it is done, [library] shows itself as loading. */
     fun open()

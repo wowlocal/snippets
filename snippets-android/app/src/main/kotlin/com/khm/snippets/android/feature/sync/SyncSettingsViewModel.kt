@@ -21,6 +21,8 @@ import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.SyncRecoveryAction
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
+import com.khm.snippets.android.feature.cloud.CloudFlow
+import com.khm.snippets.android.feature.cloud.CloudMaintenance
 import com.khm.snippets.android.feature.shared.EffectChannel
 import com.khm.snippets.android.feature.shared.ProviderSwitcher
 import com.khm.snippets.android.feature.shared.SnackbarRequest
@@ -35,6 +37,7 @@ import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.platform.TimeFormatter
 import com.khm.snippets.android.ui.components.SnippetsHaptic
 import com.khm.snippets.android.ui.icons.SnippetsIcon
+import com.khm.snippets.core.cloud.CloudAccountState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,6 +56,8 @@ class SyncSettingsViewModel(
     private val switcher: ProviderSwitcher,
     private val time: TimeFormatter,
     overlays: Overlays,
+    private val cloud: StateFlow<CloudAccountState>? = null,
+    private val cloudFlow: CloudFlow? = null,
 ) : ViewModel() {
     private data class Local(val isWorking: Boolean = false, val isChoosing: Boolean = false)
 
@@ -61,8 +66,8 @@ class SyncSettingsViewModel(
 
     val effects: Flow<SyncSettingsEffect> = effectChannel.flow
 
-    val uiState: StateFlow<SyncSettingsUiState> = combine(sync.status, local, iCloud ?: flowOf(null), library.snapshot, ::state)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, state(sync.status.value, local.value, iCloud?.value, library.snapshot.value))
+    val uiState: StateFlow<SyncSettingsUiState> = combine(sync.status, local, iCloud ?: flowOf(null), library.snapshot, cloud ?: flowOf(null), ::state)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, state(sync.status.value, local.value, iCloud?.value, library.snapshot.value, cloud?.value))
 
     init {
         viewModelScope.launch { overlays.dismissals.collect { onDismissChooser() } }
@@ -119,6 +124,17 @@ class SyncSettingsViewModel(
         if (isElsewhere) switcher.request(kind) else open(routeOf(kind))
     }
 
+    /** Its questions and what goes wrong are shown by the screen of the account. */
+    fun onMaintenance(maintenance: CloudMaintenance) {
+        onDismissChooser()
+        when (maintenance) {
+            CloudMaintenance.Reset -> cloudFlow?.resetUnreadable()
+            CloudMaintenance.RetrySignOut -> cloudFlow?.retryCleanup()
+            CloudMaintenance.SignOut -> cloudFlow?.disconnect()
+        }
+        open(SettingsSyncCloudRoute)
+    }
+
     private fun choose() {
         local.value = local.value.copy(isChoosing = true)
     }
@@ -139,7 +155,7 @@ class SyncSettingsViewModel(
         }
     }
 
-    private fun state(status: SyncStatus, local: Local, iCloud: ICloudState?, library: LibrarySnapshot): SyncSettingsUiState {
+    private fun state(status: SyncStatus, local: Local, iCloud: ICloudState?, library: LibrarySnapshot, cloud: CloudAccountState?): SyncSettingsUiState {
         val recovery = status.recoveryAction
         return SyncSettingsUiState(
             provider = when (val provider = status.provider) {
@@ -163,6 +179,7 @@ class SyncSettingsViewModel(
             isWorking = local.isWorking || status.isEnabled && status.state == SyncState.Syncing,
             held = status.heldSnippets.map { held(it, library) },
             options = if (local.isChoosing) offer.kinds.map { option(it, status, iCloud) } else null,
+            maintenance = CloudMaintenance.of(cloud),
         )
     }
 
@@ -206,7 +223,7 @@ class SyncSettingsViewModel(
             )
             SyncProviderKind.SnippetsCloud -> ProviderOptionUi(
                 kind, uiText(R.string.sync_chooser_cloud),
-                (connection as? SyncProvider.SnippetsCloud)?.let { uiText(R.string.sync_chooser_cloud_detail, it.libraryId) }
+                (connection as? SyncProvider.SnippetsCloud)?.libraryId?.let { uiText(R.string.sync_chooser_cloud_detail, it) }
                     ?: uiText(R.string.sync_chooser_not_connected),
                 SnippetsIcon.Cloud, isCurrent, SyncTags.option("cloud"),
             )
@@ -224,7 +241,7 @@ class SyncSettingsViewModel(
             initializer {
                 SyncSettingsViewModel(
                     container.sync, container.offer, container.iCloud?.state, container.library, container.switcher,
-                    container.timeFormatter, container.overlays,
+                    container.timeFormatter, container.overlays, container.snippetsCloud?.state, container.cloudFlow,
                 )
             }
         }

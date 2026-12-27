@@ -102,3 +102,20 @@ val iCloudTests by configurations.creating {
 }
 
 artifacts.add(iCloudTests.name, iCloudTestJar)
+
+// The imitation of the Snippets Cloud service and the real Git server, for `:app`'s tests of its screens. JVM only.
+val cloudTestJar by tasks.registering(Jar::class) {
+    archiveClassifier = "cloud-tests"
+    from(sourceSets.test.get().output) {
+        include("com/khm/snippets/core/cloud/testing/FakeCloudServer*", "com/khm/snippets/core/cloud/testing/CloudTestServer*")
+        include("com/khm/snippets/core/cloud/JdkEd25519*")
+        include("com/khm/snippets/core/git/testing/Git*", "com/khm/snippets/core/git/testing/ProcessGitSshConnector*")
+    }
+}
+
+val cloudTests by configurations.creating {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+}
+
+artifacts.add(cloudTests.name, cloudTestJar)

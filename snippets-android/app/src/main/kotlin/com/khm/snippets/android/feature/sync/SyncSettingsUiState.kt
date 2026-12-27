@@ -3,6 +3,7 @@ package com.khm.snippets.android.feature.sync
 import androidx.compose.runtime.Immutable
 import com.khm.snippets.android.data.SyncProviderKind
 import com.khm.snippets.android.data.SyncRecoveryAction
+import com.khm.snippets.android.feature.cloud.CloudMaintenance
 import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.nav.Route
@@ -50,6 +51,8 @@ data class SyncSettingsUiState(
     val held: List<HeldSnippetUi> = emptyList(),
     /** The provider chooser is open. */
     val options: List<ProviderOptionUi>? = null,
+    /** At the end of the chooser: puts a Snippets Cloud account right that cannot be used as it is. */
+    val maintenance: CloudMaintenance? = null,
 )
 
 sealed interface SyncSettingsEffect {

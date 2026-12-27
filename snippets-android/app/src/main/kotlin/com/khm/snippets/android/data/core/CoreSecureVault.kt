@@ -290,7 +290,9 @@ class CoreSecureVault(
     override suspend fun makeSecure(id: UUID): VaultResult<Unit> = operation { secureStore ->
         unusable(secureStore)?.let { return@operation VaultResult.Failure(it) }
         if (!secureStore.hasVault) {
-            return@operation VaultResult.Failure(setupMissing() ?: VaultError.NoKey)
+            return@operation VaultResult.Failure(
+                setupMissing() ?: if (policy.isLibraryVaultUndecided) VaultError.CloudVaultUndecided else VaultError.NoKey,
+            )
         }
         if (store.state.value.ordinary.none { it.id == id }) return@operation VaultResult.Failure(VaultError.SnippetMissing)
         session.unlock(VaultAuthenticationReason.MakeSecure).fill(0)

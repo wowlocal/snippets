@@ -13,6 +13,7 @@ fun vaultErrorText(error: VaultError): UiText = when (error) {
     VaultError.KeyNotOnDevice -> uiText(R.string.error_vault_key_not_on_device)
     VaultError.GitVaultSetupRequired -> uiText(R.string.error_vault_git_setup_required)
     VaultError.ICloudVaultSetupRequired -> uiText(R.string.error_vault_icloud_setup_required)
+    VaultError.CloudVaultUndecided -> uiText(R.string.error_vault_cloud_undecided)
     VaultError.ScreenLockRequired -> uiText(R.string.dialog_screen_lock_message)
     VaultError.AuthenticationNotApproved -> uiText(R.string.error_auth_not_approved)
     is VaultError.AuthenticationBlocked -> UiText.Raw(error.systemMessage)

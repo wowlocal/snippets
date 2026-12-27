@@ -59,6 +59,10 @@ import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.diagnostics.DiagnosticLifecycle
+import com.khm.snippets.android.feature.cloud.CloudFlow
+import com.khm.snippets.android.platform.QrScanner
+import com.khm.snippets.android.platform.qrScanner
+import com.khm.snippets.core.cloud.CloudAccountOperations
 import com.khm.snippets.core.diagnostics.Diagnostics
 import com.khm.snippets.core.diagnostics.DiagnosticsFileLog
 import com.khm.snippets.core.vault.VaultKeyStore
@@ -75,6 +79,7 @@ import com.khm.snippets.android.platform.WindowFocus
  * (manual DI). Everything screens use is reached through here and typed by its contract.
  *
  * @param memoryDiagnostics Tests: a log in memory. By default the app's log on disk.
+ * @param scanner Null in a build without one (`build.gradle.kts`).
  * @param makeBackends What stands behind the data contracts. The app never passes anything:
  *   fakes exist in debug builds only (`FakeAppBackends`).
  */
@@ -82,6 +87,7 @@ class AppContainer(
     context: Context,
     val dispatchers: AppDispatchers = AppDispatchers(),
     memoryDiagnostics: AppDiagnostics? = null,
+    scanner: QrScanner? = qrScanner(context),
     makeBackends: (AppServices) -> AppBackends = { CoreBackends(it) },
 ) {
     private val appContext = context.applicationContext
@@ -151,6 +157,7 @@ class AppContainer(
     val gitSetup: GitLibrarySetup get() = backends.gitSetup
     val gitFlowStore: GitFlowStore get() = backends.gitFlowStore
     val iCloud: ICloudLinking? get() = backends.iCloud
+    val snippetsCloud: CloudAccountOperations? get() = backends.snippetsCloud
 
     val resolver: SnippetResolver = CoreSnippetResolver(IcuDateRenderer.current { DateFormat.is24HourFormat(appContext) })
     val keywordAdvisor: KeywordAdvisor = CoreKeywordAdvisor()
@@ -186,6 +193,9 @@ class AppContainer(
     val gitCodes = GitCodePresenter()
     val gitFlow = GitFlow(gitSetup, sync, switcher, gitCodes, gitFlowStore, overlays, appScope, dispatchers.io) { authenticator.isDeviceSecure }
     val iCloudFlow: ICloudFlow? = iCloud?.let { ICloudFlow(it, sync, switcher, overlays, clock, appScope) }
+    val cloudFlow: CloudFlow? = snippetsCloud?.let {
+        CloudFlow(it, sync, switcher, scanner, overlays, appScope, lastPrompt = vaultAuthenticator::lastResult)
+    }
 
     init {
         appScope.launch { diagnostics.record(DiagnosticEvent.AppStarted(app.forDiagnostics(), syncEnabled = backends.isSyncLeftOn())) }

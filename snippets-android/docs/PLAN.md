@@ -61,7 +61,7 @@ Orchestrator's running plan. Updated as waves finish.
 | `store` | done, wired to the app |
 | `sync.app` (bridge, coordinator, provider selection) | done and wired to the app; two installations sync through a local Git server on the emulator; the wiring and its follow-ups are reviewed and fixed. Open: a deleted snippet that comes back in very rare histories, and Start Empty during an unfinished conflict, which can delete text that was never sent; both are being fixed |
 | `icloud` | client, transport, link file and vault join done against a simulated iCloud; setup and provider selection after the coordinator; the owner's experiments E1-E6 decide release |
-| `cloud` (Snippets Cloud) | last |
+| `cloud` (Snippets Cloud) | done, reviewed twice, off by default (`snippets.cloud`, `snippets.cloud.url` in `local.properties`); tested against a simulated server only. Before it is switched on, the owner decides on the code scanner, on one vault key per library and on the open questions in `spec/04-snippets-cloud.md` |
 | `:app` | runs on the real store, vault, backup and Keystore; Sync, Git and iCloud screens done, 17 review findings fixed; iCloud sign-in requires an Auth Tab; syncs. The parity audit is closed; typing that meets a remote change is merged and reviewed, and text that a failed save left behind is kept and offered again (`design/screens-secure.md` §3.2 lists every place that holds it). Tested on API 28, 31, 35 and 36, on 28, 31 and 36 with an earlier version; one test there timed out once on API 36, cause unknown. Not tried: a real phone, a hosted Git service, real iCloud, HTTPS sync in the minified build, API 29, 30 and 32-34 |
 
 ## To tell the user at the end

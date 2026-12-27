@@ -82,6 +82,23 @@ class AuthenticatorsTest {
     }
 
     @Test
+    fun snippetsCloudAsksWithItsOwnWording() = runTest {
+        val fake = FakeDeviceAuthenticator()
+        val vault = DeviceVaultAuthenticator(fake)
+        val expected = listOf(
+            VaultAuthenticationReason.ApproveCloudDevice("4F7K-2QXM") to AuthReason.CloudApproveDevice("4F7K-2QXM"),
+            VaultAuthenticationReason.SignInCloudDevice("4F7K-2QXM") to AuthReason.CloudSignInDevice("4F7K-2QXM"),
+            VaultAuthenticationReason.ShowCloudAccountKey to AuthReason.CloudShowAccountKey,
+            VaultAuthenticationReason.RevealCloudKit to AuthReason.CloudRevealKit,
+            VaultAuthenticationReason.ReplaceCloudKit to AuthReason.CloudReplaceKit,
+        )
+        for ((reason, prompt) in expected) {
+            vault.authenticate(reason)
+            assertEquals(prompt, fake.requests.last())
+        }
+    }
+
+    @Test
     fun promptsAreRecordedByPurposeNeverByName() = runTest {
         val diagnostics = FakeDiagnosticsArchive()
         val app = AppAuthenticator(FakeDeviceAuthenticator(AuthResult.NotApproved), MonotonicClock { 5 }, diagnostics)

@@ -105,7 +105,7 @@ class BiometricDeviceAuthenticator(
         val title = if (text.name == null) appContext.getString(text.title) else appContext.getString(text.title, text.name)
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
-            .setSubtitle(text.subtitle?.let(appContext::getString))
+            .setSubtitle(text.subtitle?.let { if (text.code == null) appContext.getString(it) else appContext.getString(it, text.code) })
             .setConfirmationRequired(reason.requiresConfirmation)
             .setAllowedAuthenticators(allowedAuthenticators(Build.VERSION.SDK_INT))
             .build()

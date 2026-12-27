@@ -70,6 +70,8 @@ class RealLibrary(
     var connections: SyncConnections = SyncConnections(),
     val owner: FakeDeviceAuthenticator = FakeDeviceAuthenticator(),
     power: PowerCut = PowerCut(),
+    /** Instead of [connections]. */
+    private val readConnections: (suspend () -> SyncConnections)? = null,
 ) : AutoCloseable {
     private val mainThread = Executors.newSingleThreadExecutor { Thread(it, "test-main") }.asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + mainThread)
@@ -84,7 +86,9 @@ class RealLibrary(
     val store = LibraryStore(locations, scope, Dispatchers.IO, files, StoreTiming(saveDelayMillis = 0, lockTimeoutMillis = 250, flushLockTimeoutMillis = 250, flushPauseMillis = 0))
     val library: CoreLibraryRepository = CoreLibraryRepository(store, scope, { id, typed -> vault.keepIfOpen(id, typed) }, diagnostics)
     val schedule = RecordingSchedule()
-    val sync = CoreSync(store, locations, backends, true, schedule, scope, AppDispatchers(mainThread), files) { connections }
+    val sync = CoreSync(store, locations, backends, true, schedule, scope, AppDispatchers(mainThread), files) {
+        readConnections?.invoke() ?: connections
+    }
     lateinit var coordination: GitSyncCoordination
     val vault: CoreSecureVault = CoreSecureVault(
         store, keyStore, DeviceVaultAuthenticator(owner), owner, clock, scope, mainThread, Dispatchers.IO, sync.policy, sync.vaultOwner, diagnostics,

@@ -51,6 +51,7 @@ let allVectors: [(String, () async throws -> [VectorFile])] = [
     ("G06", { [try GitVectors.g6()] }),
     ("G07", { [try GitVectors.g7()] }),
     ("I01", { [try ICloudVectors.i1()] }),
+    ("C01", { try CloudVectors.c1() }),
 ]
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
@@ -126,7 +127,7 @@ func fail(_ message: String, code: Int32 = 2) -> Never {
             let url = root.appendingPathComponent(folder, isDirectory: true)
             for name in (try? fileManager.contentsOfDirectory(atPath: url.path)) ?? []
             where name.hasSuffix(".json") && name != "MANIFEST.json" && !writtenNames.contains("\(folder)/\(name)")
-                && name.range(of: #"^[VGLI][0-9]{2}"#, options: .regularExpression) != nil {
+                && name.range(of: #"^[VGLIC][0-9]{2}"#, options: .regularExpression) != nil {
                 try? fileManager.removeItem(at: url.appendingPathComponent(name))
                 print("removed stale \(folder)/\(name)")
             }

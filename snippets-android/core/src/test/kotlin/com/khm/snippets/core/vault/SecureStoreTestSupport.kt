@@ -81,6 +81,8 @@ internal class MutablePolicy(
     override var libraryOwnsVault: Boolean = false,
     override var syncIsEnabled: Boolean = false,
 ) : VaultProviderPolicy {
+    override var isLibraryVaultUndecided = false
+
     /** A round is still finishing. */
     var isWindingDown = false
     override fun holdSyncOff(): AutoCloseable? = if (isWindingDown || syncIsEnabled) null else AutoCloseable {}

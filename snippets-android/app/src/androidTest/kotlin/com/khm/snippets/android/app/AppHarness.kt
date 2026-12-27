@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.feature.library.LibraryTags
+import com.khm.snippets.android.platform.QrScanner
 import com.khm.snippets.android.ui.components.TestTags
 
 /**
@@ -49,17 +50,17 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     var isTouch = true
 
     /** Builds the container on the main thread, lets [configure] seed the fakes, shows the app. */
-    fun start(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
-        prepare(demo, offer, configure)
+    fun start(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, scanner: QrScanner? = null, configure: AppContainer.() -> Unit = {}) {
+        prepare(demo, offer, scanner, configure)
         rule.setContent { App() }
         rule.waitForIdle()
     }
 
     /** [start] without setting the content, for a test that composes [App] itself. */
-    fun prepare(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, configure: AppContainer.() -> Unit = {}) {
+    fun prepare(demo: Boolean = true, offer: SyncOffer = GIT_ONLY, scanner: QrScanner? = null, configure: AppContainer.() -> Unit = {}) {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(isTouch)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            container = AppContainer(context, hermetic = true, offer = offer)
+            container = AppContainer(context, hermetic = true, offer = offer, scanner = scanner)
             if (demo) container.fakes.seed(DemoLibrary.standard())
             container.configure()
         }

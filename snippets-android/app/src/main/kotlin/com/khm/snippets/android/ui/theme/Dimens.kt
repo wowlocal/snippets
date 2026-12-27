@@ -122,6 +122,9 @@ object Dimens {
     val secretBlockPadding = 20.dp
     val fingerprintGroupSize = 8
 
+    /** With its quiet zone. */
+    val qrCard = 240.dp
+
     // Countdown row
     val countdownMinHeight = 56.dp
     val countdownBarHeight = 2.dp

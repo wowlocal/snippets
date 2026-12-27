@@ -4,6 +4,7 @@ import com.khm.snippets.android.platform.DurableMapFile
 import com.khm.snippets.android.platform.security.SecretRead
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.android.platform.security.SecretStoreException
+import com.khm.snippets.core.cloud.CloudSecretStore
 import com.khm.snippets.core.git.GitSecretStore
 import com.khm.snippets.core.git.GitSettingsStore
 import com.khm.snippets.core.git.GitSshTrustedKeys
@@ -108,6 +109,30 @@ class AppICloudSessionStore(private val secrets: SecretStore) : ICloudSessionSto
     private companion object {
         const val NAME = "icloud.web-session"
         const val IDENTITY_BYTES = 32
+    }
+}
+
+/**
+ * The account and the library key of Snippets Cloud in the app's [SecretStore], which is in no backup
+ * and no transfer to another device.
+ *
+ * Something that can never be opened again is not the same as nothing: it is handed on as an empty
+ * record, which nobody ever stored. A sign-in then shows as unreadable, and is reset only by the
+ * user; for a library key it means that this device has none, and never that the library has none.
+ */
+class AppCloudSecretStore(private val secrets: SecretStore) : CloudSecretStore {
+    override fun load(name: String): ByteArray? = when (val read = secrets.read(PREFIX + name)) {
+        is SecretRead.Found -> read.value
+        SecretRead.Absent -> null
+        SecretRead.Damaged -> ByteArray(0)
+        SecretRead.Unavailable -> throw IOException("the secret store does not answer")
+    }
+
+    override fun store(name: String, secret: ByteArray) = asIo { secrets.write(PREFIX + name, secret) }
+    override fun delete(name: String) = asIo { secrets.remove(PREFIX + name) }
+
+    private companion object {
+        const val PREFIX = "snippets-cloud."
     }
 }
 

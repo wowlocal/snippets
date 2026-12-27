@@ -118,7 +118,10 @@ object AndroidSettingsCatalog {
      */
     fun create(hasDynamicColor: Boolean, offer: SyncOffer, title: (Int) -> String): SettingsCatalog<SettingsRowTarget, SettingsPaneTitle> {
         val screens = SettingsPane.entries.associateWith { SettingsPaneTitle(it, title(it.titleRes)) }
-        val rows = ROWS.filter { hasDynamicColor || it.target.rowKey != SettingsRows.DYNAMIC_COLOR }
+        val rows = ROWS.filter {
+            (hasDynamicColor || it.target.rowKey != SettingsRows.DYNAMIC_COLOR) &&
+                (SyncProviderKind.SnippetsCloud in offer || it.titleRes != R.string.settings_search_cloud)
+        }
         return SettingsCatalog(
             navigationSections = SettingsSection.entries.map { section ->
                 SettingsNavigationSection(title(section.titleRes), section.panes.map(screens::getValue))
@@ -144,6 +147,10 @@ object AndroidSettingsCatalog {
         Row(
             R.string.settings_search_git, SettingsPane.Sync,
             "token, access token, ssh, deploy key, branch, recovery code", SettingsRowTarget(SettingsRows.PROVIDER),
+        ),
+        Row(
+            R.string.settings_search_cloud, SettingsPane.Sync,
+            "snippets cloud, account key, sign in, recovery kit, device", SettingsRowTarget(SettingsRows.PROVIDER),
         ),
         Row(R.string.settings_search_sync_library, SettingsPane.Sync, "enable, turn on, local only", SettingsRowTarget(SettingsRows.SYNC_ENABLED)),
         Row(R.string.settings_search_sync_status, SettingsPane.Sync, "last sync, state, health", SettingsRowTarget(SettingsRows.SYNC_STATUS)),

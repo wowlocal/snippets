@@ -1,6 +1,10 @@
 {
   "format": "snippets-swift-interop/manifest/v1",
   "files": {
+    "C01-cloud-codecs.json": {
+      "cases": 94,
+      "sha256": "78f0d8ff5d91fb09f9ea405cee6d133b0624d9302b86ee982e0839b9da7c4ef1"
+    },
     "G01-git-manifest.json": {
       "cases": 31,
       "sha256": "c81bdacff16488d90bf7c9c4e9e112653bc4ec224fcc92e65d0c8541cef20feb"

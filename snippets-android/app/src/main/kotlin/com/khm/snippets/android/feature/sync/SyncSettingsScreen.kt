@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
 import com.khm.snippets.android.data.SyncProviderKind
+import com.khm.snippets.android.feature.cloud.CloudMaintenance
 import com.khm.snippets.android.feature.settings.FlashableRow
 import com.khm.snippets.android.feature.settings.SettingsHighlight
 import com.khm.snippets.android.feature.settings.SettingsPane
@@ -68,7 +69,7 @@ fun SyncSettingsDestination(container: AppContainer, navigator: AppNavigator, la
         }
     }
     SyncSettingsScreen(state, layout, highlight, viewModel::onProvider, viewModel::onEnabledChange, viewModel::onAction, viewModel::onHeldSnippet, onBack)
-    state.options?.let { ProviderSheet(it, viewModel::onChoose, viewModel::onDismissChooser) }
+    state.options?.let { ProviderSheet(it, state.maintenance, viewModel::onChoose, viewModel::onMaintenance, viewModel::onDismissChooser) }
 }
 
 /** SET-SYNC (screens-settings-data.md §3). */
@@ -149,7 +150,13 @@ fun SyncSettingsScreen(
 /** SHEET-PROVIDER (screens-settings-data.md §3.1): only in builds with more than one provider. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProviderSheet(options: List<ProviderOptionUi>, onChoose: (SyncProviderKind) -> Unit, onDismiss: () -> Unit) {
+private fun ProviderSheet(
+    options: List<ProviderOptionUi>,
+    maintenance: CloudMaintenance?,
+    onChoose: (SyncProviderKind) -> Unit,
+    onMaintenance: (CloudMaintenance) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -195,6 +202,13 @@ private fun ProviderSheet(options: List<ProviderOptionUi>, onChoose: (SyncProvid
                         null
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+            if (maintenance != null) {
+                SettingsRow(
+                    key = SyncTags.PROVIDER_MAINTENANCE, title = stringResource(maintenance.label),
+                    kind = if (maintenance == CloudMaintenance.RetrySignOut) SettingsRowKind.Action else SettingsRowKind.Destructive,
+                    tag = SyncTags.PROVIDER_MAINTENANCE, onClick = { onMaintenance(maintenance) },
                 )
             }
         }

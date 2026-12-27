@@ -88,7 +88,8 @@ object SyncPresentation {
     /** `Git · github.com/me/library (main)`, for the sync sheet. */
     fun providerLine(provider: SyncProvider?): UiText = when (provider) {
         is SyncProvider.Git -> uiText(R.string.sync_sheet_provider_git, provider.location, provider.branch)
-        is SyncProvider.SnippetsCloud -> uiText(R.string.sync_sheet_provider_cloud, provider.libraryId)
+        is SyncProvider.SnippetsCloud ->
+            provider.libraryId?.let { uiText(R.string.sync_sheet_provider_cloud, it) } ?: uiText(R.string.sync_provider_cloud)
         SyncProvider.ICloud -> uiText(R.string.sync_provider_icloud)
         null -> uiText(R.string.sync_sheet_provider_none)
     }
@@ -101,7 +102,8 @@ object SyncPresentation {
     /** Where a library goes when sync starts: `github.com/me/library (main)`. */
     fun destination(provider: SyncProvider): UiText = when (provider) {
         is SyncProvider.Git -> uiText(R.string.sync_destination_git, provider.location, provider.branch)
-        is SyncProvider.SnippetsCloud -> uiText(R.string.sync_destination_cloud, provider.libraryId)
+        is SyncProvider.SnippetsCloud ->
+            provider.libraryId?.let { uiText(R.string.sync_destination_cloud, it) } ?: uiText(R.string.sync_provider_cloud)
         SyncProvider.ICloud -> uiText(R.string.sync_provider_icloud)
     }
 
@@ -156,6 +158,7 @@ object SyncPresentation {
                 VaultWait.SecureConflict -> uiText(R.string.sync_sentence_waiting_conflict)
                 VaultWait.GitVaultNotSetUp -> uiText(R.string.sync_sentence_waiting_git_vault)
                 VaultWait.ICloudVaultNotLinked -> uiText(R.string.sync_sentence_waiting_icloud_vault)
+                VaultWait.CloudVaultUndecided -> uiText(R.string.sync_sentence_waiting_cloud_vault)
                 VaultWait.Other -> uiText(R.string.sync_sentence_waiting_other)
             }
             is SyncState.Halted -> haltSentence(state, status.provider)
@@ -316,6 +319,10 @@ object SyncPresentation {
         SyncStartIssue.ICloudNotLinked -> R.string.sync_start_icloud_not_linked
         SyncStartIssue.ICloudKeyRequired -> R.string.sync_start_icloud_key_required
         SyncStartIssue.ICloudKeyUnverified -> R.string.sync_start_icloud_key_unverified
+        SyncStartIssue.CloudNotConnected -> R.string.sync_start_cloud_not_connected
+        SyncStartIssue.CloudSignInRequired -> R.string.sync_start_cloud_sign_in
+        SyncStartIssue.CloudKeyRequired -> R.string.sync_start_cloud_key_required
+        SyncStartIssue.CloudSignInUnreadable -> R.string.sync_start_cloud_unreadable
         SyncStartIssue.SelectionUnreadable -> R.string.sync_start_selection_unreadable
         SyncStartIssue.Temporary -> R.string.sync_start_temporary
     }

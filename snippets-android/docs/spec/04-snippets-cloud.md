@@ -275,6 +275,25 @@ Order (`A:853-879`, `S:1221-1329`, `oR:1192-1233`):
 5. Erase in this order: library root key, bootstrap intents, tokens and journals, provider switch receipts, coordinates;
    set the provider back to its default; remove the marker last. Every step is idempotent and re-run on launch.
 
+Android refuses more than Swift does here, and has a way out that Swift lacks. It also refuses on an owner's device that
+has the key and no saved kit (`neverVerified`), whether a kit was made here or not: the device that let this one in may
+have left without saving one. And it refuses while the setup of any library it has used is unfinished
+(`library_setup_unfinished`). In all these cases this device may have the library's only key. Somebody who can no longer do what is asked for signs out all the same
+after confirming what is lost (`signOut(acceptsLoss = true)`).
+
+That includes a library that is gone: `not_found` from the server for its recovery envelope marks the refusal
+(`CloudAccountFailure.isLibraryGone`), because no later attempt can succeed. The server gives it to a member who was
+removed and for a library that was deleted. No other answer does: a lost connection, a `5xx`, `rate_limited` or an error
+without that code stays "recovery status unconfirmed", which cannot be overridden. 
+`forbidden` does not say that the library is gone. The server gives it to every request of an account that is not active
+and when its database refuses its own role something (`server/internal/postgres/store.go`), and the answer does not tell
+one from the other or say for how long. It is marked as `CloudAccountFailure.isAccountRefused`, and the user may leave
+after confirming, also with a saved kit. Revoking works for such an account: neither `DELETE /v2/session` nor
+`POST /v2/auth/revoke` looks at whether it is active.
+
+A kit that another device has replaced opens nothing any more. Once the server has said so, it counts neither as unsaved
+nor as a reason to stay with the library; before another library is chosen the server is asked again at that moment.
+
 Sign-out never deletes remote data (`docs/android/provider-switching.md:315-327`). The sign-out confirmation adds "You'll
 need your account key to sign in again." (`F:44`).
 
@@ -291,6 +310,12 @@ After a grant (`S:3226-3328`, `oH:228-287`, `S:170-180`):
 5. None at all: `POST /v2/spaces` with `Idempotency-Key: 7b28d156-77fd-4f7f-bdf3-234f7d97ac91` (a fixed constant in both
    clients, `S:3300`, `oH:774`); the result must be writable.
 6. Always re-read `GET /v2/spaces/{id}` and require the same instance, id, binding and a writable role before committing.
+7. A device keeps one key, so changing the library drops the one it had. Android has one guard for signing out,
+   another library and another account: while an owner has the key and no saved kit (`recovery_kit_not_saved`), the user
+   has to confirm the loss (`CloudLibraryChooser.acceptsLoss`), for a new account before it is made. A kit that was
+   checked on this device counts without asking the server again. An upload whose answer never arrived does not count as
+   a kit and is no reason of its own to ask: it stays written down by library, and choosing the library again finishes
+   it. For a replacement of the kit that is the only thing that opens the library, if it had arrived.
 
 Coordinates persisted after commit: origin, `apiBase`, space UUID, server instance UUID, protocol major (`S:400-406`,
 defaults keys `S:475-479`). Old Android configuration schema 4 adds cursor, `scopeBinding`, `datasetGeneration`,
@@ -335,14 +360,20 @@ maximum-size blobs stay under the 16 MiB client ceiling.
   way -> `unreachable("feed_changed_during_response")`.
 - Result: records in server order, `cursor` opaque, `cursorKind = legacy`, `hasMore`, `isFullResync = fullSnapshot`. A
   full snapshot is a snapshot: never infer deletion from absence.
+- The engine follows `hasMore` without a limit, so the transport ends a feed that leads nowhere
+  (`unreachable("feed_stuck")`): a cursor it has seen in the same reading, more than ten empty pages in a row, more than
+  three restarts, or ten thousand pages. Swift checks nothing here.
 - `recordVersion` is the server string stored as its UTF-8 bytes in `SyncRecordVersion` (schema 1); old Kotlin's JSON form
   is `{"schemaVersion":1,"data":"<base64 of UTF-8>"}` (`T:722-729`, `oH:689-697`).
 
 ### 9.4 Push (per-record CAS)
 
-- Engine batch: 1-50 records; each blob at most 900,000 bytes and `rev` at most 256 UTF-8 bytes, else
-  `permanent("invalid_batch_size" | "record_too_large")` before any request (`T:159-164`).
-- Split into HTTP messages of 10. Each item sends `record {id, rev, deleted, blob}` (no `recordVersion` inside the record)
+- Each blob at most 900,000 bytes and `rev` at most 256 UTF-8 bytes, else `permanent("record_too_large")` before any
+  request (`T:159-164`). Swift's engine hands over 50 records at most and its transport refuses more. This engine hands
+  over everything that is pending in one call, so the transport takes any number and refuses only none.
+- Split into HTTP messages of 10. When one of them fails after others were stored, those are reported as accepted and the
+  rest is put off: with the server's own rejection, or with `rateLimited(5)` when there was no answer. The fetch of the
+  same round then shows what of the rest did arrive. When the first one fails, the call fails. Each item sends `record {id, rev, deleted, blob}` (no `recordVersion` inside the record)
   and `expectedRecordVersion`: the stored version string (32-2,048 bytes) or explicit `null` for a create.
 - `expectedScope` is the full pinned scope; the server checks it before any mutation.
 - `cursor_invalid` on a chunk: re-read the space, adopt feed rotation, resend that chunk once. `forbidden`: re-read the
@@ -755,7 +786,9 @@ parameters supplied by `:app`.
 18. UUID case: lowercase in every hash input, path and payload; Java's `UUID.toString()` is lowercase but parsed input may
     not be, so compare case-insensitively then re-emit.
 19. Clock dependence: invitation windows (`-30 s`, `+630 s`), challenge expiry (`<= 330 s`), token expiry and request
-    expiry all use wall-clock time; inject a clock for tests.
+    expiry all use wall-clock time; inject a clock for tests. A device whose clock is more than 30 s slow can neither
+    replace a kit nor approve a device, in Swift too. Android keeps the limits and says what is wrong: a time that is out
+    of range by its own clock and in range by the `Date` header of the answer is `device_clock_wrong`.
 20. Old Kotlin tolerances that are looser than Swift (token length, capability count, case-insensitive `Bearer`, error
     body `problem.code` fallback at `oA:489`) should not be carried over without a decision.
 
@@ -787,3 +820,33 @@ parameters supplied by `:app`.
 11. Not verified for this brief: the server's Go sources, `docs/android/testing-strategy.md` beyond its native sign-in
     section, the Apple app tests in `snippets-cross-platform-tests/`, `NativeCloudSignInDialog.kt` beyond its poll-delay
     function, and the macOS sheet.
+12. **Which vault do a library's secure snippets belong to?** Not decided, and it has to be before the provider is
+    offered to anybody. A Cloud library carries secure records as it carries the others, sealed once more under a vault
+    key that only the devices have. Nothing at the service names that vault (`kid`, salt) or brings its key to a new
+    device: an account sign-in, a device approval and the Recovery Kit all deliver the library key and nothing else.
+    - Swift refuses to make a vault only for Git (`snippets/Vault/SecureSnippetStore.swift:685`).
+      With Snippets Cloud it takes the vault of iCloud Keychain, or makes one. That works among Apple devices with one
+      Apple Account and nowhere else.
+    - What goes wrong elsewhere: a phone joins the library, makes its own vault, and its first secure snippet is the
+      library's second `kid`. Every device then stops with `vault_unreadable`, this one included
+      (`CloudCoordinatorTest.aSecondVaultStopsSyncAndTouchesNothing`). No text is lost, but no device can repair it alone.
+
+    *Recommendation:* as in Git (`docs/git-sync.md`, "Secure snippets: the library's vault"), the library owns its vault.
+    1. One versioned vault object per library at the service, beside the recovery envelope and written with the same
+       compare-and-swap: `kid`, salt and the vault key wrapped under the secret of the Recovery Kit, in the envelope format
+       `GitSyncVault` has already. It is created once (`If-None-Match: *`); a device that loses the race takes the other's.
+    2. The Recovery Kit then brings both keys. Making a new kit rewraps both in one request or neither, as "New Recovery
+       Code" does for Git.
+    3. Device approval hands the vault key over as well: a second sealed envelope to the same pairing key, offered only
+       after the approving device unlocked its vault, and optional, so that approval works on a device without the key.
+    4. The vault key is never wrapped under the library key or anything else a device stores, and never sent without a
+       vault unlock.
+    5. A device that already has a vault in use publishes it when the library has none. When the library has another, the
+       device re-seals its records into the library's vault (`resealVault`) after asking, and never re-points a vault.
+    This needs a server endpoint, an additive one, and the same change on Apple and Linux; it cannot be done on Android
+    alone.
+
+    *Until then, on Android:* `VaultProviderPolicy.isLibraryVaultUndecided` is true while Snippets Cloud is the provider, on
+    or off. A device with a vault goes on with it. One without makes none (`LibraryVaultUndecided`): its ordinary snippets
+    sync, and secure ones from other devices wait (`WaitingForVault`) without being dropped or overwritten.
+13. Pairing: the check of the library's public key needs an owner decision.

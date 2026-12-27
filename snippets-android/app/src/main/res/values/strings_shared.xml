@@ -5,8 +5,6 @@
     <string name="action_undo">Undo</string>
 
     <!-- A screen that is still being built -->
-    <string name="placeholder_title">Not Available Yet</string>
-    <string name="placeholder_message">This part of Snippets is still being built. Everything you save stays on this device.</string>
 
     <!-- Time (components.md §1.1) -->
     <string name="time_yesterday">Yesterday</string>

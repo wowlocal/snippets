@@ -1,0 +1,36 @@
+{
+  "format": "snippets-swift-interop/C01-cloud-codecs/v1",
+  "generator": {
+    "tool": "swift-interop",
+    "swift": "Apple Swift version 6.4.4 (swiftlang-6.4.4.3.6 clang-2100.5.3.3)",
+    "source": "unmodified snippets/Core (+ GitSyncKeyStore, SyncKeyStore)"
+  },
+  "direction": "open",
+  "pins": "LibraryKeyBootstrap.seal, createRecoveryEnvelope and LibraryActionAuthorization.sign, with their own randomness",
+  "cases": [
+    {
+      "name": "pairing-envelope",
+      "kind": "pairing-envelope",
+      "pairingPayload": "{\"expiresAt\":1800000300,\"kind\":\"snippets-pairing\",\"nonce\":\"gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8\",\"pairingId\":\"30000000-0000-4000-8000-00000000000a\",\"recipientPublicKey\":\"BExjNuO4s953G2E6HHoXNINM1pwaT1_-yyQMY7wN2xV09olsXRTKROADd5HCMAMzJZpxuQHlJYV10QfluKxItCQ\",\"schemaVersion\":2,\"server\":\"https://sync.example\",\"spaceId\":\"01234567-89ab-cdef-0123-456789abcdef\"}",
+      "now": 1800000000,
+      "privateKeyHex": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+      "materialHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "envelope": "{\"nonce\":\"_VG0sxGu6FFv4J0k\",\"schemaVersion\":1,\"sealed\":\"Agla12g07HrPJ1ETBbq-Ex__ksBqiBgEemn6kB1xP_I0dUNNfQXD7AgMJeX7t6YFvR4RwNu3E-OVtc4kxuf0FqhfF1qsLH8PcDbzWGa9gQAOvmdkP1yfsZu2I7zkMW25u-SCsXl-zWQawDSKCpKvkm7sTaTFvkLjR8IaCjt50pOfxRiNXra6-MG-QXpFSDrxm_MqjYhu7aAJLdFdPFc2DHmY\",\"senderPublicKey\":\"BNZ1QjSo9pSvu3FDcQ9B96I3CU5XVYAvrC4pBROI3XucjDtKsgMShmH1mhZH2btiazwhAaFeeBvBw0AEVJY_tOY\"}"
+    },
+    {
+      "name": "recovery-kit",
+      "kind": "recovery-kit",
+      "payload": "{\"keyEpoch\":2,\"kind\":\"snippets-recovery\",\"schemaVersion\":1,\"secret\":\"4ALZjU4Z8v4GF6J39el2mBpf_JUgbAflonWJaVY4oqE\",\"server\":\"https://sync.example\",\"spaceId\":\"01234567-89ab-cdef-0123-456789abcdef\"}",
+      "code": "6ABP-VDLQ-DH3R-6BSZ-WK59-M4MY-VAPF-99EX-EBYA-R3PC-QYEY-UXT2-WLSS",
+      "materialHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "envelopeHex": "aa00c4997cf481d3b352c6f1f0bfa1472e16ee5095527e7e525cf353f0b898ebeefd061c2ea337d26d27890bd20f6cee94af016ddf24b02940e39633213701b764df3cf9a6b04c470eab943e1d5b52e2c96fd2639250876f184fe8774f18e11b3db9430c83b05efc693c368315772a3930e8a194add4ac542b265cd17467a1d458b6e114cdbabff489e46ffc3017c8a2823268ae4ee8d3de916b55f555b0b7bc9d6134806d1a011046f7ce26f174"
+    },
+    {
+      "name": "action-proof",
+      "kind": "action-proof",
+      "nonceHex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "signatureHex": "d4831f62de6224ccc9b9fd7751a21401c9f525fade81bb563ab031bde1c02e62a2f336322ab66ffb0f41e0f81e833da2705d2a716a5550f347a0d3be7061c001",
+      "publicKeyHex": "d54b77ca8469d4b3d2d090c4de4cf7becac3c646c95dd4e284706188c9dedc77"
+    }
+  ]
+}

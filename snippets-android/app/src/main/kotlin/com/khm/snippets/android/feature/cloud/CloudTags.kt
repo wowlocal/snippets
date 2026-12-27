@@ -1,0 +1,86 @@
+package com.khm.snippets.android.feature.cloud
+
+/** Test tags of the Snippets Cloud screens (screens-cloud.md). */
+object CloudTags {
+    const val AREA = "cloud"
+    const val SCREEN = "cloud.screen"
+    const val STAGE = "cloud.stage"
+    const val ROW_ACCOUNT = "cloud.row.account"
+    const val ROW_LIBRARY = "cloud.row.library"
+    const val ROW_STORAGE = "cloud.row.active-storage"
+    const val ROW_SYNC = "cloud.row.sync"
+    const val ROW_ON_DEVICE = "cloud.row.on-device"
+    const val ROW_ACCESS = "cloud.row.library-access"
+    const val ROW_KIT = "cloud.row.recovery-kit"
+
+    fun action(key: String): String = "cloud.action.$key"
+
+    const val SIGN_IN = "cloud.signin"
+    const val SIGN_IN_CREATE = "cloud.signin.create"
+    const val SIGN_IN_USE_KEY = "cloud.signin.use-key"
+    const val SIGN_IN_USE_DEVICE = "cloud.signin.use-device"
+    const val SIGN_IN_KEY_FIELD = "cloud.signin.key-field"
+    const val SIGN_IN_KEY_VISIBILITY = "cloud.signin.key-visibility"
+    const val SIGN_IN_SUBMIT = "cloud.signin.submit"
+    const val SIGN_IN_BACK = "cloud.signin.back"
+    const val SIGN_IN_RATE_LIMIT = "cloud.signin.rate-limit"
+    const val SIGN_IN_ERROR = "cloud.signin.error"
+    const val SIGN_IN_QR = "cloud.signin.qr"
+    const val SIGN_IN_CODE = "cloud.signin.code"
+    const val SIGN_IN_COUNTDOWN = "cloud.signin.countdown"
+    const val SIGN_IN_COPY = "cloud.signin.copy-request"
+    const val SIGN_IN_RESTART = "cloud.signin.restart"
+
+    const val UNLOCK = "cloud.unlock"
+    const val UNLOCK_DEVICE = "cloud.unlock.approved-device"
+    const val UNLOCK_SCAN = "cloud.unlock.scan"
+    const val UNLOCK_CODE = "cloud.unlock.enter-code"
+    const val UNLOCK_NEITHER = "cloud.unlock.neither"
+    const val DIALOG_NEITHER = "dialog.cloud-neither"
+
+    const val PAIR = "cloud.pair"
+    const val PAIR_QR = "cloud.pair.qr"
+    const val PAIR_CODE = "cloud.pair.code"
+    const val PAIR_COUNTDOWN = "cloud.pair.countdown"
+    const val PAIR_CHECK = "cloud.pair.check"
+    const val PAIR_CANCEL = "cloud.pair.cancel"
+    const val PAIR_COPY = "cloud.pair.copy-request"
+    const val PAIR_EXPIRED = "cloud.pair.expired"
+    const val PAIR_NEW = "cloud.pair.new-invitation"
+    const val PAIR_POLL_ERROR = "cloud.pair.poll-error"
+
+    const val KIT_ENTRY = "cloud.kit-entry"
+    const val KIT_ENTRY_FIELD = "cloud.kit-entry.field"
+    const val KIT_ENTRY_PROGRESS = "cloud.kit-entry.progress"
+    const val KIT_ENTRY_PASTE = "cloud.kit-entry.paste"
+    const val KIT_ENTRY_VISIBILITY = "cloud.kit-entry.visibility"
+    const val KIT_ENTRY_SCAN = "cloud.kit-entry.scan"
+    const val KIT_ENTRY_SUBMIT = "cloud.kit-entry.submit"
+
+    const val PASTE = "cloud.paste"
+    const val PASTE_FIELD = "cloud.paste.field"
+    const val PASTE_SUBMIT = "cloud.paste.submit"
+
+    const val DIALOG_APPROVE = "dialog.cloud-approve"
+    const val APPROVE_CODE = "cloud.approve.code"
+
+    const val KIT = "cloud.kit"
+    const val KIT_QR = "cloud.kit.qr"
+    const val KIT_SHARE = "cloud.kit.share"
+    const val KIT_LATER = "cloud.kit.save-later"
+    const val KIT_CHECK_FIELD = "cloud.kit.check-field"
+    const val KIT_CHECK_SUBMIT = "cloud.kit.check-submit"
+    const val KIT_SHOW_AGAIN = "cloud.kit.show-again"
+
+    const val ACCOUNT_KEY = "cloud.account-key"
+    const val DIALOG_INTERRUPTED = "dialog.cloud-interrupted"
+    const val DIALOG_UNVERIFIED = "dialog.cloud-unverified"
+    const val DIALOG_CHANGE_ACCOUNT = "dialog.cloud-change-account"
+    const val DIALOG_DISCONNECT = "dialog.cloud-disconnect"
+    const val DIALOG_DISCONNECT_ANYWAY = "dialog.cloud-disconnect-anyway"
+    const val DIALOG_RESET = "dialog.cloud-reset"
+    const val LIBRARY_CHOICE = "cloud.library-choice"
+
+    /** @param index Its place in the list: an id does not belong into a tag. */
+    fun library(index: Int): String = "cloud.library-choice.option.$index"
+}

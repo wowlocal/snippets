@@ -101,6 +101,7 @@ class CoreSync(
     val policy: VaultProviderPolicy = object : VaultProviderPolicy {
         private val known: VaultProviderPolicy? get() = if (selecting.isInitialized()) selecting.value.policy else null
         override val libraryOwnsVault: Boolean get() = known?.libraryOwnsVault ?: true
+        override val isLibraryVaultUndecided: Boolean get() = known?.isLibraryVaultUndecided ?: false
         override val syncIsEnabled: Boolean get() = known?.syncIsEnabled ?: true
         override fun holdSyncOff(): AutoCloseable? = known?.holdSyncOff()
     }

@@ -64,9 +64,14 @@ object SwiftVectors {
     }
 
     /** The cases of `<name>.json`. The file must exist: these vectors are part of the test suite. */
-    fun cases(name: String): List<Case> {
+    fun cases(name: String): List<Case> = read("sealed", name)
+
+    /** As [cases], of a file whose bytes differ per run because Swift drew its own randomness. */
+    fun openCases(name: String): List<Case> = read("open", name)
+
+    private fun read(folder: String, name: String): List<Case> {
         val file = "$name.json"
-        val stream = SwiftVectors::class.java.getResourceAsStream("/vectors/swift/sealed/$file")
+        val stream = SwiftVectors::class.java.getResourceAsStream("/vectors/swift/$folder/$file")
             ?: error("missing vector file $file; run tools/swift-interop/emit.sh")
         val root = stream.bufferedReader(Charsets.UTF_8).use { Json.parseToJsonElement(it.readText()) }.jsonObject
         return root.getValue("cases").jsonArray.map { Case(file, it.jsonObject) }

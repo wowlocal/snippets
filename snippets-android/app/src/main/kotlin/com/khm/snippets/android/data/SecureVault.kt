@@ -64,6 +64,12 @@ sealed interface VaultError {
 
     /** iCloud is the provider and this device was linked without a vault. */
     data object ICloudVaultSetupRequired : VaultError
+
+    /**
+     * Snippets Cloud is the provider and this device has no vault. It makes none, because nothing
+     * says which one the library uses (`docs/spec/04-snippets-cloud.md` §20).
+     */
+    data object CloudVaultUndecided : VaultError
     data object ScreenLockRequired : VaultError
 
     /** The prompt ended without approval (not a cancellation). */

@@ -249,6 +249,27 @@ class SecureSnippetStoreTest {
         assertEquals(emptyList(), c.keys.log)
     }
 
+    /** A library that may have a vault nobody has told this device about: none is made, and one that is here stays usable. */
+    @Test fun noVaultIsMadeWhileTheLibrarysIsUndecided() = withComponents("undecided") { c ->
+        val pending = assertNotNull(c.store.prepareVaultCreationIfNeeded())
+        c.policy.isLibraryVaultUndecided = true
+        assertFailsWith<SecureSnippetStore.Failure.LibraryVaultUndecided> { c.store.commitVaultCreation(pending) }
+        assertFailsWith<SecureSnippetStore.Failure.LibraryVaultUndecided> { c.store.prepareVaultCreationIfNeeded() }
+        assertFailsWith<SecureSnippetStore.Failure.LibraryVaultUndecided> { c.store.createVaultIfNeeded { true } }
+        assertFalse(c.scratch.vault.exists())
+        assertEquals(emptyList(), c.keys.log)
+
+        c.policy.isLibraryVaultUndecided = false
+        c.createVault()
+        c.policy.isLibraryVaultUndecided = true
+        assertNull(c.store.prepareVaultCreationIfNeeded())
+        c.keys.inner.delete(c.store.document!!.kid)
+        c.store.reload()
+        // Its recovery key still brings it back.
+        assertFailsWith<SecureSnippetStore.Failure.VaultKeyMissing> { c.store.prepareVaultCreationIfNeeded() }
+        assertEquals(SecureSnippetStore.KeyMissingRemediation.RECOVERY_KEY, c.store.status().keyMissingRemediation)
+    }
+
     /** A vault whose key is missing: the remedy depends on who owns the vault, and it is never a new vault. */
     @Test fun aVaultWithoutItsKeyIsNeverReplacedByANewOne() = withComponents("key-missing") { c ->
         c.createVault()

@@ -16,6 +16,8 @@ import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
 import com.khm.snippets.android.data.SyncSwitchPhase
 import com.khm.snippets.android.data.fake.FakeBackends
+import com.khm.snippets.android.data.fake.FakeSnippetsCloud
+import com.khm.snippets.android.feature.cloud.CloudMaintenance
 import com.khm.snippets.android.feature.shared.LibrarySyncUi
 import com.khm.snippets.android.feature.shared.ProviderSwitcher
 import com.khm.snippets.android.feature.shared.SwitchState
@@ -64,6 +66,7 @@ class SyncScreensTest {
         val effects = mutableListOf<SyncSettingsEffect>()
         val viewModel = SyncSettingsViewModel(
             sync, offer, if (SyncProviderKind.ICloud in offer) fakes.iCloud.state else null, fakes.library, switcher, time, overlays,
+            fakes.snippetsCloud.state.takeIf { SyncProviderKind.SnippetsCloud in offer },
         )
 
         init {
@@ -186,6 +189,19 @@ class SyncScreensTest {
     // endregion
 
     // region The chooser and the switch
+
+    /** Neither a row nor a way to sign out of something the build does not have, whatever is left from another one. */
+    @Test
+    fun snippetsCloudIsOnlyInABuildThatHasIt() = runTest {
+        for (isOffered in listOf(false, true)) {
+            val h = Harness(this, SyncOffer(hasICloud = true, hasSnippetsCloud = isOffered))
+            h.fakes.snippetsCloud.setState(FakeSnippetsCloud.ready())
+            h.viewModel.onEnabledChange(true)
+            advanceUntilIdle()
+            assertEquals(isOffered, SyncProviderKind.SnippetsCloud in h.state.options!!.map { it.kind })
+            assertEquals(CloudMaintenance.SignOut.takeIf { isOffered }, h.state.maintenance)
+        }
+    }
 
     @Test
     fun theChooserListsWhatTheBuildOffers() = runTest {

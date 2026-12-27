@@ -18,6 +18,13 @@ sealed interface AuthReason {
     data object GitReplaceKeys : AuthReason
     data object GitMoveSecureSnippets : AuthReason
 
+    /** @param code What the user has compared with the other device. */
+    data class CloudApproveDevice(val code: String) : AuthReason
+    data class CloudSignInDevice(val code: String) : AuthReason
+    data object CloudShowAccountKey : AuthReason
+    data object CloudRevealKit : AuthReason
+    data object CloudReplaceKit : AuthReason
+
     /** An action a provider has already phrased as a prompt title. */
     data class Other(val title: String) : AuthReason
 

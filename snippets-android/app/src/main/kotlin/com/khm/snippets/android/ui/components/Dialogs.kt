@@ -66,6 +66,8 @@ fun ConfirmDialog(
  * [ConfirmDialog] with structured content in place of paragraphs (the link review). The blocks
  * are separated like paragraphs, scroll when they are long, and are separate nodes for a screen
  * reader.
+ *
+ * @param confirmEnabled False until something in the content is chosen.
  */
 @Composable
 fun ConfirmDialog(
@@ -82,6 +84,7 @@ fun ConfirmDialog(
     warningIcon: Boolean = false,
     showsSecret: Boolean = false,
     mergeContent: Boolean = false,
+    confirmEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialog(
@@ -95,6 +98,7 @@ fun ConfirmDialog(
                         onClick = onConfirm,
                         modifier = Modifier.testTag(TestTags.DIALOG_CONFIRM),
                         level = ButtonLevel.Tertiary,
+                        enabled = confirmEnabled,
                         destructive = destructive,
                     )
                 }

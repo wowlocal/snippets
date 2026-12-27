@@ -234,7 +234,7 @@ class SyncCoordinator(
             }
             return Prepared(provider, locations, backend.open(locations))
         } catch (failure: IOException) {
-            throw SyncStartFailure(SyncStartIssue.TEMPORARY, failure)
+            throw failure.cause as? SyncStartFailure ?: SyncStartFailure(SyncStartIssue.TEMPORARY, failure)
         }
     }
 
