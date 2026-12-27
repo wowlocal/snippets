@@ -257,6 +257,26 @@ final class AndroidPhoneLinkViewControllerTests: XCTestCase {
         }
     }
 
+    func testTheSheetIsAsTallAsItsContentOnIPad() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPhone sheets have one height")
+        let link = ICloudPhoneLinkFake(.manual)
+        let sheet = try await present(link)
+        let view = try XCTUnwrap(sheet.controller.view)
+        let scroll = try XCTUnwrap(sheet.all.compactMap { $0 as? UIScrollView }.first)
+        var heights: [CGFloat] = []
+        for state in [ICloudPhoneLinkState.explain(.ready(hasSecureSnippets: true)), .showing(code), .linked] {
+            link.set(state)
+            await settle {
+                view.layoutIfNeeded()
+                return abs(scroll.adjustedContentInset.top + scroll.contentSize.height
+                    + scroll.adjustedContentInset.bottom - view.bounds.height) < 2
+            }
+            heights.append(view.bounds.height)
+        }
+        XCTAssertGreaterThan(heights[1], heights[0])
+        XCTAssertGreaterThan(heights[1], heights[2])
+    }
+
     // MARK: - Protection
 
     func testCopyHandsOutTheCodeOnlyWhileItShows() async throws {

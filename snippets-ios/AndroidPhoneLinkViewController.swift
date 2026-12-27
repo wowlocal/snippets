@@ -11,10 +11,12 @@ import UIKit
 final class AndroidPhoneLinkViewController: UIViewController {
     private enum Layout {
         static let margin: CGFloat = 24
+        static let topSpace: CGFloat = 8
         static let columnWidth: CGFloat = 560
         /// Beside the QR code, in landscape on an iPhone.
         static let wideColumnWidth: CGFloat = 760
-        static let sheetWidth: CGFloat = 540
+        /// On iPad. Holds the code in one line.
+        static let sheetWidth: CGFloat = 580
         static let qrSide: CGFloat = 220
     }
 
@@ -89,7 +91,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
             content.widthAnchor.constraint(
                 lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -2 * Layout.margin),
             columnWidth,
-            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: Layout.topSpace),
             content.bottomAnchor.constraint(
                 equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -Layout.margin),
         ])
@@ -133,13 +135,28 @@ final class AndroidPhoneLinkViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // On iPad the sheet is as tall as its content.
-        guard traitCollection.horizontalSizeClass == .regular,
-              traitCollection.verticalSizeClass == .regular else { return }
-        let height = ceil(scroll.contentSize.height + view.safeAreaInsets.top + view.safeAreaInsets.bottom)
-        guard scroll.contentSize.height > 0, abs(preferredContentSize.height - height) > 1 else { return }
-        preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
-        navigationController?.preferredContentSize = preferredContentSize
+        updateSheetHeight()
+    }
+
+    /// On iPad the sheet is as tall as its content. Its size class is compact, like an
+    /// iPhone's; there the preferred size changes nothing.
+    private func updateSheetHeight() {
+        guard traitCollection.userInterfaceIdiom == .pad, let navigationController,
+              !content.arrangedSubviews.isEmpty else { return }
+        // Two short lines on the way to the code: the sheet would shrink and grow again.
+        if case .publishing = link.state { return }
+        // Measured, because the scroll view learns its content's size only after this.
+        let column = CGSize(
+            width: min(Layout.sheetWidth - 2 * Layout.margin, Layout.columnWidth),
+            height: UIView.layoutFittingCompressedSize.height)
+        let measured = content.systemLayoutSizeFitting(
+            column, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let height = ceil(
+            view.safeAreaInsets.top + Layout.topSpace + measured.height + Layout.margin
+                + view.safeAreaInsets.bottom)
+        guard abs(navigationController.preferredContentSize.height - height) > 1 else { return }
+        // Not this controller's own: the navigation controller would add its bar to that.
+        navigationController.preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
     }
 
     private func finish() {
@@ -187,6 +204,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
         let isRecorded = traitCollection.sceneCaptureState == .active
         for view in secretViews { view.isHidden = isRecorded || !isActive }
         recordingLabel?.isHidden = !isRecorded
+        view.setNeedsLayout()
     }
 
     private func keepDisplayAwake(_ awake: Bool) {
@@ -426,6 +444,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
         guard case .showing(let code) = link.state else { return }
         copyCode(code.text)
         copiedLabel?.isHidden = false
+        view.setNeedsLayout()
         UIAccessibility.post(notification: .announcement, argument: copiedLabel?.text)
     }
 
