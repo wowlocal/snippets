@@ -646,6 +646,9 @@ nonisolated protocol SyncTransport: Sendable {
     /// Confirms that a transport-owned inbox cursor is now durable in Core's base. A
     /// stateless transport needs no work; CKSyncEngine uses it to compact only the
     /// generation prefix already applied and fsynced by the domain reducer.
+    ///
+    /// There is no default. A silent one was called instead of the CloudKit adapter's own
+    /// method, which was not `async`: in an async context Swift prefers the async overload.
     func acknowledgeFetched(through cursor: SyncCursor?) async throws
 
     /// Stops backend-owned work and returns only after it can no longer mutate local
@@ -716,6 +719,5 @@ nonisolated extension SyncTransport {
             throw SyncTransportFailure.remoteDataReset(detail: "unexpected dataset scope")
         }
     }
-    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     func shutdown() async {}
 }

@@ -545,4 +545,6 @@ private nonisolated final class ChangeCheckTransport: SyncTransport, @unchecked 
     func shutdown() async {
         with { if $0.runningChecks > 0 { $0.stoppedDuringCheck = true } }
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }

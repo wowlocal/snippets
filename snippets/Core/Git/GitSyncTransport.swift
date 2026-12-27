@@ -1566,6 +1566,9 @@ actor GitSyncTransport: SyncTransport {
             throw failure.transportFailure
         }
     }
+
+    /// Buffers nothing: the cursor in Core's base is all there is.
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 // MARK: - Layout

@@ -901,6 +901,10 @@ Every Core fetch reply derives both records and cursor from one frozen checkpoin
 cursor advances only through the contiguous published prefix, and ACK rejects any cursor that
 would cover a still-unpublished generation. A scheduler callback arriving while the reply is being
 returned therefore remains queued for the next fetch instead of being silently acknowledged.
+Core acknowledges at the end of a round, after the library, the journal and the base with its
+cursor are on disk, and not at all while a record is deferred, unreadable or in an unresolved
+conflict. Only then are the records removed from the encrypted inbox. A crash before that repeats
+them from the inbox, and the next fetch acknowledges the stored cursor again.
 
 Checkpoint schema 3 treats every established schema-1 watermark as suspect and requests a one-shot
 reconciliation. Before that repair the adapter retires the old CKSyncEngine, waits for its delegate

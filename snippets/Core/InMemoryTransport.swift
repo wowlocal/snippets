@@ -429,4 +429,6 @@ nonisolated final class InMemoryTransport: SyncTransport, @unchecked Sendable {
         guard let cursor, let value = Int(cursor.rawValue) else { return nil }
         return value
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }

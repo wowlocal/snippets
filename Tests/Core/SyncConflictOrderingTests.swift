@@ -101,6 +101,8 @@ struct SyncConflictOrderingTests {
                 },
                 cursor: cursor)
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     private struct RunResult {
