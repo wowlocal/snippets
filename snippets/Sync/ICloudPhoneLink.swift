@@ -105,7 +105,9 @@ struct ICloudPhoneLinkReport {
         case linked, expired, withdrawn, ownerDeclined
         case blocked(ICloudPhoneLinkBlocker)
         case failed(ICloudPhoneLinkFailure)
-        /// A file left by an earlier run was removed.
+        /// The file could not be removed. A later `cleanUp` tries again.
+        case notRemoved
+        /// A file left by an earlier attempt was removed.
         case cleanedUp
     }
 
@@ -114,6 +116,32 @@ struct ICloudPhoneLinkReport {
     var hasVault: Bool?
     var duration: TimeInterval = 0
     var error: (any Error)?
+
+    var event: DiagnosticEvent {
+        let (outcome, reason): (DiagnosticPhoneLinkOutcome, DiagnosticPhoneLinkReason?) = switch outcome {
+        case .linked: (.linked, nil)
+        case .expired: (.expired, nil)
+        case .withdrawn: (.withdrawn, nil)
+        case .ownerDeclined: (.ownerDeclined, nil)
+        case .notRemoved: (.notRemoved, nil)
+        case .cleanedUp: (.cleanedUp, nil)
+        case .blocked(.syncUnfinished): (.failed, .syncUnfinished)
+        case .blocked(.vaultKeyMissing): (.failed, .vaultKeyMissing)
+        case .blocked(.vaultUnreadable): (.failed, .vaultUnreadable)
+        case .failed(.offline): (.failed, .offline)
+        case .failed(.account): (.failed, .account)
+        case .failed(.storageFull): (.failed, .storageFull)
+        case .failed(.refused): (.failed, .refused)
+        case .failed(.keys): (.failed, .keys)
+        case .failed(.ownerCheckUnavailable): (.failed, .ownerCheckUnavailable)
+        case .failed(.replaced): (.failed, .replaced)
+        case .failed(.syncChanged): (.failed, .syncChanged)
+        }
+        return .phoneLink(DiagnosticPhoneLink(
+            outcome: outcome, reason: reason, codeShown: codeShown, hasVault: hasVault,
+            durationMilliseconds: Int64((duration * 1_000).rounded()),
+            failure: error.map { DiagnosticFailure(CloudKitLinkErrors.cause(of: $0) ?? $0) }))
+    }
 }
 
 struct ICloudPhoneLinkClock {
@@ -206,13 +234,15 @@ final class ICloudPhoneLink: ICloudPhoneLinking {
     private var zoneWork: Task<Void, Never>?
     private var zoneWorkCount = 0
     private var isCleaningUp = false
+    /// Said once until a removal succeeds, not at every round that tries again.
+    private var saidNotRemoved = false
 
     init(
         source: any ICloudPhoneLinkSource,
         publisher: any ICloudLinkPublishing,
         notes: ICloudPhoneLinkNotes,
         clock: ICloudPhoneLinkClock = .live,
-        report: @escaping (ICloudPhoneLinkReport) -> Void = { _ in }
+        report: @escaping (ICloudPhoneLinkReport) -> Void = { Diagnostics.record($0.event) }
     ) {
         self.source = source
         self.publisher = publisher
@@ -510,6 +540,17 @@ final class ICloudPhoneLink: ICloudPhoneLinking {
     }
 
     private func withdraw(_ account: SyncAccountIdentity) async -> Withdrawal {
+        let outcome = await removeFile(account)
+        if outcome != .unknown {
+            saidNotRemoved = false
+        } else if !saidNotRemoved {
+            saidNotRemoved = true
+            report(ICloudPhoneLinkReport(outcome: .notRemoved))
+        }
+        return outcome
+    }
+
+    private func removeFile(_ account: SyncAccountIdentity) async -> Withdrawal {
         var removedOurs = false
         // Again when a file changed between looking and emptying. A phone and a few devices
         // do not change it more often than this; if they do, the note stays.
