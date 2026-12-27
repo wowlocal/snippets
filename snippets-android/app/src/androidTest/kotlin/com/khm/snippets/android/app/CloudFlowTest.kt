@@ -7,7 +7,6 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,7 +69,7 @@ import java.util.concurrent.TimeUnit
 class CloudFlowTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val app = AppHarness(rule)
+    private val app = AppHarness(rule).apply { hasKeyboard = false }
     private val cloud get() = app.container.fakes.snippetsCloud
     private val withCloud = SyncOffer(hasICloud = false, hasSnippetsCloud = true)
 
@@ -100,10 +99,6 @@ class CloudFlowTest {
     private fun type(tag: String, text: String) {
         app.waitFor(tag)
         rule.onNodeWithTag(tag).performTextReplacement(text)
-        // It would cover what comes next, in a window of its own that the test cannot see through.
-        val view = (rule.onNodeWithTag(tag).fetchSemanticsNode().root as ViewRootForTest).view
-        rule.runOnIdle { view.context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0) }
-        rule.waitForIdle()
     }
 
     private fun waitForError(tag: String) = app.waitFor(hasTestTag(tag) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))

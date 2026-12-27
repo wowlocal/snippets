@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -28,6 +30,7 @@ import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.platform.QrScanner
 import com.khm.snippets.android.ui.components.TestTags
+import kotlinx.coroutines.awaitCancellation
 
 /**
  * Runs the whole app UI ([SnippetsApp]) on a fresh [AppContainer] per test. The window size and
@@ -45,6 +48,12 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
 
     /** Stands in for the on-screen keyboard's controller. */
     var keyboard: SoftwareKeyboardController? by mutableStateOf(null)
+
+    /**
+     * False keeps the device's keyboard away. It moves the screen when it comes and goes, which the test clock knows
+     * nothing of: a click is then sent to where the button was, and hits nothing.
+     */
+    var hasKeyboard = true
 
     /** False starts as with a hardware keyboard in use. The device keeps the mode of the test before. */
     var isTouch = true
@@ -66,11 +75,12 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
         }
     }
 
+    @OptIn(ExperimentalComposeUiApi::class)
     @Composable
     fun App() {
         DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale)) {
             CompositionLocalProvider(LocalSoftwareKeyboardController provides (keyboard ?: LocalSoftwareKeyboardController.current)) {
-                SnippetsApp(container)
+                if (hasKeyboard) SnippetsApp(container) else InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { SnippetsApp(container) }
             }
         }
     }
