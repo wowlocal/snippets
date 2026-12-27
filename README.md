@@ -13,7 +13,7 @@ saved information through the CLI, with your approval required before a secret i
 
 Built around the Mac, with a keyboard-oriented iPad workspace and an iPhone companion,
 Snippets works locally without an account. The native Apple apps share optional
-end-to-end encrypted iCloud sync. A native Android client and an alternative
+end-to-end encrypted iCloud sync. A native Android app in beta and an alternative
 sync service are also implemented in this repository; see their [current status](#android-and-snippets-cloud).
 
 A native Rust + GTK desktop port for **Omarchy / Linux** is in development in
@@ -29,7 +29,7 @@ Python is not required to build, install or run the Linux application.
 <p align="center">
   <a href="#get-started"><img src="https://img.shields.io/badge/macOS-14.0%2B-6D5EF5?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="macOS 14.0 or later"></a>
   <a href="#ipad-workspace-and-iphone-companion"><img src="https://img.shields.io/badge/iPad_%26_iPhone-26.0%2B-4C77E8?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="iOS and iPadOS 26.0 or later"></a>
-  <a href="#android-and-snippets-cloud"><img src="https://img.shields.io/badge/Android-source_preview-34A87C?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android source preview"></a>
+  <a href="#android-and-snippets-cloud"><img src="https://img.shields.io/badge/Android_beta-9%2B-34A87C?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 9 or later, beta"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-A78BFA?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -84,22 +84,22 @@ authenticated copy, and small edits available when you are away from your desk.
 
 ## At a glance
 
-| Capability | Mac | iPad / iPhone | Android source preview |
+| Capability | Mac | iPad / iPhone | Android beta |
 |---|---|---|---|
 | Local library, editing, search, tags, and pins | Yes | Yes | Yes |
 | Use information in another app | Global expansion and paste picker | Copy and system sharing | Copy, sharing, and **Insert Snippet** text action |
-| Secure bodies with authenticated access | Vault, protected editor, Secure Paste | Vault, protected editor, expiring secure copy | Secure records preserved, opening them not yet supported |
-| Date, time, and clipboard placeholders | Yes | Yes, resolved on copy | Not yet |
-| Encrypted iCloud sync | Opt-in | Opt-in | Not available |
-| Sync through your own Git repository (GitHub, GitLab, Gitea, GitVerse), encrypted or as plain-text Markdown | Opt-in; HTTPS token or SSH with your ssh-agent | Opt-in; HTTPS token or SSH with a per-device key | Not yet |
+| Secure bodies with authenticated access | Vault, protected editor, Secure Paste | Vault, protected editor, expiring secure copy | Vault, protected editor, expiring secure copy |
+| Date, time, and clipboard placeholders | Yes | Yes, resolved on copy | Yes, resolved on copy |
+| Encrypted iCloud sync | Opt-in | Opt-in | Opt-in; linked with a code from an Apple device |
+| Sync through your own Git repository (GitHub, GitLab, Gitea, GitVerse), encrypted or as plain-text Markdown | Opt-in; HTTPS token or SSH with your ssh-agent | Opt-in; HTTPS token or SSH with a per-device key | Opt-in; HTTPS token or SSH with a per-device key |
 | Encrypted clipboard history | Opt-in | — | — |
-| JSON / Raycast import and encrypted library backups | Yes | Yes | Not yet |
+| JSON / Raycast import and encrypted library backups | Yes | Yes | Yes |
 | CLI for scripts and agents | Bundled | — | — |
 | Snippets Cloud sync | Internal opt-in build | Internal opt-in build | Internal opt-in build |
 
 The detailed library, vault, transfer, and placeholder features below describe the
-Apple apps unless a platform is named explicitly. Android's implemented scope and
-remaining work are [documented separately](docs/android/IMPLEMENTATION.md).
+Apple apps unless a platform is named explicitly. The Android app is
+[documented separately](snippets-android/README.md).
 
 ## Get started
 
@@ -603,21 +603,20 @@ shows essentials first; hold Option for the full reference.
 
 ## Android and Snippets Cloud
 
-**Implemented in source, with a deliberately limited default rollout.** Normal Apple
-builds use the existing opt-in iCloud path. Android defaults to a local-only library.
-Snippets Cloud account and sync controls require explicit internal build configuration;
-the hosted service is not publicly launched.
+The Android app is a beta. Its signed APK is among the
+[releases](https://github.com/wowlocal/snippets/releases) as **Snippets for Android**;
+the source is in [`snippets-android/`](snippets-android/README.md), in Kotlin and Compose.
 
-The native Kotlin/Compose Android app supports phone and tablet layouts, a library
-and editor, search, multi-tag filtering, pins, copying, and sharing. Android's
-**Insert Snippet** text action can replace selected text in a compatible app or copy
-when the selection is read-only. Its local store uses device-bound AES-256-GCM encryption
-with Android Keystore protection and excludes app data from Android backup and transfer.
+It has the library, the editor, secure snippets, encrypted backups, and the **Insert
+Snippet** text action, which replaces selected text in a compatible app or copies when the
+selection is read-only. It syncs with an existing iCloud library or through your own Git
+repository. For iCloud you sign in on Apple's web page and enter a one-time code from a
+Mac, iPhone or iPad that already syncs; accounts with Advanced Data Protection cannot be
+used. There is no system-wide keyword expansion, custom keyboard or Accessibility service.
 
-Android preserves encrypted secure records across sync but cannot yet open their
-bodies. It has no system-wide keyword expansion, custom keyboard, or Accessibility
-service. Background sync scheduling, broader device validation, and production delivery
-work remain; see [implementation status](docs/android/IMPLEMENTATION.md).
+**Snippets Cloud** is implemented in source and switched off in every normal build. Its
+account and sync controls require explicit internal build configuration; the hosted service
+is not publicly launched.
 
 The alternative **Snippets Cloud** implementation includes:
 
@@ -633,8 +632,8 @@ The alternative **Snippets Cloud** implementation includes:
 - An open [HTTP protocol](api/snippets-sync-v2.yaml) and cross-platform compatibility tests.
 
 Self-hosted builds pin their own service origin; a runtime Custom Server picker is not
-currently a shipped feature. Start with the [Android overview](docs/android/README.md),
-[implementation guide](docs/android/IMPLEMENTATION.md), and [server documentation](server/README.md).
+currently a shipped feature. Start with the [implementation
+guide](docs/android/IMPLEMENTATION.md) and [server documentation](server/README.md).
 
 ## Building and contributing
 
@@ -642,12 +641,12 @@ currently a shipped feature. Start with the [Android overview](docs/android/READ
 |---|---|---|
 | Mac | macOS 14.0 (Sonoma); iCloud sync needs macOS 15, Git sync works on 14 | AppKit |
 | iPhone and iPad | iOS / iPadOS 26.0 | UIKit, one universal app |
-| Android source preview | Android 9 / API 28 | Kotlin and Compose |
+| Android beta | Android 9 / API 28 | Kotlin and Compose |
 
 Open `Snippets.xcodeproj` in Xcode, select **Snippets** or **Snippets iOS**, choose a
 destination, and build. iOS requires an Xcode version with the iOS 26 SDK. The iOS
 target is a native universal app, not Catalyst or a wrapper around the Mac app.
-Android toolchain setup is covered in the [implementation guide](docs/android/IMPLEMENTATION.md).
+Android toolchain setup is covered in the [Android README](snippets-android/README.md).
 
 For a paired iPhone or iPad, the install helper builds Release, validates the signed
 artifact and provisioning profile, installs in place, and launches without removing data:

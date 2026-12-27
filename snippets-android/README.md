@@ -45,6 +45,19 @@ both, no account, no server and no screen of it exists.
 A build type with iCloud or Snippets Cloud contains Google's code scanner (what it sends:
 `docs/spec/05-icloud.md` §9). `snippets.scanner=false` leaves it out; codes are then pasted or typed.
 
+## Release
+
+Raise `versionCode` and `versionName`, write `release-notes/<version>.md`, merge into `main`, then on
+the machine that holds the signing key:
+
+```sh
+../scripts/release-android.sh --build      # signed APK in ~/.local/share/snippets/releases/android
+../scripts/release-android.sh --publish    # tag android/v<version> and a GitHub pre-release
+```
+
+Try that APK before you publish it: only there R8 has run (`docs/PLAN.md`, "Before each release").
+An installed app takes updates signed with the same key only, so a lost key ends its updates.
+
 ## Devices
 
 Use the dedicated emulator `emulator-5556` (AVD `snippets-api35`, API 35, 192 MB app heap) and

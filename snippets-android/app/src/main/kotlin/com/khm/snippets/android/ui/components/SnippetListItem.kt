@@ -1,8 +1,15 @@
 package com.khm.snippets.android.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,15 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,9 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
@@ -55,18 +64,32 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Test tag of the swipe background, with `.edit` or `.pin` while that side is revealed. */
 const val SWIPE_BACKGROUND_TAG = "library.row.swipe"
+
+/** What a swipe of a row does when the finger leaves it. */
+internal enum class RowSwipe { None, Edit, TogglePin }
+
+/**
+ * The action of a swipe let go at [offset] with [velocity], both positive towards the end: a fast one goes
+ * where it was going, a slow one counts when it came [threshold] of the way. Back towards the start is no action.
+ */
+internal fun rowSwipeAt(offset: Float, velocity: Float, threshold: Float, fast: Float): RowSwipe = when {
+    offset > 0f && (velocity >= fast || velocity > -fast && offset >= threshold) -> RowSwipe.Edit
+    offset < 0f && (velocity <= -fast || velocity < fast && offset <= -threshold) -> RowSwipe.TogglePin
+    else -> RowSwipe.None
+}
 
 /**
  * The row's swipe container (components.md §1.4): right commits Edit, left commits Pin or Unpin,
  * and the row always returns. Delete is never reachable by a swipe.
  *
- * The action commits on release past 40 % of the row width. Crossing that point arms the action
- * (icon scales, haptic), moving back disarms it. Swipes are off while touch exploration is on;
- * pass `enabled = false` in two-pane layouts.
+ * The action commits past 40 % of the row width, in the moment the finger leaves the row, which returns meanwhile:
+ * `SwipeToDismissBox` reports only when the row has reached the far side, and the editor would wait for that.
+ * Crossing that point arms the action (icon scales, haptic), moving back disarms it. Swipes are off while touch
+ * exploration is on; pass `enabled = false` in two-pane layouts.
  *
  * @param pinned Chooses the left action's label, `Pin` or `Unpin`.
  */
@@ -79,63 +102,60 @@ fun SnippetRowSwipeBox(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val threshold = Dimens.rowSwipeThresholdFraction
-    // Not saveable: a row that comes back never restores a half-finished swipe.
-    val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { it * threshold } }
-    val scope = rememberCoroutineScope()
     val haptics = rememberSnippetsHaptics()
     val touchExploration = rememberTouchExplorationEnabled()
     val reducedMotion = SnippetsTheme.reducedMotion
+    val fast = with(LocalDensity.current) { FAST_SWIPE.toPx() }
+    val scope = rememberCoroutineScope()
     val currentOnEdit by rememberUpdatedState(onEdit)
     val currentOnTogglePin by rememberUpdatedState(onTogglePin)
 
+    // Not saveable: a row that comes back never restores a half-finished swipe.
+    var offset by remember { mutableFloatStateOf(0f) }
     var widthPx by remember { mutableIntStateOf(0) }
-    var returning by remember { mutableStateOf(false) }
-    val armed by remember {
-        derivedStateOf {
-            val direction = state.dismissDirection
-            if (widthPx == 0 || direction == SwipeToDismissBoxValue.Settled) {
-                SwipeToDismissBoxValue.Settled
-            } else if (abs(state.requireOffset()) >= widthPx * threshold) {
-                direction
-            } else {
-                SwipeToDismissBoxValue.Settled
-            }
+    var isHeld by remember { mutableStateOf(false) }
+    var wayBack by remember { mutableStateOf<Job?>(null) }
+    val side by remember { derivedStateOf { rowSwipeAt(offset, 0f, threshold = 0f, fast = Float.MAX_VALUE) } }
+    val isArmed by remember {
+        derivedStateOf { widthPx > 0 && rowSwipeAt(offset, 0f, widthPx * Dimens.rowSwipeThresholdFraction, Float.MAX_VALUE) != RowSwipe.None }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { isArmed }.drop(1).collect { armed ->
+            // On its way back the row crosses the point too.
+            if (isHeld) haptics.perform(if (armed) SnippetsHaptic.SwipeArmed else SnippetsHaptic.SwipeDisarmed)
         }
     }
-    LaunchedEffect(state) {
-        snapshotFlow { armed }.drop(1).collect { value ->
-            if (returning) return@collect
-            haptics.perform(
-                if (value == SwipeToDismissBoxValue.Settled) SnippetsHaptic.SwipeDisarmed else SnippetsHaptic.SwipeArmed,
-            )
-        }
-    }
-    // Stable: SwipeToDismissBox calls it again whenever its identity changes while dismissed.
-    val onDismiss = remember(state, scope) {
-        val commit: (SwipeToDismissBoxValue) -> Unit = { direction ->
-            when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> currentOnEdit()
-                SwipeToDismissBoxValue.EndToStart -> currentOnTogglePin()
-                SwipeToDismissBoxValue.Settled -> Unit
-            }
-            scope.launch {
-                returning = true
-                try {
-                    state.reset()
-                } finally {
-                    returning = false
-                }
-            }
-        }
-        commit
-    }
-    SwipeToDismissBox(
-        state = state,
-        backgroundContent = {
-            val isArmed = armed != SwipeToDismissBoxValue.Settled
-            when (state.dismissDirection) {
-                SwipeToDismissBoxValue.StartToEnd -> SwipeBackground(
+    Box(
+        modifier = modifier
+            .onSizeChanged { widthPx = it.width }
+            .draggable(
+                state = rememberDraggableState { delta -> offset = (offset + delta).coerceIn(-widthPx.toFloat(), widthPx.toFloat()) },
+                orientation = Orientation.Horizontal,
+                enabled = enabled && !touchExploration,
+                reverseDirection = LocalLayoutDirection.current == LayoutDirection.Rtl,
+                onDragStarted = {
+                    wayBack?.cancel()
+                    isHeld = true
+                },
+                onDragStopped = { velocity ->
+                    isHeld = false
+                    val swipe = rowSwipeAt(offset, velocity, widthPx * Dimens.rowSwipeThresholdFraction, fast)
+                    // Not in the scope of the drag: that ends with the row's gestures, and the row would stay where it is.
+                    wayBack = scope.launch {
+                        animate(offset, 0f, animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMedium)) { value, _ -> offset = value }
+                    }
+                    when (swipe) {
+                        RowSwipe.Edit -> currentOnEdit()
+                        RowSwipe.TogglePin -> currentOnTogglePin()
+                        RowSwipe.None -> Unit
+                    }
+                },
+            ),
+        propagateMinConstraints = true,
+    ) {
+        Box(Modifier.matchParentSize()) {
+            when (side) {
+                RowSwipe.Edit -> SwipeBackground(
                     icon = SnippetsIcon.Edit,
                     label = stringResource(R.string.action_edit),
                     container = MaterialTheme.colorScheme.primaryContainer,
@@ -145,7 +165,7 @@ fun SnippetRowSwipeBox(
                     scaleWhenArmed = !reducedMotion,
                     tag = "$SWIPE_BACKGROUND_TAG.edit",
                 )
-                SwipeToDismissBoxValue.EndToStart -> SwipeBackground(
+                RowSwipe.TogglePin -> SwipeBackground(
                     icon = SnippetsIcon.PushPin,
                     label = stringResource(if (pinned) R.string.action_unpin else R.string.action_pin),
                     container = MaterialTheme.colorScheme.secondaryContainer,
@@ -155,16 +175,15 @@ fun SnippetRowSwipeBox(
                     scaleWhenArmed = !reducedMotion,
                     tag = "$SWIPE_BACKGROUND_TAG.pin",
                 )
-                SwipeToDismissBoxValue.Settled -> Unit
+                RowSwipe.None -> Unit
             }
-        },
-        modifier = modifier.onSizeChanged { widthPx = it.width },
-        gesturesEnabled = enabled && !touchExploration,
-        onDismiss = onDismiss,
-    ) {
-        content()
+        }
+        Box(Modifier.offset { IntOffset(offset.roundToInt(), 0) }, propagateMinConstraints = true) { content() }
     }
 }
+
+/** From this speed a second on a swipe goes where it was going, however short it is; the value of `SwipeToDismissBox`. */
+private val FAST_SWIPE = 125.dp
 
 @Composable
 private fun SwipeBackground(

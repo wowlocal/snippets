@@ -59,6 +59,8 @@ import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.nav.TwoPaneSceneStrategy
 import com.khm.snippets.android.nav.WindowLayout
+import com.khm.snippets.android.nav.backSwipe
+import com.khm.snippets.android.nav.screenEdgeDecorator
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
 import com.khm.snippets.android.ui.theme.SnippetsTheme
@@ -84,10 +86,12 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
             rememberViewModelStoreNavEntryDecorator(),
+            remember(layout.isTwoPane) { screenEdgeDecorator(layout.isTwoPane) },
         ),
         sceneStrategies = listOf(OverlaySceneStrategy(), twoPane, SinglePaneSceneStrategy()),
         transitionSpec = { sharedAxis(forward = true, slidePx, reducedMotion) },
         popTransitionSpec = { sharedAxis(forward = false, slidePx, reducedMotion) },
+        predictivePopTransitionSpec = { edge -> backSwipe(edge, reducedMotion) },
         entryProvider = entryProvider {
             entry<LibraryRoute>(metadata = Panes.list(width = { it.listPaneWidth }, placeholder = { EditorEmptyPane() })) {
                 LibraryDestination(container, navigator, layout, launch)
