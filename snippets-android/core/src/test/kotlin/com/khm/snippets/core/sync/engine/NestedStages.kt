@@ -1,6 +1,7 @@
 package com.khm.snippets.core.sync.engine
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * How far an earlier version came with a copy that it had frozen with the losing version inside. Copied into the
@@ -78,7 +79,8 @@ internal fun nestedStates(): JsonObject {
     for (trigger in ResetTrigger.entries) for (stage in NestedStage.entries) engineTest(seconds = 120) {
         val world = NestedCopyWorld(this, MakeUserDevice.OVER_FILES)
         world.reach(stage, trigger)
-        states["$trigger $stage"] = writtenState(world.sender, world.backend.memory)
+        val ids = mapOf("copy" to JsonPrimitive(world.copy.toString()), "second" to JsonPrimitive(world.second.toString()))
+        states["$trigger $stage"] = JsonObject(writtenState(world.sender, world.backend.memory) + ids)
     }
     return JsonObject(states)
 }

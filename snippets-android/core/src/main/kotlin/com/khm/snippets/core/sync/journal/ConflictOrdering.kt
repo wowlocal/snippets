@@ -44,7 +44,7 @@ internal fun JournalDraft.stage(source: SyncEnvelope, conflictCopies: List<SyncE
         // The carrier stays when both describe one body. Swift forgets it, and the journal
         // cannot be read back until the next reconcile finds the carrier again.
         val carrier = additions[provenance.fingerprint]?.carrierValue
-        additions[provenance.fingerprint] = ConflictRequirement(copy.id, provenance.fingerprint, carrier, snapshot = frozenCopy(copy))
+        additions[provenance.fingerprint] = ConflictRequirement(copy.id, provenance.fingerprint, carrier, snapshot = copy)
     }
     if (additions.isEmpty()) return
 
@@ -86,29 +86,27 @@ internal fun JournalDraft.stage(source: SyncEnvelope, conflictCopies: List<SyncE
 }
 
 /**
- * [copy] as it is frozen and sent: without the losing versions of a conflict of its own that its
- * own edge has. That one holds the text, publishes it as a record, and until then [copy] is kept
- * back ([pendingEnvelopes]). A losing version that no edge has stays where it is.
+ * Takes the losing versions of a conflict of their own out of the frozen copies, as far as the copy's
+ * own edge has them. That one holds the text, in this same journal, and publishes it as a record; until
+ * then the copy is kept back ([pendingEnvelopes]). Every reading of the library ends here, so nothing is
+ * sent before. A losing version that no edge has stays in the copy, which then takes the text along.
  *
- * Swift freezes the copy with them. A device whose vault is locked then waits with a first version
- * of its own, and later puts that over whatever the copy has become since.
- */
-internal fun JournalDraft.frozenCopy(copy: SyncEnvelope): SyncEnvelope {
-    if (!ConflictCopies.hasUnresolvedContentConflict(copy)) return copy
-    val held = dependencies[copy.id]?.requirements?.values?.mapTo(HashSet()) { it.carrierKey } ?: return copy
-    return if (copy.x.keys.none { it in held }) copy else copy.copy(x = copy.x - held)
-}
-
-/**
- * Takes the losing versions out of copies that were frozen with them: by an earlier build, or
- * when their own edge was not there yet. Not once the copy was offered: those bytes may be on the
- * backend, and are sent again exactly.
+ * Swift sends the copy with them. A device whose vault is locked then waits with a first version of
+ * its own, and later puts that over whatever the copy has become since.
+ *
+ * Not once the copy was offered, by an earlier build of this app: those bytes may be on the backend, and
+ * are sent again exactly.
  */
 private fun JournalDraft.cleanFrozenCopies() {
     for ((sourceId, dependency) in dependencies.toList()) {
         val requirements = dependency.requirements.mapValues { (_, requirement) ->
-            if (requirement.snapshot == null || requirement.offered != null || requirement.isAccepted) requirement
-            else frozenCopy(requirement.snapshot).let { if (it === requirement.snapshot) requirement else requirement.with(snapshot = it) }
+            val copy = requirement.snapshot
+            val held = dependencies[requirement.copyId]?.requirements?.values?.mapTo(HashSet()) { it.carrierKey }
+            if (copy == null || held == null || requirement.offered != null || requirement.isAccepted || copy.x.keys.none { it in held }) {
+                requirement
+            } else {
+                requirement.with(snapshot = copy.copy(x = copy.x - held))
+            }
         }
         if (requirements.any { (key, value) -> value !== dependency.requirements[key] }) put(sourceId, dependency.with(requirements = requirements))
     }

@@ -108,7 +108,7 @@ abstract class NestedCopyHistories internal constructor(private val makeDevice: 
         world.assertEnd("other", "typed there", "typed here", withPeer = false)
     }
 
-    @Test fun deletingTheLosingVersionReleasesThePair() = afterEveryReset { world ->
+    @Test fun aDeletedLosingVersionStaysDeletedAndThePairGoesOut() = afterEveryReset { world ->
         refusing(world)
         world.settled(world.engine)
         world.later()

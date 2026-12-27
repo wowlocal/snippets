@@ -236,7 +236,7 @@ internal fun SyncJournal.pendingEnvelopes(confirmed: SyncBase): List<SyncEnvelop
             if (offered != null && !sameVersion(offered.envelope, confirmed.envelope(requirement.copyId))) {
                 pending[requirement.copyId] = offered.envelope
             } else if (!requirement.isAccepted && requirement.snapshot != null && !requirement.isTooLargeToSend &&
-                !waitsForItsOwnConflict(requirement.copyId, requirement.snapshot)
+                !waitsForItsOwnConflict(requirement.copyId)
             ) {
                 pending[requirement.copyId] = requirement.snapshot
             }
@@ -258,12 +258,11 @@ internal fun SyncJournal.pendingEnvelopes(confirmed: SyncBase): List<SyncEnvelop
 }
 
 /**
- * Whether a losing version that [frozenCopy] took out of the copy [id] is not on the backend yet.
+ * Whether a sealed losing version that was taken out of the frozen copy [id] is not on the backend yet.
  * It goes first, as in every conflict. Plain copies of one another keep Swift's order.
  */
-private fun SyncJournal.waitsForItsOwnConflict(id: UUID, snapshot: SyncEnvelope): Boolean =
-    conflictDependencies[id]?.requirements?.values.orEmpty()
-        .any { it.carrierValue != null && !it.isAccepted && it.carrierKey !in snapshot.x }
+private fun SyncJournal.waitsForItsOwnConflict(id: UUID): Boolean =
+    conflictDependencies[id]?.requirements?.values.orEmpty().any { it.carrierValue != null && !it.isAccepted }
 
 /** What to publish as the source once every copy is accepted, or `null` while its carriers are still there. */
 private fun SyncJournal.sourceRelease(

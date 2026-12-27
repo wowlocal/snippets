@@ -413,9 +413,10 @@ class SyncJournal private constructor(
      * snapshot goes first; Swift offers one of the two, whichever its dictionary yields.
      * If that other conflict is sealed inside the copy, its losing version goes before both, and
      * the frozen snapshot goes without it. (Swift sends the copy with the losing version in it.)
-     * When that version can never be sent, the copy and its source wait as well, like the source
-     * of any conflict, until the user makes it smaller or deletes it: to send the copy alone
-     * could replace the only other record that has that text.
+     * As long as the backend refuses that version, the copy and its source wait as well, like the
+     * source of any conflict: sent alone, the copy could replace the only other record that has the
+     * text. Nothing else waits, and the engine shows why. Such a version is never too large to send:
+     * a record may carry less than a record may be.
      *
      * An envelope here may be larger than any backend takes. The engine keeps those back.
      */
@@ -487,8 +488,8 @@ class SyncJournal private constructor(
         local: SyncEnvelope? = entry(remote.id)?.desired,
     ): SyncEnvelope? {
         val entry = entry(remote.id)
-        val offered = entry?.offered?.envelope ?: offeredThisRound
-        if (sameVersion(offered, remote)) return offered
+        // Both: for a conflict copy the entry may have an offer beside the one of the edge.
+        listOf(entry?.offered?.envelope, offeredThisRound).firstOrNull { sameVersion(it, remote) }?.let { return it }
         // Nobody has touched it, whatever its clock says: the library may have made that anew,
         // because the process died before the sidecar was written.
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
