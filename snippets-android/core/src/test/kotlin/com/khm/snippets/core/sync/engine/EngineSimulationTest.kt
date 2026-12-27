@@ -156,7 +156,7 @@ abstract class SimulatedHistories internal constructor(
     @Test fun oneDeviceThroughResets() = simulate("one device, resets", 1, SimulatedWorld.Options(resets = true), steps = 15..40)
 
     @Test fun twoDevicesThroughResets() =
-        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40, known = listOf(339202, 406053))
+        simulate("two devices, resets", 2, SimulatedWorld.Options(secure = true, resets = true), steps = 15..40, known = listOf(339202, 406053, 719214))
 
     /** Library files that are lost at any moment, and older ones, parts or nothing in their place. */
     @Test fun twoDevicesWithOlderLibraries() =
