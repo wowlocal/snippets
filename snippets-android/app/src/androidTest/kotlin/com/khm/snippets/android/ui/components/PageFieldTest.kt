@@ -15,6 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -116,8 +120,10 @@ class PageFieldTest {
     @Test
     fun aLineShowsTheFocusOfAKeyboardOnly() {
         var primary = Color.Unspecified
+        lateinit var inputMode: InputModeManager
         rule.setThemedContent {
             primary = MaterialTheme.colorScheme.primary
+            inputMode = LocalInputModeManager.current
             PageField(
                 value = TextFieldValue("Text"),
                 onValueChange = {},
@@ -134,11 +140,16 @@ class PageFieldTest {
             val pixels = rule.onNodeWithTag(TAG).captureToImage().toPixelMap()
             return pixels[with(rule.density) { 9.dp.roundToPx() }, 2]
         }
-        instrumentation.setInTouchMode(true)
-        rule.onNodeWithTag(TAG).requestFocus()
+        /** The window hears of the mode some time after it is set. */
+        fun focusIn(mode: InputMode) {
+            instrumentation.setInTouchMode(mode == InputMode.Touch)
+            rule.waitUntil(5_000) { inputMode.inputMode == mode }
+            rule.onNodeWithTag(TAG).requestFocus()
+            rule.onNodeWithTag(TAG).assertIsFocused()
+        }
+        focusIn(InputMode.Touch)
         assertTrue("touch", lineColour() != primary)
-        instrumentation.setInTouchMode(false)
-        rule.onNodeWithTag(TAG).requestFocus()
+        focusIn(InputMode.Keyboard)
         assertEquals("keyboard", primary, lineColour())
     }
 
