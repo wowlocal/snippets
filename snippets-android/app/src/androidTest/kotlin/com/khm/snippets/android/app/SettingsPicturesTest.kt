@@ -187,11 +187,25 @@ class SettingsPicturesTest {
     @Test
     fun iCloudLinkedWithoutItsVaultAndNotInUse() = iCloud("icloud-linked-other", ICloudState.Linked(hasVault = false))
 
+    /** Also what the rows on the way there look like when they need attention. */
     @Test
-    fun iCloudSignedOut() = iCloud(
-        "icloud-signed-out", ICloudState.Linked(hasVault = true, needsSignIn = true),
-        SyncStatus(true, SyncProvider.ICloud, SyncState.NeedsAuthentication(SyncFailureCode("icloud_sign_in")), hasFetchedLibrary = true),
-    )
+    fun iCloudSignedOut() {
+        app.start(offer = iCloudOffer) {
+            fakes.iCloud.setState(ICloudState.Linked(hasVault = true, needsSignIn = true))
+            fakes.sync.setStatus(
+                SyncStatus(true, SyncProvider.ICloud, SyncState.NeedsAuthentication(SyncFailureCode("icloud_sign_in")), hasFetchedLibrary = true),
+            )
+        }
+        openSettings()
+        picture("home-attention")
+        tap(row("sync"))
+        app.waitFor(SyncTags.SCREEN)
+        picture("pane-sync-attention")
+        tap(row("provider"))
+        tap(SyncTags.option("icloud"))
+        app.waitFor(ICloudTags.SCREEN)
+        picture("icloud-signed-out")
+    }
 
     @Test
     fun gitForms() {
