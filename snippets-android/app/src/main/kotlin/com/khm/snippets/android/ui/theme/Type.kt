@@ -69,6 +69,20 @@ val SnippetsRowStyles = SnippetsRowTypography(
     time = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp, fontFeatureSettings = TABULAR_DIGITS_FEATURES),
 )
 
+/** The two texts of settings pages and sheets that are not Material roles (components.md §12). */
+@Immutable
+data class SnippetsPageTypography(
+    /** The title of a settings page, a sheet or a full-screen dialog. */
+    val title: TextStyle,
+    /** The name of a row; what is under it is `bodyMedium`. */
+    val rowName: TextStyle,
+)
+
+val SnippetsPageStyles = SnippetsPageTypography(
+    title = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+    rowName = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+)
+
 /** Monospace styles (DESIGN.md §6.2), exposed through [LocalSnippetsTypography]. */
 @Immutable
 data class SnippetsTypography(

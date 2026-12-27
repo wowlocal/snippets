@@ -59,6 +59,10 @@ class SettingsHomeViewModel(
     var query: String by mutableStateOf(savedState.get<String>(KEY_QUERY).orEmpty())
         private set
 
+    /** The search field is open. Kept like the [query]. */
+    var isSearching: Boolean by mutableStateOf(savedState.get<Boolean>(KEY_SEARCHING) ?: query.isNotEmpty())
+        private set
+
     /** The matches of [query], best first. The vocabulary is small enough to search on every key. */
     val results: List<SettingsResultUi>
         get() = catalog.search(query).map { entry ->
@@ -75,6 +79,18 @@ class SettingsHomeViewModel(
     fun onQueryChange(text: String) {
         query = text
         savedState[KEY_QUERY] = text
+    }
+
+    fun onSearchOpen() = setSearching(true)
+
+    fun onSearchClose() {
+        onQueryChange("")
+        setSearching(false)
+    }
+
+    private fun setSearching(open: Boolean) {
+        isSearching = open
+        savedState[KEY_SEARCHING] = open
     }
 
     private fun state(sync: SyncStatus, vault: VaultState, appearance: AppearanceSettings, logs: DiagnosticsSummary) = SettingsHomeUiState(
@@ -104,6 +120,7 @@ class SettingsHomeViewModel(
 
     companion object {
         private const val KEY_QUERY = "settings.query"
+        private const val KEY_SEARCHING = "settings.searching"
 
         /** `settings.search.result.<key>`: the lower-case title with hyphens. */
         fun resultKey(title: String): String = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')

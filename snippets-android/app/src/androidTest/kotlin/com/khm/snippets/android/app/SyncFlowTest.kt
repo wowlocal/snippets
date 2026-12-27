@@ -6,11 +6,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -237,11 +240,42 @@ class SyncFlowTest {
         tap(TestTags.DIALOG_CONFIRM)
         app.waitFor(ICloudTags.SYNC_NOW)
         assertTrue(app.container.sync.status.value.isActive(SyncProviderKind.ICloud))
+        // What is done needs no list any more: the page says that it is linked.
+        rule.onNodeWithTag(TestTags.progressStep(1), useUnmergedTree = true).assertDoesNotExist()
+        node(ICloudTags.SUMMARY_STATE).assertTextEquals("Linked with your Apple devices.")
         tap(ICloudTags.UNLINK)
         app.waitFor(ICloudTags.DIALOG_UNLINK)
         tap(TestTags.DIALOG_CONFIRM)
         app.waitFor(ICloudTags.SIGN_IN)
         assertEquals(ICloudState.NotLinked(), app.container.fakes.iCloud.state.value)
+    }
+
+    private fun textOf(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+
+    @Test
+    fun theLinkedICloudPageKeepsItsWarningAndEveryAction() {
+        app.start(offer = SyncOffer(hasICloud = true, hasSnippetsCloud = false)) {
+            fakes.iCloud.setState(ICloudState.Linked(hasVault = false, needsSignIn = true))
+            fakes.sync.setStatus(
+                SyncStatus(true, SyncProvider.ICloud, SyncState.NeedsAuthentication(SyncFailureCode("icloud_sign_in")), hasFetchedLibrary = true),
+            )
+        }
+        openSync()
+        tap(TestTags.settingsRow("provider"))
+        app.waitFor(SyncTags.option("icloud"))
+        // Name and one line; the current one is the one that is selected.
+        assertEquals(listOf("iCloud…", "Sign in again"), textOf(SyncTags.option("icloud")))
+        rule.onNodeWithTag(SyncTags.option("icloud")).assertIsSelected()
+        rule.onNodeWithTag(SyncTags.option("git")).assertIsNotSelected()
+        tap(SyncTags.option("icloud"))
+        app.waitFor(ICloudTags.SUMMARY)
+        node(ICloudTags.SUMMARY_VAULT)
+            .assertTextEquals("This device can’t open secure snippets from your Apple devices. If you have some there, link again with a new code.")
+        rule.onNodeWithTag(ICloudTags.SIGN_IN_AGAIN).assertIsEnabled()
+        for (tag in listOf(ICloudTags.SYNC_NOW, ICloudTags.RELINK, ICloudTags.UNLINK)) rule.onNodeWithTag(tag).performScrollTo().assertHasClickAction()
+        node(ICloudTags.SUMMARY_SYNC).assertExists()
+        rule.runOnIdle { app.container.fakes.iCloud.setState(ICloudState.Linked(hasVault = true)) }
+        app.waitFor(hasTestTag(ICloudTags.SUMMARY_VAULT) and hasText("Secure snippets are ready on this device."))
     }
 
     @Test

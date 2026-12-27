@@ -135,6 +135,7 @@ class GitFlowTest {
         assertFalse(h.store.isCodeUnseen)
         assertEquals("Connected.", h.outcome())
         assertEquals(listOf(GitStep.CheckRepository, GitStep.Create, GitStep.Open).map { it to StepState.Done }, h.steps())
+        assertEquals("the outcome says it instead", emptyList<GitStepState>(), h.flow.state.value.visibleSteps)
         val summary = viewModel.uiState.value.connected!!
         assertEquals("github.com/me/library · main", SourceStrings.resolve(summary.title))
         assertEquals("Encrypted · HTTPS", SourceStrings.resolve(summary.mode))
@@ -229,6 +230,7 @@ class GitFlowTest {
             h.settle()
             assertEquals(failure.code, viewModel.uiState.value.card!!.code)
             assertEquals(StepState.Failed, h.steps().last { it.second != StepState.Pending }.second)
+            assertEquals("what failed stays", h.flow.state.value.steps, h.flow.state.value.visibleSteps)
         }
     }
 

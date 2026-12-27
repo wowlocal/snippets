@@ -103,6 +103,10 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
             return if (list < 0) null else backStack.getOrNull(list + 1) as? SettingsDestination
         }
 
+    /** Something lies on the pane of Settings: back leaves that first. */
+    val hasPushedSettings: Boolean
+        get() = backStack.lastIndexOf(SettingsRoute).let { it >= 0 && backStack.size > it + 2 }
+
     /** Up in the Settings list: leaves Settings together with every pane of it. */
     fun leaveSettings() {
         val list = backStack.lastIndexOf(SettingsRoute)

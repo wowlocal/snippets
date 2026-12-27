@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.khm.snippets.android.R
 import com.khm.snippets.android.feature.shared.resolve
 import com.khm.snippets.android.platform.sync.GitServices
+import com.khm.snippets.android.ui.components.Footnote
 import com.khm.snippets.android.ui.components.LabeledField
 import com.khm.snippets.android.ui.components.PasswordField
 import com.khm.snippets.android.ui.components.SecretBlock
@@ -207,7 +208,7 @@ private fun SshKeySection(key: PublicKeyUi, form: GitViewModel, actions: GitActi
                     SecretBlock(key.line, modifier = Modifier.testTag(GitTags.SSH_PUBLIC_KEY), variant = SecretVariant.PublicKey)
                     Footnote(stringResource(R.string.git_ssh_suggested_title, GitServices.KEY_COMMENT))
                 }
-                val kind = if (enabled) SettingsRowKind.Action else SettingsRowKind.Disabled
+                val kind = if (enabled) SettingsRowKind.Navigation else SettingsRowKind.Disabled
                 SettingsRow(
                     GitTags.SSH_COPY, stringResource(R.string.git_ssh_copy), kind = kind, tag = GitTags.SSH_COPY, onClick = actions::onCopyPublicKey,
                 )
@@ -227,10 +228,6 @@ private fun SshKeySection(key: PublicKeyUi, form: GitViewModel, actions: GitActi
         }
     }
 }
-
-@Composable
-private fun Footnote(text: String) =
-    Text(text = text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 /** Calls [onLeft] when the field loses the focus it had. */
 @Composable

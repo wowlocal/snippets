@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -278,15 +279,39 @@ class ICloudFlowTest {
     }
 
     @Test
-    fun theFinishedStepsAreShownOnlyRightAfterLinking() = runTest {
+    fun theStepsAreShownWhileTheyRunAndGoWhenAllAreDone() = runTest {
         val h = Harness(this)
-        h.signIn(h.viewModel())
+        val viewModel = h.viewModel()
+        h.signIn(viewModel)
+        assertEquals("more is to come", 2, h.flow.state.value.visibleSteps.size)
         h.answer(ICloudAnswer.Code(FakeICloudLinking.CODE))
-        advanceTimeBy(60_000)
-        assertEquals("the question about sync lies over them", ICloudStep.entries.size, h.flow.state.value.steps.size)
-        h.switcher.dismiss()
-        advanceTimeBy(60_000)
-        assertEquals(emptyList<ICloudStepState>(), h.flow.state.value.steps)
+        assertEquals(ICloudStep.entries.size, h.flow.state.value.steps.size)
+        assertEquals(emptyList<ICloudStepState>(), h.flow.state.value.visibleSteps)
+        assertNotNull("the page says it instead", viewModel.uiState.value.linked)
+    }
+
+    @Test
+    fun aFailedStepStaysWithTheOnesBeforeIt() = runTest {
+        val h = Harness(this)
+        h.linking.nextFindError = ICloudError.LibraryMissing
+        h.signIn(h.viewModel())
+        assertFalse(h.flow.state.value.isRunning)
+        assertEquals(
+            listOf(ICloudStepState(ICloudStep.SignIn, StepState.Done), ICloudStepState(ICloudStep.FindLibrary, StepState.Failed)),
+            h.flow.state.value.visibleSteps,
+        )
+    }
+
+    @Test
+    fun aDeviceThatCannotOpenSecureSnippetsSaysSo() = runTest {
+        for (hasVault in listOf(true, false)) {
+            val h = Harness(this)
+            h.linking.setState(ICloudState.Linked(hasVault = hasVault))
+            val linked = h.viewModel().uiState.value.linked!!
+            assertEquals(!hasVault, linked.isVaultMissing)
+            val text = SourceStrings.resolve(linked.vault)
+            assertTrue(text, text.startsWith(if (hasVault) "Secure snippets are ready" else "This device can’t open secure snippets"))
+        }
     }
 
     @Test

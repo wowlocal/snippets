@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,15 +26,17 @@ import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.ui.components.ProblemCard
 import com.khm.snippets.android.ui.components.ProgressSteps
 import com.khm.snippets.android.ui.components.SectionHeader
-import com.khm.snippets.android.ui.components.bringIntoViewWhen
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
+import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.ProblemUi
 import com.khm.snippets.android.ui.model.StepState
 import com.khm.snippets.android.ui.model.StepUi
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 
@@ -65,7 +65,6 @@ fun GitScreen(
     ) {
         if (!state.isLoaded) return@SettingsPaneScaffold
         if (state.connected != null && state.rows != null) {
-            SectionHeader(stringResource(R.string.git_connected_header))
             GitSummary(state.connected)
             GitStatusArea(state, form, actions)
             GitRows(state, state.rows, isBusy, actions)
@@ -98,9 +97,9 @@ private fun GitStatusArea(state: GitUiState, form: GitViewModel, actions: GitAct
             .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s),
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        if (state.flow.steps.isNotEmpty()) {
+        if (state.flow.visibleSteps.isNotEmpty()) {
             ProgressSteps(
-                state.flow.steps.map { (step, stepState) ->
+                state.flow.visibleSteps.map { (step, stepState) ->
                     StepUi(stringResource(if (stepState == StepState.Running) step.running else step.label), stepState)
                 },
             )
@@ -155,36 +154,33 @@ private fun GitProblemCard(card: GitCardUi, form: GitViewModel, actions: GitActi
 @Composable
 private fun GitSummary(summary: GitSummaryUi) {
     val colors = MaterialTheme.colorScheme
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Dimens.marginCompact)
+            .padding(horizontal = Dimens.marginCompact, vertical = Spacing.s)
             .testTag(GitTags.SUMMARY),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface),
     ) {
-        Column(modifier = Modifier.padding(Dimens.cardPadding), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(summary.title.resolve(), modifier = Modifier.testTag(GitTags.SUMMARY_TITLE), style = MaterialTheme.typography.titleMedium)
-            Text(
-                summary.mode.resolve(), modifier = Modifier.testTag(GitTags.SUMMARY_MODE),
-                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
-            )
-            for (line in summary.attention) AttentionLine(line)
-            Text(
-                text = summary.status.resolve(),
-                modifier = Modifier
-                    .testTag(GitTags.SUMMARY_STATUS)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        Text(summary.title.resolve(), modifier = Modifier.testTag(GitTags.SUMMARY_TITLE), style = SnippetsPageStyles.rowName)
+        Text(
+            summary.mode.resolve(), modifier = Modifier.testTag(GitTags.SUMMARY_MODE),
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+        )
+        for (line in summary.attention) AttentionLine(line)
+        Text(
+            text = summary.status.resolve(),
+            modifier = Modifier
+                .testTag(GitTags.SUMMARY_STATUS)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
 @Composable
 private fun AttentionLine(line: UiText) = Row(
     modifier = Modifier
+        .padding(vertical = Spacing.xs)
         .semantics(mergeDescendants = true) { }
         .testTag(GitTags.SUMMARY_ATTENTION),
     verticalAlignment = Alignment.Top,
@@ -202,19 +198,23 @@ private fun GitRows(state: GitUiState, rows: GitRowsUi, isBusy: Boolean, actions
         title: Int,
         onClick: () -> Unit,
         detail: String? = null,
-        kind: SettingsRowKind = SettingsRowKind.Action,
+        kind: SettingsRowKind = SettingsRowKind.Navigation,
         working: Boolean = false,
     ) = SettingsRow(
         key = tag, title = stringResource(title), kind = if (isBusy) SettingsRowKind.Disabled else kind, detail = detail, working = working,
         tag = tag, onClick = onClick,
     )
-    if (rows.reconnect) Row(GitTags.ROW_RECONNECT, R.string.git_row_reconnect, actions::onReconnect)
+    // One row is the thing to do: nothing syncs before the library is open here again.
+    val main = SettingsRowKind.Action
+    val sync = if (rows.reconnect) SettingsRowKind.Navigation else main
+    if (rows.reconnect) Row(GitTags.ROW_RECONNECT, R.string.git_row_reconnect, actions::onReconnect, kind = main)
     if (rows.secureSetup) Row(GitTags.ROW_SECURE_SETUP, R.string.git_row_secure_setup, actions::onSetUpSecureSnippets)
     if (rows.isActive) {
-        Row(GitTags.ROW_SYNC, R.string.sync_action_sync_now, actions::onSyncNow, working = rows.isSyncing)
+        Row(GitTags.ROW_SYNC, R.string.sync_action_sync_now, actions::onSyncNow, kind = sync, working = rows.isSyncing)
     } else {
-        Row(GitTags.ROW_SWITCH, R.string.dialog_switch_confirm, actions::onSwitch)
+        Row(GitTags.ROW_SWITCH, R.string.dialog_switch_confirm, actions::onSwitch, kind = sync)
     }
+    SettingsGroupSpace()
     Row(GitTags.ROW_NEW_CODE, R.string.git_row_new_code, actions::onNewRecoveryCode, stringResource(R.string.git_row_new_code_detail))
     if (rows.isActive) {
         Row(GitTags.ROW_REPLACE_KEYS, R.string.git_row_replace_keys, actions::onReplaceKeys, stringResource(R.string.git_row_replace_keys_detail))
@@ -228,6 +228,7 @@ private fun GitRows(state: GitUiState, rows: GitRowsUi, isBusy: Boolean, actions
         },
         actions::onToggleChange,
     )
+    SettingsGroupSpace()
     Row(
         GitTags.ROW_REMOVE, R.string.git_row_remove, actions::onRemove, rows.removeBlocked?.resolve(),
         if (rows.removeBlocked == null) SettingsRowKind.Destructive else SettingsRowKind.Disabled,

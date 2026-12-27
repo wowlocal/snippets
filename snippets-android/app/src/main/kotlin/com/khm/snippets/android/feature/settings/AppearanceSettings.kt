@@ -3,7 +3,6 @@ package com.khm.snippets.android.feature.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -25,6 +24,7 @@ import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
 import com.khm.snippets.android.ui.components.settingsFlash
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
@@ -72,7 +72,7 @@ fun AppearanceSettingsScreen(
                 Text(
                     text = stringResource(R.string.appearance_theme),
                     modifier = Modifier.padding(bottom = Spacing.s),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = SnippetsPageStyles.rowName,
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     ThemePreference.entries.forEachIndexed { index, theme ->

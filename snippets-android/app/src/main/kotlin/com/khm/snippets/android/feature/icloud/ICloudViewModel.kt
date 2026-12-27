@@ -40,6 +40,8 @@ import kotlinx.coroutines.launch
 data class ICloudLinkedUi(
     val status: UiText,
     val vault: UiText,
+    /** This device cannot open the secure snippets of the library: [vault] says so and must be seen. */
+    val isVaultMissing: Boolean,
     val isActive: Boolean,
     val isSyncing: Boolean,
     /** Apple has ended the sign-in: `Sign In Again…` comes first, as a filled button. */
@@ -149,6 +151,7 @@ class ICloudViewModel(
                 ICloudLinkedUi(
                     status = if (isActive) SyncPresentation.sentence(status, time) else uiText(R.string.icloud_not_syncing_yet),
                     vault = uiText(if (it.hasVault) R.string.icloud_vault_ready else R.string.icloud_vault_none),
+                    isVaultMissing = !it.hasVault,
                     isActive = isActive,
                     isSyncing = isActive && status.state == SyncState.Syncing,
                     needsSignIn = needsSignIn,

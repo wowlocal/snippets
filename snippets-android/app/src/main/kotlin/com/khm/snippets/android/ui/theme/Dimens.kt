@@ -139,8 +139,11 @@ object Dimens {
     val bodyFieldMinHeightTwoPane = 240.dp
 
     // Settings rows, progress steps
-    val settingsRowMinHeight = 56.dp
-    val settingsRowMinHeightTwoLines = 72.dp
+    val settingsRowMinHeight = 64.dp
+    val settingsRowPaddingVertical = 10.dp
+    val settingsRowIcon = 22.dp
+    val settingsRowIconGap = 18.dp
+    val settingsGroupSpace = 24.dp
     val stepRowMinHeight = 40.dp
     val stepIconSlot = 24.dp
     val stepGap = 12.dp

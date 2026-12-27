@@ -36,7 +36,6 @@ import com.khm.snippets.android.nav.SettingsSyncICloudRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.platform.TimeFormatter
 import com.khm.snippets.android.ui.components.SnippetsHaptic
-import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.core.cloud.CloudAccountState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -163,7 +162,6 @@ class SyncSettingsViewModel(
                 is SyncProvider.Git -> uiText(R.string.sync_provider_git_location, provider.location)
                 else -> SyncPresentation.providerName(provider)
             },
-            providerIcon = SyncPresentation.providerIcon(status.provider),
             isEnabled = status.isEnabled,
             enabledDetail = uiText(enabledDetail(status.provider)),
             status = SyncPresentation.sentence(status, time),
@@ -214,18 +212,18 @@ class SyncSettingsViewModel(
                         else -> R.string.sync_chooser_icloud_detail
                     },
                 ),
-                SnippetsIcon.Cloud, isCurrent, SyncTags.option("icloud"),
+                isCurrent, SyncTags.option("icloud"),
             )
             SyncProviderKind.Git -> ProviderOptionUi(
                 kind, uiText(R.string.sync_chooser_git),
                 connection?.let(SyncPresentation::destination) ?: uiText(R.string.sync_chooser_not_connected),
-                SnippetsIcon.Commit, isCurrent, SyncTags.option("git"),
+                isCurrent, SyncTags.option("git"),
             )
             SyncProviderKind.SnippetsCloud -> ProviderOptionUi(
                 kind, uiText(R.string.sync_chooser_cloud),
                 (connection as? SyncProvider.SnippetsCloud)?.libraryId?.let { uiText(R.string.sync_chooser_cloud_detail, it) }
                     ?: uiText(R.string.sync_chooser_not_connected),
-                SnippetsIcon.Cloud, isCurrent, SyncTags.option("cloud"),
+                isCurrent, SyncTags.option("cloud"),
             )
         }
     }

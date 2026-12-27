@@ -33,9 +33,9 @@ import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.Documents
 import com.khm.snippets.android.ui.components.ConfirmDialog
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
-import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.core.diagnostics.DiagnosticsSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -175,20 +175,18 @@ fun DiagnosticsSettingsDestination(container: AppContainer, layout: WindowLayout
             SettingsRow(
                 key = SettingsRows.EXPORT_LOGS,
                 title = stringResource(R.string.diagnostics_export),
-                kind = SettingsRowKind.Action,
-                icon = SnippetsIcon.FileSave,
                 detail = notice,
                 working = state.isWorking,
                 highlighted = highlighted,
                 onClick = viewModel::onExport,
             )
         }
+        SettingsGroupSpace()
         FlashableRow(SettingsRows.DELETE_LOGS, flashed) { highlighted ->
             SettingsRow(
                 key = SettingsRows.DELETE_LOGS,
                 title = stringResource(R.string.diagnostics_delete),
                 kind = SettingsRowKind.Destructive,
-                icon = SnippetsIcon.Delete,
                 highlighted = highlighted,
                 onClick = viewModel::onDelete,
             )

@@ -8,7 +8,6 @@ import com.khm.snippets.android.feature.shared.SnackbarRequest
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.nav.Route
 import com.khm.snippets.android.ui.components.SnippetsHaptic
-import com.khm.snippets.android.ui.icons.SnippetsIcon
 
 /** Row 4 of the Sync pane: exactly one of the three. */
 @Immutable
@@ -27,7 +26,6 @@ data class ProviderOptionUi(
     val kind: SyncProviderKind,
     val title: UiText,
     val detail: UiText,
-    val icon: SnippetsIcon,
     val isCurrent: Boolean,
     val tag: String,
 )
@@ -40,7 +38,6 @@ data class HeldSnippetUi(val key: String, val name: UiText, val reason: UiText, 
 @Immutable
 data class SyncSettingsUiState(
     val provider: UiText,
-    val providerIcon: SnippetsIcon,
     val isEnabled: Boolean,
     val enabledDetail: UiText,
     val status: UiText,
