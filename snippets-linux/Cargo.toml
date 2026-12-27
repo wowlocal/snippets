@@ -27,7 +27,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 ryu = "1"
 url = "2"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# TLS uses rustls with aws-lc-rs, which offers the hybrid post-quantum group
+# X25519MLKEM768 first and the classical groups after it (ureq 3.6.0 and rustls
+# 0.23.48 or later; earlier releases don't offer it, or only last). Building it
+# needs a C compiler, not CMake. `src/tls_key_exchange_tests.rs` checks the order.
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 unicode-segmentation = "1"
 unicode-normalization = "0.1"
@@ -58,7 +62,7 @@ cc = "1"
 pkg-config = "0.3"
 
 [dev-dependencies]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws-lc-rs", "std"] }
 
 [[bin]]
 name = "snippets"
