@@ -234,7 +234,7 @@ private fun Note(text: String) = Text(text, modifier = Modifier.testTag(GitTags.
 private fun CodeEntryDialog(decision: GitDecision.CodeEntry, onAnswer: (GitAnswer) -> Unit) {
     var symbols by remember { mutableStateOf("") }
     // The problem is about the code as it was: it goes with the first change.
-    var problem by remember(decision.problem) { mutableStateOf(decision.problem) }
+    var problem by remember(decision) { mutableStateOf(decision.problem) }
     val haptics = rememberSnippetsHaptics()
     val hasInput = symbols.isNotEmpty()
     val change = { text: String ->
@@ -243,7 +243,7 @@ private fun CodeEntryDialog(decision: GitDecision.CodeEntry, onAnswer: (GitAnswe
     }
     val submit = { if (hasInput && !decision.isChecking) onAnswer(GitAnswer.Code(CodeFormat.grouped(symbols))) }
     val dismiss = { if (!decision.isChecking) onAnswer(GitAnswer.Dismiss) }
-    LaunchedEffect(decision.problem) { if (decision.problem != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
+    LaunchedEffect(decision) { if (decision.problem != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
     SecureWindowEffect(active = hasInput)
     FullScreenDialogHost(onDismissRequest = dismiss, secure = hasInput) { compact ->
         FullScreenDialogScaffold(

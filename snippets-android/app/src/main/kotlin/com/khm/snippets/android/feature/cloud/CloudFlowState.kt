@@ -39,8 +39,11 @@ enum class CloudRequestEnd { Expired, Rejected, Unsupported, Failed }
  */
 @Immutable
 sealed interface CloudOverlay {
-    /** @param offersDevice The server lets one device sign in another; false until it has said so. */
-    data class Choose(val offersDevice: Boolean = false, val problem: CloudProblem? = null) : CloudOverlay
+    /**
+     * @param offersDevice The server lets one device sign in another; false until it has said so.
+     * @param refusals As those of [EnterKey].
+     */
+    data class Choose(val offersDevice: Boolean = false, val problem: CloudProblem? = null, val refusals: Int = 0) : CloudOverlay
 
     /**
      * @param retryAt Seconds since 1970 before which the server does not want to be asked again.
@@ -60,8 +63,11 @@ sealed interface CloudOverlay {
         val isExpired: Boolean = false,
     ) : CloudOverlay
 
-    /** @param hasNoCamera Said over it, and what was typed is still there. */
-    data class EnterKit(val failure: CloudFailureUi? = null, val hasNoCamera: Boolean = false) : CloudOverlay
+    /**
+     * @param hasNoCamera Said over it, and what was typed is still there.
+     * @param refusals As those of [EnterKey].
+     */
+    data class EnterKit(val failure: CloudFailureUi? = null, val hasNoCamera: Boolean = false, val refusals: Int = 0) : CloudOverlay
 
     /** @param isForKit Else for the invitation of another device. */
     data class NoCamera(val isForKit: Boolean) : CloudOverlay

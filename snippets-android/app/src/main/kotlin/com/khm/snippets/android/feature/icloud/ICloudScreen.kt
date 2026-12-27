@@ -338,7 +338,7 @@ private fun LinkCodeDialog(
     onAnswer: (ICloudAnswer) -> Unit,
 ) {
     var symbols by remember { mutableStateOf(readyCode()) }
-    var problem by remember(decision.problem) { mutableStateOf(decision.problem) }
+    var problem by remember(decision) { mutableStateOf(decision.problem) }
     val haptics = rememberSnippetsHaptics()
     val hasInput = symbols.isNotEmpty()
     val change = { text: String ->
@@ -347,7 +347,7 @@ private fun LinkCodeDialog(
     }
     val submit = { if (hasInput && !decision.isChecking) onAnswer(ICloudAnswer.Code(CodeFormat.grouped(symbols))) }
     val dismiss = { if (!decision.isChecking) onAnswer(ICloudAnswer.Dismiss) }
-    LaunchedEffect(decision.problem) { if (decision.problem != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
+    LaunchedEffect(decision) { if (decision.problem != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
     SecureWindowEffect(active = hasInput)
     FullScreenDialogHost(onDismissRequest = dismiss, secure = hasInput) { compact ->
         FullScreenDialogScaffold(
