@@ -298,6 +298,10 @@ final class SyncCoordinator {
     /// UserDefaults makes a flagged verification launch unable to alter the next normal
     /// launch of the same app sandbox.
     static var runtimeEnabledOverride: Bool?
+
+    /// Keeps this one coordinator off whatever the override above says. Hosted Mac tests
+    /// turn sync on for coordinators of their own, and the app around them must not follow.
+    var isBarredFromStarting = false
     #endif
 
     /// Why sync is not running.
@@ -731,6 +735,9 @@ final class SyncCoordinator {
     }
 
     private func start(preparedMaterial: Result<Data, Error>?) {
+        #if DEBUG
+        guard !isBarredFromStarting else { return }
+        #endif
         guard Self.isEnabled, !cloudMutationInProgress, engine == nil else { return }
         // Re-enabling is intentionally deferred while the prior transport drains. The
         // shutdown task calls start again after its awaited backend barrier completes.
