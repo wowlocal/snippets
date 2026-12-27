@@ -34,6 +34,14 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertTrue(SettingsCatalog.search("clipboard", platform: .iOS).isEmpty)
     }
 
+    func testAddAnAndroidPhoneIsFoundUnderSync() {
+        for query in ["android", "add phone", "link code"] {
+            let entry = SettingsCatalog.search(query, platform: .iOS).first
+            XCTAssertEqual(entry?.rowID, .addAndroidPhone, query)
+            XCTAssertEqual(entry?.destination, .sync, query)
+        }
+    }
+
     func testClipboardHistorySearchFindsCapturePrivacyAndClearControlsOnMac() {
         XCTAssertEqual(
             SettingsCatalog.search("command shift v", platform: .macOS).first?.rowID,

@@ -415,6 +415,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         case syncProvider
         case syncToggle
         case syncStatus
+        case addAndroidPhone
         case syncNow
         case syncRecovery
         case vaultStatus
@@ -556,6 +557,12 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
             cell.textLabel?.text = "Status"
             cell.detailTextLabel?.text = environment.syncCoordinator.statusDescription
             cell.selectionStyle = .none
+        case .addAndroidPhone:
+            cell.textLabel?.text = ICloudPhoneLinkText.rowTitle
+            cell.imageView?.image = UIImage(systemName: "plus.circle")
+            cell.textLabel?.textColor = AppTheme.tint
+            cell.accessibilityTraits.insert(.button)
+            cell.accessibilityIdentifier = "androidLink.row"
         case .syncNow:
             cell.textLabel?.text = "Sync Now"
             cell.imageView?.image = UIImage(systemName: "arrow.triangle.2.circlepath")
@@ -638,6 +645,8 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         switch row {
         case .syncProvider:
             chooseSyncProvider()
+        case .addAndroidPhone:
+            present(AndroidPhoneLinkViewController.sheet(link: environment.androidPhoneLink), animated: true)
         case .syncNow:
             environment.syncCoordinator.syncNow()
         case .syncRecovery:
@@ -665,6 +674,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
             var rows: [Row] = environment.backendSelection.availableProviders.count > 1
                 ? [.syncProvider, .syncToggle, .syncStatus]
                 : [.syncToggle, .syncStatus]
+            if environment.androidPhoneLink.isOffered { rows.append(.addAndroidPhone) }
             if environment.syncCoordinator.recoveryAction != nil {
                 rows.append(.syncRecovery)
             } else if environment.syncCoordinator.canRequestManualSync {
@@ -723,6 +733,7 @@ final class SettingsPaneViewController: UITableViewController, UIDocumentPickerD
         case .syncProvider: .cloudProvider
         case .syncToggle: .syncEnabled
         case .syncStatus: .syncStatus
+        case .addAndroidPhone: .addAndroidPhone
         case .syncNow: .syncNow
         case .syncRecovery: .syncRecovery
         case .vaultStatus: .vaultStatus
