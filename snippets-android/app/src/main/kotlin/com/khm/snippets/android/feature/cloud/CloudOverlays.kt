@@ -43,6 +43,7 @@ import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.SecretVariant
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.Spacing
 import com.khm.snippets.core.cloud.CloudApproval
 import com.khm.snippets.core.cloud.CloudLibraryOption
@@ -301,7 +302,7 @@ private fun UnlockSheet(canScan: Boolean, onAnswer: (CloudAnswer) -> Unit) {
                 modifier = Modifier
                     .padding(horizontal = Dimens.marginCompact)
                     .semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
+                style = SnippetsPageStyles.title,
             )
             Text(
                 text = stringResource(R.string.cloud_unlock_body),

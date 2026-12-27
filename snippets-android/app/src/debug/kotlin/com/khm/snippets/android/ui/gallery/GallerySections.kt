@@ -37,7 +37,7 @@ import com.khm.snippets.android.ui.components.ConfirmDialog
 import com.khm.snippets.android.ui.components.EmptyState
 import com.khm.snippets.android.ui.components.ErrorDialog
 import com.khm.snippets.android.ui.components.FullScreenDialogHost
-import com.khm.snippets.android.ui.components.GroupDivider
+import com.khm.snippets.android.ui.components.GroupSpace
 import com.khm.snippets.android.ui.components.KeywordField
 import com.khm.snippets.android.ui.components.KeywordToken
 import com.khm.snippets.android.ui.components.LabeledField
@@ -295,11 +295,7 @@ private fun RowsSection(events: GalleryEvents, layout: SnippetRowLayout) {
     Sample("Keyword tokens", padded = true) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             KeywordToken("notes")
-            KeywordToken("notes", enabled = false)
             KeywordToken("atlas-url", highlights = listOf(TextHighlight(0, 5)))
-            Box(Modifier.background(MaterialTheme.colorScheme.secondaryContainer).padding(Spacing.xs)) {
-                KeywordToken("notes", onSelectedRow = true)
-            }
         }
     }
 }
@@ -320,11 +316,7 @@ private fun LibrarySection(events: GalleryEvents) {
             moreMenu = {
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     SnippetsMenuItem("New from Clipboard", SnippetsIcon.ContentPaste, "new-from-clipboard", onClick = { menuOpen = false })
-                    SnippetsMenuDivider()
-                    SnippetsMenuItem("Import", SnippetsIcon.FileOpen, "import", onClick = { menuOpen = false })
-                    SnippetsMenuItem("Export for Sharing", SnippetsIcon.FileSave, "export", onClick = { menuOpen = false })
-                    SnippetsMenuItem("Encrypted Backup", SnippetsIcon.EnhancedEncryption, "backup", onClick = { menuOpen = false })
-                    SnippetsMenuDivider()
+                    SnippetsMenuItem("Import and Export", SnippetsIcon.FileOpen, "import-export", onClick = { menuOpen = false })
                     SnippetsMenuItem("Sync Now", SnippetsIcon.Sync, "sync", onClick = { menuOpen = false })
                     SnippetsMenuItem("Settings", SnippetsIcon.Settings, "settings", onClick = { menuOpen = false })
                 }
@@ -332,7 +324,7 @@ private fun LibrarySection(events: GalleryEvents) {
         )
     }
     Sample("Search bar with a query", padded = true) {
-        LibrarySearchBar(query = "atlas", onQueryChange = {}, onMoreClick = {}, modifier = Modifier.fillMaxWidth())
+        LibrarySearchBar(query = "atlas", onQueryChange = {}, onMoreClick = {}, modifier = Modifier.fillMaxWidth(), activeFilterCount = 1, onOpenFilters = {})
     }
     var filters by remember { mutableStateOf(GallerySamples.tagFilters) }
     val haptics = rememberSnippetsHaptics()
@@ -343,14 +335,14 @@ private fun LibrarySection(events: GalleryEvents) {
                 filters = filters.map { if (it.tag == tag) it.copy(selected = !it.selected) else it }
                 haptics.perform(SnippetsHaptic.TagFilterToggled)
             },
-            onOpenFilters = { events.log("open tag filters") },
+            onClear = { filters = filters.map { it.copy(selected = false) } },
         )
     }
     Sample("Tag filter row, two active filters") {
         TagFilterRow(
             tags = GallerySamples.tagFilters.mapIndexed { index, filter -> filter.copy(selected = index < 2) },
             onToggleTag = {},
-            onOpenFilters = {},
+            onClear = {},
         )
     }
     var countdown by remember { mutableStateOf<CountdownUi>(CountdownUi.Running("Atlas API token", SystemClock.elapsedRealtime() + 42_000)) }
@@ -371,7 +363,7 @@ private fun LibrarySection(events: GalleryEvents) {
     Sample("Pinned header, group divider, count footers") {
         Column {
             PinnedHeader()
-            GroupDivider()
+            GroupSpace()
             SectionHeader("Library")
             LibraryCountFooter(visibleCount = 42, totalCount = 42, filtered = false)
             LibraryCountFooter(visibleCount = 1, totalCount = 1, filtered = false)
@@ -381,7 +373,6 @@ private fun LibrarySection(events: GalleryEvents) {
     Sample("FAB: extended, collapsed, small", padded = true) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l), verticalAlignment = Alignment.CenterVertically) {
             NewSnippetFab(onClick = { events.log("fab") })
-            NewSnippetFab(onClick = {}, expanded = false)
             NewSnippetFab(onClick = {}, small = true)
         }
     }

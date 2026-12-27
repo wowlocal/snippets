@@ -131,7 +131,6 @@
     <string name="git_code_not_shown_message">The recovery code could not be shown. Create a new one from this screen.</string>
 
     <!-- Connected library (§8) -->
-    <string name="git_connected_header">Connected Library</string>
     <string name="git_summary_title">%1$s · %2$s</string>
     <string name="git_summary_encrypted_https">Encrypted · HTTPS</string>
     <string name="git_summary_encrypted_ssh">Encrypted · SSH</string>

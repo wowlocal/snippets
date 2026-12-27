@@ -6,27 +6,35 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.data.ThemePreference
 import com.khm.snippets.android.data.VaultDetails
@@ -68,6 +76,13 @@ class SettingsFlowTest {
         openSettings()
         row(pane.key).performScrollTo().performClick()
     }
+
+    private fun openSearch() {
+        node(SettingsTags.SEARCH_OPEN).performClick()
+        app.waitFor(SettingsTags.SEARCH)
+    }
+
+    private fun pressBack() = rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
 
     private fun snackbar(text: String) = app.waitFor(androidx.compose.ui.test.hasTestTag(TestTags.SNACKBAR) and androidx.compose.ui.test.hasText(text))
 
@@ -118,6 +133,7 @@ class SettingsFlowTest {
     fun aSearchResultOpensItsPaneAndTheQueryIsKept() {
         app.start()
         openSettings()
+        openSearch()
         node(SettingsTags.SEARCH).performTextInput("raycast")
         app.waitFor(SettingsTags.result("import-library"))
         node(SettingsTags.SEARCH_HEADER).assertTextEquals("Search Results")
@@ -129,6 +145,84 @@ class SettingsFlowTest {
         node(SettingsTags.SEARCH).performTextInput("zzz")
         app.waitFor(SettingsTags.SEARCH_EMPTY)
         node(SettingsTags.SEARCH_EMPTY).assertTextEquals("No settings match “zzz”.")
+    }
+
+    @Test
+    fun theSearchIsAnIconThatOpensTheFieldWithTheKeyboard() {
+        app.start()
+        openSettings()
+        rule.onAllNodesWithTag(SettingsTags.SEARCH).assertCountEquals(0)
+        node(TestTags.TOPBAR_TITLE).assertTextEquals("Settings")
+        val open = node(SettingsTags.SEARCH_OPEN)
+        open.assertContentDescriptionEquals("Search Settings").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        openSearch()
+        node(SettingsTags.SEARCH).assertIsFocused()
+        // An empty query still shows every pane.
+        row("about").assertExists()
+        node(SettingsTags.SEARCH_CLOSE).assertContentDescriptionEquals("Close search")
+        node(SettingsTags.SEARCH).performTextInput("theme")
+        app.waitFor(SettingsTags.result("theme"))
+        // Back closes the search with its query and stays in Settings.
+        pressBack()
+        app.waitUntilGone(SettingsTags.SEARCH)
+        row("sync").assertIsDisplayed()
+        openSearch()
+        assertEquals("", node(SettingsTags.SEARCH).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
+        node(SettingsTags.SEARCH_CLOSE).performClick()
+        app.waitUntilGone(SettingsTags.SEARCH)
+        pressBack()
+        app.waitFor(LibraryTags.SCREEN)
+    }
+
+    @Test
+    fun aSearchThatIsShownAgainTakesNoFocus() {
+        app.start()
+        openSettings()
+        openSearch()
+        node(SettingsTags.SEARCH).performTextInput("theme")
+        app.waitFor(SettingsTags.result("theme"))
+        node(SettingsTags.result("theme")).performClick()
+        app.waitFor(SettingsTags.APPEARANCE)
+        pressBack()
+        app.waitFor(SettingsTags.result("theme"))
+        node(SettingsTags.SEARCH).assertIsNotFocused()
+    }
+
+    @Test
+    fun inTwoPanesBackClosesTheSearchAfterWhatLiesOnThePane() {
+        app.size = AppHarness.TABLET
+        app.start()
+        openSettings()
+        app.waitFor(SyncTags.SCREEN)
+        openSearch()
+        node(SettingsTags.SEARCH).performTextInput("notices")
+        app.waitFor(SettingsTags.result("open-source-notices"))
+        node(SettingsTags.result("open-source-notices")).performClick()
+        app.waitFor(SettingsTags.ABOUT)
+        row("notices").performScrollTo().performClick()
+        app.waitFor(SettingsTags.NOTICES)
+        pressBack()
+        app.waitFor(SettingsTags.ABOUT)
+        node(SettingsTags.SEARCH).assertExists()
+        pressBack()
+        app.waitUntilGone(SettingsTags.SEARCH)
+        node(SettingsTags.SCREEN).assertIsDisplayed()
+        row("about").assertIsSelected()
+        pressBack()
+        app.waitUntilGone(SettingsTags.SCREEN)
+    }
+
+    /** Space separates the groups: 24 dp, and nothing between the rows of one. */
+    @Test
+    fun theGroupsAreSeparatedBySpaceAlone() {
+        app.start()
+        openSettings()
+        fun top(key: String) = row(key).getUnclippedBoundsInRoot().top
+        fun bottom(key: String) = row(key).getUnclippedBoundsInRoot().bottom
+        assertEquals(0f, (top("secure") - bottom("sync")).value, 0.5f)
+        assertEquals(24f, (top("appearance") - bottom("backup")).value, 0.5f)
+        assertEquals(24f, (top("diagnostics") - bottom("appearance")).value, 0.5f)
+        for (heading in listOf("Library", "General", "Support")) rule.onAllNodesWithText(heading).assertCountEquals(0)
     }
 
     @Test
@@ -228,6 +322,7 @@ class SettingsFlowTest {
         app.prepare { fakes.vault.setVault(exists = true, keyOnDevice = false) }
         tester.setContent { RestorableOwner { app.App() } }
         openSettings()
+        openSearch()
         node(SettingsTags.SEARCH).performTextInput("restore with")
         app.waitFor(SettingsTags.result("restore-with-recovery-key"))
         node(SettingsTags.result("restore-with-recovery-key")).performClick()

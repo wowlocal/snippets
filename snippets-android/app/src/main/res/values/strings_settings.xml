@@ -3,6 +3,7 @@
 <resources>
     <string name="settings_title">Settings</string>
     <string name="settings_search_placeholder">Search Settings</string>
+    <string name="settings_search_close">Close search</string>
     <string name="settings_search_header">Search Results</string>
     <string name="settings_search_empty">No settings match “%1$s”.</string>
     <string name="settings_section_library">Library</string>

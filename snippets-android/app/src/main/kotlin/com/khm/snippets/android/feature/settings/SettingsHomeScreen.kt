@@ -1,5 +1,7 @@
 package com.khm.snippets.android.feature.settings
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -7,34 +9,36 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -50,12 +54,15 @@ import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.WidthClass
 import com.khm.snippets.android.nav.WindowLayout
+import com.khm.snippets.android.ui.components.PlainRow
 import com.khm.snippets.android.ui.components.SearchField
 import com.khm.snippets.android.ui.components.SectionHeader
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
+import com.khm.snippets.android.ui.components.SnippetsIconButton
 import com.khm.snippets.android.ui.components.SnippetsSnackbarHost
-import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Spacing
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,14 +87,21 @@ fun SettingsHomeDestination(container: AppContainer, navigator: AppNavigator, la
         if (layout.isTwoPane && navigator.isInSettings && navigator.settingsPane == null) navigator.openSettingsPane(SettingsSyncRoute, isTwoPane = true)
     }
 
+    // On a phone an open pane is on its way in and has the back button; in two panes only what lies on the pane goes first.
+    val isInFront = if (layout.isTwoPane) !navigator.hasPushedSettings else navigator.settingsPane == null
+    BackHandler(enabled = viewModel.isSearching && isInFront, onBack = viewModel::onSearchClose)
+
     SettingsHomeScreen(
         state = state,
         query = viewModel.query,
+        isSearching = viewModel.isSearching,
         results = viewModel.results,
         layout = layout,
         selected = selected,
         isLocked = isLocked,
         onQueryChange = viewModel::onQueryChange,
+        onSearchOpen = viewModel::onSearchOpen,
+        onSearchClose = viewModel::onSearchClose,
         onOpen = { navigator.openSettingsPane(it.route, layout.isTwoPane) },
         onOpenResult = { result ->
             focusManager.clearFocus()
@@ -101,18 +115,21 @@ fun SettingsHomeDestination(container: AppContainer, navigator: AppNavigator, la
 private val NoICloudFlow: StateFlow<ICloudFlowState> = MutableStateFlow(ICloudFlowState())
 
 /**
- * SET (screens-settings-data.md §1, §2): the search field, then the sections with live
- * supporting texts, or the matches of the query.
+ * SET (screens-settings-data.md §1, §2): the panes in three groups, each with its live state, or
+ * the matches of the query.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsHomeScreen(
     state: SettingsHomeUiState,
     query: String,
+    isSearching: Boolean,
     results: List<SettingsResultUi>,
     layout: WindowLayout,
     selected: SettingsPane?,
     onQueryChange: (String) -> Unit,
+    onSearchOpen: () -> Unit,
+    onSearchClose: () -> Unit,
     onOpen: (SettingsPane) -> Unit,
     onOpenResult: (SettingsResultUi) -> Unit,
     onBack: () -> Unit,
@@ -120,41 +137,14 @@ fun SettingsHomeScreen(
 ) {
     val title = stringResource(R.string.settings_title)
     val scroll = rememberScrollState()
-    val scrolled by remember { derivedStateOf { scroll.value > 0 } }
     val snackbars = LocalAppSnackbars.current
-    val barColor = if (scrolled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .semantics { paneTitle = title }
             .testTag(SettingsTags.SCREEN),
         topBar = {
-            Column(modifier = Modifier.background(barColor), horizontalAlignment = Alignment.CenterHorizontally) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            title,
-                            modifier = Modifier
-                                .testTag(TestTags.TOPBAR_TITLE)
-                                .semantics { heading() },
-                        )
-                    },
-                    navigationIcon = { UpButton(onBack, if (isLocked) stringResource(R.string.git_back_blocked) else null) },
-                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                )
-                SearchField(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    placeholder = stringResource(R.string.settings_search_placeholder),
-                    modifier = Modifier
-                        .widthIn(max = Dimens.contentMaxWidthMedium)
-                        .fillMaxWidth()
-                        .padding(horizontal = Dimens.marginCompact)
-                        .padding(bottom = Spacing.s),
-                    fieldTag = SettingsTags.SEARCH,
-                    clearTag = SettingsTags.SEARCH_CLEAR,
-                )
-            }
+            SettingsBar(title, query, isSearching, isLocked, scroll, onQueryChange, onSearchOpen, onSearchClose, onBack)
         },
         snackbarHost = {
             SnippetsSnackbarHost(snackbars.controller.hostState, compact = !layout.isTwoPane && layout.widthClass == WidthClass.Compact)
@@ -182,10 +172,87 @@ fun SettingsHomeScreen(
     }
 }
 
+/**
+ * The title, with the search as an icon. The icon turns the bar into the field and brings the
+ * keyboard; the arrow in the field closes the search again. The bar keeps its height, so the list
+ * does not move.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsBar(
+    title: String,
+    query: String,
+    isSearching: Boolean,
+    isLocked: Boolean,
+    scroll: ScrollState,
+    onQueryChange: (String) -> Unit,
+    onSearchOpen: () -> Unit,
+    onSearchClose: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val field = remember { FocusRequester() }
+    val opener = remember { FocusRequester() }
+    var wasSearching by remember { mutableStateOf(isSearching) }
+    // Only the user's own step moves the focus: a search that is shown again brings no keyboard.
+    LaunchedEffect(isSearching) {
+        if (isSearching != wasSearching) (if (isSearching) field else opener).requestFocus()
+        wasSearching = isSearching
+    }
+    val searchLabel = stringResource(R.string.settings_search_placeholder)
+    if (!isSearching) {
+        TopAppBar(
+            title = { BarTitle(title) },
+            modifier = Modifier.lineWhenScrolled(scroll),
+            navigationIcon = { UpButton(onBack, if (isLocked) stringResource(R.string.git_back_blocked) else null) },
+            actions = {
+                SnippetsIconButton(
+                    icon = SnippetsIcon.Search,
+                    contentDescription = searchLabel,
+                    onClick = onSearchOpen,
+                    modifier = Modifier.focusRequester(opener),
+                    tag = SettingsTags.SEARCH_OPEN,
+                )
+            },
+            colors = settingsBarColors(),
+        )
+        return
+    }
+    Box(
+        modifier = Modifier
+            .lineWhenScrolled(scroll)
+            .background(MaterialTheme.colorScheme.surface)
+            .fillMaxWidth()
+            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+            .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        SearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = searchLabel,
+            modifier = Modifier
+                .widthIn(max = Dimens.contentMaxWidthMedium)
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s, vertical = Spacing.xs),
+            fieldTag = SettingsTags.SEARCH,
+            clearTag = SettingsTags.SEARCH_CLEAR,
+            focusRequester = field,
+            leading = {
+                SnippetsIconButton(
+                    icon = SnippetsIcon.ArrowBack,
+                    contentDescription = stringResource(R.string.settings_search_close),
+                    onClick = onSearchClose,
+                    tag = SettingsTags.SEARCH_CLOSE,
+                )
+            },
+        )
+    }
+}
+
 @Composable
 private fun SettingsSections(state: SettingsHomeUiState, selected: SettingsPane?, isLocked: Boolean, onOpen: (SettingsPane) -> Unit) {
     for (section in SettingsSection.entries) {
-        SectionHeader(stringResource(section.titleRes))
+        if (section != SettingsSection.entries.first()) SettingsGroupSpace()
         for (pane in section.panes) {
             val row = state.rows[pane]
             val isSelected = pane == selected
@@ -236,13 +303,12 @@ private fun SettingsResults(query: String, results: List<SettingsResultUi>, isLo
     }
     SectionHeader(stringResource(R.string.settings_search_header), tag = SettingsTags.SEARCH_HEADER)
     for (result in results) {
-        ListItem(
-            headlineContent = { Text(result.title) },
+        PlainRow(
+            title = result.title,
             modifier = Modifier
                 .clickable(enabled = !isLocked, role = Role.Button) { onOpen(result) }
                 .testTag(SettingsTags.result(result.key)),
-            supportingContent = { Text(result.paneTitle) },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            detail = result.paneTitle,
         )
     }
 }

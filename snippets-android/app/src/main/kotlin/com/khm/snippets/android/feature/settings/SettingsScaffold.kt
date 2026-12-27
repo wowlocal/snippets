@@ -1,5 +1,6 @@
 package com.khm.snippets.android.feature.settings
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +54,7 @@ import com.khm.snippets.android.ui.components.TestTags
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.Spacing
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
@@ -111,27 +115,19 @@ fun SettingsPaneScaffold(
     backBlockedReason: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val scroll = rememberScrollState()
     val snackbars = LocalAppSnackbars.current
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection)
             .semantics { paneTitle = title }
             .testTag(screenTag),
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        modifier = Modifier
-                            .testTag(TestTags.TOPBAR_TITLE)
-                            .semantics { heading() },
-                    )
-                },
+                title = { BarTitle(title) },
+                modifier = Modifier.lineWhenScrolled(scroll),
                 navigationIcon = { if (nested || !layout.isTwoPane) UpButton(onBack, backBlockedReason) },
                 colors = settingsBarColors(),
-                scrollBehavior = scrollBehavior,
             )
         },
         snackbarHost = {
@@ -150,7 +146,7 @@ fun SettingsPaneScaffold(
                 // The viewport ends at the bar and at the keyboard: what is scrolled into view is then seen.
                 .padding(top = padding.calculateTopPadding())
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(
                     start = padding.calculateStartPadding(LocalLayoutDirection.current),
                     end = padding.calculateEndPadding(LocalLayoutDirection.current),
@@ -184,9 +180,28 @@ internal fun UpButton(onBack: () -> Unit, blockedReason: String? = null) {
     )
 }
 
+@Composable
+internal fun BarTitle(title: String) = Text(
+    text = title,
+    modifier = Modifier
+        .testTag(TestTags.TOPBAR_TITLE)
+        .semantics { heading() },
+    style = SnippetsPageStyles.title,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun settingsBarColors() = TopAppBarDefaults.topAppBarColors(
-    containerColor = MaterialTheme.colorScheme.surface,
-    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-)
+internal fun settingsBarColors() = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+
+/** The bar keeps its colour; a hairline under it says that something has gone under it. */
+@Composable
+internal fun Modifier.lineWhenScrolled(scroll: ScrollState): Modifier {
+    val color = MaterialTheme.colorScheme.outlineVariant
+    return drawWithContent {
+        drawContent()
+        if (scroll.value > 0) {
+            val line = Dimens.borderThin.toPx()
+            drawRect(color, Offset(0f, size.height - line), Size(size.width, line))
+        }
+    }
+}

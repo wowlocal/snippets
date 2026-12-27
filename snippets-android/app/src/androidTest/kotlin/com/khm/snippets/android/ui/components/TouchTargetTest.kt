@@ -68,13 +68,13 @@ class TouchTargetTest {
             SnippetListItem(row = sampleRow(id = "b", tags = emptyList()), onClick = {}, onAction = {}, layout = SnippetRowLayout.TwoPane, selected = true)
             SnippetListItem(row = sampleRow(id = "c", tags = emptyList()), onClick = {}, onAction = {}, layout = SnippetRowLayout.Picker)
         }
-        // Rows are at least 56 dp high, and the trailing buttons the row covers are full targets.
+        // Rows are at least 56 dp high, and the Copy button of the selected row is a full target.
         val minimumRow = with(rule.density) { 56.dp.roundToPx() }
         val minimumButton = with(rule.density) { 48.dp.roundToPx() } - 1
         listOf("a", "b", "c").forEach { id ->
             assertTrue(rule.onNodeWithTag("library.row.$id").fetchSemanticsNode().size.height >= minimumRow)
         }
-        listOf("library.row.a.edit", "library.row.b.copy").forEach { tag ->
+        listOf("library.row.b.copy").forEach { tag ->
             val size = rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().size
             assertTrue("$tag is $size", size.width >= minimumButton && size.height >= minimumButton)
         }
@@ -94,12 +94,12 @@ class TouchTargetTest {
 
     @Test
     fun libraryChrome() {
-        assertAllTargets(expectedAtLeast = 12) {
-            LibrarySearchBar(query = "atlas", onQueryChange = {}, onMoreClick = {})
+        assertAllTargets(expectedAtLeast = 13) {
+            LibrarySearchBar(query = "atlas", onQueryChange = {}, onMoreClick = {}, activeFilterCount = 1, onOpenFilters = {})
             TagFilterRow(
                 tags = listOf(TagFilterUi(tag("work"), 12, true), TagFilterUi(tag("a"), 1, false)),
                 onToggleTag = {},
-                onOpenFilters = {},
+                onClear = {},
             )
             SecureCopyCountdown(
                 state = CountdownUi.Running("Atlas", deadlineMillis = 60_000),
@@ -114,7 +114,6 @@ class TouchTargetTest {
                 onAction = {},
             )
             NewSnippetFab(onClick = {})
-            NewSnippetFab(onClick = {}, expanded = false)
             NewSnippetFab(onClick = {}, small = true)
         }
         // The search field itself fills a touch target.

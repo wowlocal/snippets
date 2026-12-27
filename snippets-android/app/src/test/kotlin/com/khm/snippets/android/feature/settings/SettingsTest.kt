@@ -1,11 +1,11 @@
 package com.khm.snippets.android.feature.settings
 
 import androidx.lifecycle.SavedStateHandle
-import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.Overlays
 import com.khm.snippets.android.data.DiagnosticsError
 import com.khm.snippets.android.data.SyncFailureCode
+import com.khm.snippets.android.data.SyncOffer
 import com.khm.snippets.android.data.SyncProvider
 import com.khm.snippets.android.data.SyncState
 import com.khm.snippets.android.data.SyncStatus
@@ -23,6 +23,7 @@ import com.khm.snippets.android.testing.MainDispatcherRule
 import com.khm.snippets.android.testing.SourceStrings
 import com.khm.snippets.android.testing.monotonicClock
 import com.khm.snippets.core.diagnostics.DiagnosticsSummary
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -32,7 +33,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 class SettingsTest {
     @get:Rule val main = MainDispatcherRule()
@@ -105,6 +105,28 @@ class SettingsTest {
         // The Git row matches through its keywords (deploy key, recovery code), after the titles.
         assertEquals(listOf("add-recovery-key", "restore-with-recovery-key", "git-repository"), restored.results.map { it.key })
         assertEquals(SettingsRowTarget(SettingsRows.ADD_RECOVERY_KEY, SettingsRows.VAULT_STATUS), restored.results.first().target)
+    }
+
+    @Test
+    fun theSearchOpensEmptyStaysOpenAfterProcessDeathAndForgetsItsQueryWhenClosed() = runTest {
+        val saved = SavedStateHandle()
+        val viewModel = home(fakes(), saved)
+        assertFalse(viewModel.isSearching)
+        viewModel.onSearchOpen()
+        assertTrue(home(fakes(), saved).isSearching)
+        viewModel.onQueryChange("theme")
+        assertEquals("theme", home(fakes(), saved).query)
+        viewModel.onSearchClose()
+        val restored = home(fakes(), saved)
+        assertFalse(restored.isSearching)
+        assertEquals("", restored.query)
+    }
+
+    /** The headings are gone from the screen, and with them nothing from the search. */
+    @Test
+    fun everyPaneIsInAGroupAndEveryEntryIsFoundByItsTitle() {
+        assertEquals(SettingsPane.entries, SettingsSection.entries.flatMap { it.panes })
+        for (entry in catalog.entries) assertTrue(entry.title, entry.title in titles(entry.title))
     }
 
     @Test

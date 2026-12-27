@@ -1,5 +1,6 @@
 package com.khm.snippets.android.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -7,10 +8,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -71,27 +74,42 @@ class SnippetRowTest {
     }
 
     @Test
-    fun trailingButtonEditsInSinglePane() {
+    fun theMenuEditsInSinglePane() {
         setRow()
-        rule.onNodeWithTag("library.row.row.edit", useUnmergedTree = true).performClick()
+        rule.onNodeWithTag("library.row.row").performTouchInput { longClick() }
+        rule.onNodeWithTag("menu.item.edit").performClick()
         assertEquals(listOf(SnippetRowAction.Edit), actions)
         assertTrue(clicks.isEmpty())
-        rule.onNodeWithTag("library.row.row.copy", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** A picture that is the same in every row says nothing. */
+    @Test
+    fun noRowButTheSelectedOneHasAButton() {
+        rule.setThemedContent {
+            Column {
+                SnippetRowLayout.entries.forEach { layout ->
+                    SnippetListItem(row = sampleRow(id = layout.name), onClick = {}, onAction = {}, layout = layout)
+                }
+            }
+        }
+        SnippetRowLayout.entries.forEach {
+            rule.onNodeWithTag("library.row.${it.name}").assertExists()
+            rule.onNodeWithTag("library.row.${it.name}.copy", useUnmergedTree = true).assertDoesNotExist()
+        }
+        rule.onAllNodes(hasContentDescription("Edit"), useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
-    fun trailingButtonCopiesInTwoPane() {
-        setRow(layout = SnippetRowLayout.TwoPane)
+    fun theSelectedRowCopiesInTwoPane() {
+        setRow(layout = SnippetRowLayout.TwoPane, selected = true)
         rule.onNodeWithTag("library.row.row.copy", useUnmergedTree = true).performClick()
         assertEquals(listOf(SnippetRowAction.Copy), actions)
-        rule.onNodeWithTag("library.row.row.edit", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(clicks.isEmpty())
     }
 
     @Test
-    fun pickerHasNoTrailingButton() {
+    fun aTapPicksInThePicker() {
         setRow(layout = SnippetRowLayout.Picker)
-        rule.onNodeWithTag("library.row.row.edit", useUnmergedTree = true).assertDoesNotExist()
-        rule.onNodeWithTag("library.row.row.copy", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("library.row.row").performClick()
         assertEquals(listOf("click"), clicks)
     }
@@ -127,7 +145,7 @@ class SnippetRowTest {
     @Test
     fun partsCarryTheirTestTags() {
         setRow(isSecure = true, isPinned = true, isEnabled = false)
-        listOf("", ".name", ".preview", ".keyword", ".time", ".tags", ".edit", ".glyph.secure", ".glyph.pinned", ".glyph.disabled").forEach {
+        listOf("", ".name", ".preview", ".keyword", ".time", ".tags", ".glyph.secure", ".glyph.pinned").forEach {
             rule.onNodeWithTag("library.row.row$it", useUnmergedTree = true).assertExists()
         }
         rule.onNodeWithTag("library.row.row.copied", useUnmergedTree = true).assertDoesNotExist()
@@ -136,10 +154,19 @@ class SnippetRowTest {
         rule.onNodeWithTag("library.row.row.preview", useUnmergedTree = true).assertTextEquals("Disabled · Secure snippet")
     }
 
+    /** The section above says it already. */
+    @Test
+    fun noPinInsideThePinnedSection() {
+        rule.setThemedContent { SnippetListItem(row = sampleRow(isPinned = true), onClick = {}, onAction = {}, showPinned = false) }
+        rule.onNodeWithTag("library.row.row.glyph.pinned", useUnmergedTree = true).assertDoesNotExist()
+        val state = rule.onNodeWithTag("library.row.row").fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+        assertTrue(state, state.contains("Pinned"))
+    }
+
     @Test
     fun glyphsAreAbsentForAPlainRow() {
         setRow()
-        listOf(".glyph.secure", ".glyph.pinned", ".glyph.disabled").forEach {
+        listOf(".glyph.secure", ".glyph.pinned").forEach {
             rule.onNodeWithTag("library.row.row$it", useUnmergedTree = true).assertDoesNotExist()
         }
     }
@@ -209,13 +236,13 @@ class SnippetRowTest {
     }
 
     @Test
-    fun trailingButtonAndPillsAreCoveredByTheRow() {
-        setRow()
-        // The trailing button exposes nothing of its own: no action, no description.
-        val edit = rule.onNodeWithTag("library.row.row.edit", useUnmergedTree = true).fetchSemanticsNode().config
-        assertNull(edit.getOrNull(SemanticsActions.OnClick))
-        assertNull(edit.getOrNull(SemanticsProperties.ContentDescription))
-        assertNull(edit.getOrNull(SemanticsProperties.Role))
+    fun theCopyButtonAndPillsAreCoveredByTheRow() {
+        setRow(layout = SnippetRowLayout.TwoPane, selected = true)
+        // The button exposes nothing of its own: no action, no description.
+        val copy = rule.onNodeWithTag("library.row.row.copy", useUnmergedTree = true).fetchSemanticsNode().config
+        assertNull(copy.getOrNull(SemanticsActions.OnClick))
+        assertNull(copy.getOrNull(SemanticsProperties.ContentDescription))
+        assertNull(copy.getOrNull(SemanticsProperties.Role))
         // In the tree accessibility services read, the row is a single node without children,
         // and neither the pills nor the button contribute to it.
         val row = rule.onNodeWithTag("library.row.row").fetchSemanticsNode()
@@ -224,6 +251,7 @@ class SnippetRowTest {
         assertTrue("texts: $texts", texts.contains("Meeting notes"))
         assertFalse("texts: $texts", texts.contains("work"))
         assertFalse("texts: $texts", texts.contains("notes"))
+        assertFalse("the separator is spoken: $texts", texts.any { it.trim() == "·" })
         assertEquals(listOf("Meeting notes"), row.config[SemanticsProperties.ContentDescription])
     }
 
@@ -237,24 +265,24 @@ class SnippetRowTest {
     }
 
     @Test
-    fun rowIsAtLeastItsMinimumHeightAndTheTrailingButtonIsATouchTarget() {
-        setRow()
+    fun rowIsAtLeastItsMinimumHeightAndTheCopyButtonIsATouchTarget() {
+        setRow(layout = SnippetRowLayout.TwoPane, selected = true)
         val row = rule.onNodeWithTag("library.row.row").fetchSemanticsNode()
-        val edit = rule.onNodeWithTag("library.row.row.edit", useUnmergedTree = true).fetchSemanticsNode()
+        val copy = rule.onNodeWithTag("library.row.row.copy", useUnmergedTree = true).fetchSemanticsNode()
         with(rule.density) {
             assertTrue(row.size.height >= 96.dp.roundToPx() - 1)
-            assertTrue(edit.size.width >= 48.dp.roundToPx() - 1)
-            assertTrue(edit.size.height >= 48.dp.roundToPx() - 1)
+            assertTrue(copy.size.width >= 48.dp.roundToPx() - 1)
+            assertTrue(copy.size.height >= 48.dp.roundToPx() - 1)
         }
     }
 
     @Test
-    fun rowWithoutTagsIsAtLeastSeventyTwoDp() {
+    fun rowWithoutTagsIsAtLeastSixtyEightDp() {
         rule.setThemedContent {
             SnippetRow(row = sampleRow(tags = emptyList()), onClick = {}, onAction = {})
         }
         val row = rule.onNodeWithTag("library.row.row").fetchSemanticsNode()
-        with(rule.density) { assertTrue(row.size.height >= 72.dp.roundToPx() - 1) }
+        with(rule.density) { assertTrue(row.size.height >= 68.dp.roundToPx() - 1) }
         rule.onNodeWithTag("library.row.row.tags", useUnmergedTree = true).assertDoesNotExist()
     }
 

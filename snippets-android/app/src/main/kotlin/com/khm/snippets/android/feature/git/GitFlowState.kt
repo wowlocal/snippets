@@ -123,4 +123,7 @@ data class GitFlowState(
     val changedBranch: String? = null,
 ) {
     val isRunning: Boolean get() = operation != null
+
+    /** The steps while there is something to follow or to put right; [outcome] says how it ended. */
+    val visibleSteps: List<GitStepState> get() = if (isRunning || steps.any { it.state != StepState.Done }) steps else emptyList()
 }

@@ -60,10 +60,12 @@ object Dimens {
     val defaultWindowHeight = 800.dp
     val compactMaxWidth = 600.dp
     val listBottomPaddingWithFab = 88.dp
+    val fabElevation = 1.dp
+    val fabElevationHovered = 3.dp
     val listBottomPadding = 16.dp
 
     // Library row
-    val rowMinHeightTwoLines = 72.dp
+    val rowMinHeightTwoLines = 68.dp
     val rowMinHeightThreeLines = 96.dp
     val rowPaddingStart = 16.dp
     val rowPaddingEnd = 4.dp
@@ -72,19 +74,18 @@ object Dimens {
     val rowTagsGap = 6.dp
     val rowGlyphGap = 4.dp
     val rowGlyphLeading = 8.dp
-    val rowTimeLeading = 8.dp
-    val rowTokenGap = 8.dp
+    val rowTimeLeading = 12.dp
+    val rowLockGap = 6.dp
     val rowTokenMaxWidthFraction = 0.45f
     val rowPillGap = 6.dp
     val rowMaxPills = 3
     val rowSelectedInset = 8.dp
+    val rowHighlightCorner = 12.dp
     val rowDividerInset = 16.dp
     val rowSwipeThresholdFraction = 0.4f
     val rowSwipeContentInset = 24.dp
 
     // Keyword token and tag pill
-    val tokenPaddingHorizontal = 6.dp
-    val tokenPaddingVertical = 1.dp
     val pillMinHeight = 20.dp
     val pillPaddingHorizontal = 8.dp
     val pillIconGap = 4.dp
@@ -92,19 +93,23 @@ object Dimens {
     // Tag filter row and chips
     val filterRowMinHeight = 48.dp
     val chipGap = 8.dp
-    val chipDot = 8.dp
+    val chipMinHeight = 32.dp
+    val chipCrossGap = 6.dp
+    val filterDot = 8.dp
+    val filterDotInset = 10.dp
     val tagFieldInputMinWidth = 96.dp
     val inputChipHeight = 32.dp
 
     // Search bar
-    val searchBarMinHeight = 56.dp
-    val searchBarTopGap = 8.dp
+    val searchBarMinHeight = 52.dp
+    val searchBarTopGap = 4.dp
     val searchBarBottomGap = 4.dp
+    val libraryTitleMinHeight = 56.dp
 
     // Section header, footer
     val headerPaddingTop = 16.dp
     val headerPaddingBottom = 8.dp
-    val groupDividerSpace = 8.dp
+    val groupSpace = 20.dp
 
     // Empty state
     val emptyStateMessageMaxWidth = 360.dp
@@ -113,7 +118,8 @@ object Dimens {
     val syncRowMinHeight = 48.dp
     val cardPadding = 16.dp
     val cardMarginVertical = 8.dp
-    val reviewCardMaxLines = 4
+    val reviewCardMaxLines = 2
+    val cardTextIndent = 32.dp
 
     // Secure body panel, secret block
     val securePanelMinHeight = 200.dp
@@ -139,8 +145,11 @@ object Dimens {
     val bodyFieldMinHeightTwoPane = 240.dp
 
     // Settings rows, progress steps
-    val settingsRowMinHeight = 56.dp
-    val settingsRowMinHeightTwoLines = 72.dp
+    val settingsRowMinHeight = 64.dp
+    val settingsRowPaddingVertical = 10.dp
+    val settingsRowIcon = 22.dp
+    val settingsRowIconGap = 18.dp
+    val settingsGroupSpace = 24.dp
     val stepRowMinHeight = 40.dp
     val stepIconSlot = 24.dp
     val stepGap = 12.dp

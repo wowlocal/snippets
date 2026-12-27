@@ -34,7 +34,7 @@ import com.khm.snippets.android.nav.SettingsSyncRoute
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.openSecuritySettings
 import com.khm.snippets.android.ui.components.ProblemCard
-import com.khm.snippets.android.ui.components.SectionHeader
+import com.khm.snippets.android.ui.components.SettingsGroupSpace
 import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.bringIntoViewWhen
@@ -94,20 +94,20 @@ fun CloudScreen(
         }
         state.card?.let { CloudCard(it, onCardAction, onCopyCode) }
 
-        SectionHeader(stringResource(R.string.cloud_section_account))
+        SettingsGroupSpace()
         ValueRow(CloudTags.ROW_ACCOUNT, state.account, canSelect = true)
         state.library?.let { ValueRow(CloudTags.ROW_LIBRARY, it, canSelect = true) }
 
-        SectionHeader(stringResource(R.string.cloud_section_sync))
+        SettingsGroupSpace()
         ValueRow(CloudTags.ROW_STORAGE, R.string.cloud_storage, state.storage)
         ValueRow(CloudTags.ROW_SYNC, state.sync)
         ValueRow(CloudTags.ROW_ON_DEVICE, R.string.cloud_on_device, state.onDevice)
 
-        if (state.access != null || state.kit != null) SectionHeader(stringResource(R.string.cloud_section_security))
+        if (state.access != null || state.kit != null) SettingsGroupSpace()
         state.access?.let { ValueRow(CloudTags.ROW_ACCESS, R.string.cloud_access, it) }
         state.kit?.let { ValueRow(CloudTags.ROW_KIT, R.string.cloud_kit_row, it) }
 
-        if (state.actions.isNotEmpty()) SectionHeader(stringResource(R.string.cloud_section_actions))
+        if (state.actions.isNotEmpty()) SettingsGroupSpace()
         for (action in state.actions) {
             SettingsRow(
                 key = action.key,
@@ -115,7 +115,9 @@ fun CloudScreen(
                 kind = when {
                     state.flow.isWorking -> SettingsRowKind.Disabled
                     action == CloudAction.Disconnect -> SettingsRowKind.Destructive
-                    else -> SettingsRowKind.Action
+                    // The first is what this state asks for.
+                    action == state.actions.first() -> SettingsRowKind.Action
+                    else -> SettingsRowKind.Navigation
                 },
                 working = action == CloudAction.SyncNow && state.isSyncing,
                 tag = CloudTags.action(action.key),

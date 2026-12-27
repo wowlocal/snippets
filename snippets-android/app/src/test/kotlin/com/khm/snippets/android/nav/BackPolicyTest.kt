@@ -19,7 +19,7 @@ class BackPolicyTest {
 
     @Test
     fun aQueryIsClearedBeforeLeaving() {
-        assertEquals(BackDecision.ClearSearch, BackPolicy.decide(BackInput(listOf(list), isTwoPane = false, libraryHasQuery = true)))
+        assertEquals(BackDecision.CloseSearch, BackPolicy.decide(BackInput(listOf(list), isTwoPane = false, librarySearchIsOpen = true)))
     }
 
     @Test

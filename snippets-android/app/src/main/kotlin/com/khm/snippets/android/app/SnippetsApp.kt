@@ -27,6 +27,7 @@ import com.khm.snippets.android.data.ThemePreference
 import com.khm.snippets.android.feature.editor.EditorNoticeHost
 import com.khm.snippets.android.feature.git.GitCodeHost
 import com.khm.snippets.android.feature.incoming.IncomingHost
+import com.khm.snippets.android.feature.library.LaunchSearch
 import com.khm.snippets.android.feature.secure.RecoveryKeyHost
 import com.khm.snippets.android.feature.shared.LibraryCommand
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
@@ -42,6 +43,7 @@ import com.khm.snippets.android.nav.LocalWindowLayout
 import com.khm.snippets.android.nav.RouteSavedStateConfiguration
 import com.khm.snippets.android.nav.windowLayoutOf
 import com.khm.snippets.android.platform.AppShortcut
+import com.khm.snippets.android.ui.components.LocalDialogShown
 import com.khm.snippets.android.ui.components.rememberSnackbarController
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import kotlinx.coroutines.launch
@@ -52,9 +54,11 @@ import kotlinx.coroutines.launch
  *
  * The layout comes from the size the root is given, which is the window: tests can force any
  * size or rotation (`DeviceConfigurationOverride`) and get the layout that window would have.
+ *
+ * @param launch Whether the search may take the focus; without one it does not.
  */
 @Composable
-fun SnippetsApp(container: AppContainer) {
+fun SnippetsApp(container: AppContainer, launch: LaunchSearch = remember { LaunchSearch(isWanted = false) }) {
     AppTheme(container.settings) {
         BoxWithConstraints(
             modifier = Modifier
@@ -68,9 +72,13 @@ fun SnippetsApp(container: AppContainer) {
             val controller = rememberSnackbarController()
             val onAction: (SnackbarAction) -> Unit = remember(container, navigator) { { perform(it, container, navigator) } }
             val snackbars = rememberAppSnackbars(controller, onAction)
-            CompositionLocalProvider(LocalWindowLayout provides layout, LocalAppSnackbars provides snackbars) {
+            CompositionLocalProvider(
+                LocalWindowLayout provides layout,
+                LocalAppSnackbars provides snackbars,
+                LocalDialogShown provides launch::drop,
+            ) {
                 GlobalShortcuts(container, navigator, layout.isTwoPane)
-                SnippetsNavHost(container, backStack, navigator, layout)
+                SnippetsNavHost(container, backStack, navigator, layout, launch)
                 // Flows that run on top of whatever screen is open.
                 TransferHost(container)
                 UnsavedHost(container)

@@ -26,7 +26,10 @@ enum class SettingsPane(val titleRes: Int, val key: String, val icon: SnippetsIc
     About(R.string.settings_about, "about", SnippetsIcon.Info, SettingsAboutRoute),
 }
 
-/** The sections of the Settings list (screens-settings-data.md §1.1). */
+/**
+ * The groups of the Settings list (screens-settings-data.md §1.1). Space separates them on the
+ * screen; their titles are what the search index calls them.
+ */
 enum class SettingsSection(val titleRes: Int, val panes: List<SettingsPane>) {
     Library(R.string.settings_section_library, listOf(SettingsPane.Sync, SettingsPane.Secure, SettingsPane.Backup)),
     General(R.string.settings_section_general, listOf(SettingsPane.Appearance)),
@@ -72,6 +75,8 @@ object SettingsRows {
 object SettingsTags {
     const val SCREEN = "settings.screen"
     const val SEARCH = "settings.search"
+    const val SEARCH_OPEN = "settings.search.open"
+    const val SEARCH_CLOSE = "settings.search.close"
     const val SEARCH_CLEAR = "settings.search.clear"
     const val SEARCH_HEADER = "settings.search.header"
     const val SEARCH_EMPTY = "settings.search.empty"

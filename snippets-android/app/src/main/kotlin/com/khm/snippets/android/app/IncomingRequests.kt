@@ -50,6 +50,10 @@ object IncomingIntents {
     /** Opened again from Recents after it was finished: the request was handled then. */
     internal fun isReplay(flags: Int): Boolean = flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
 
+    /** The icon in the launcher, or what opens the app like it. */
+    fun isFromLauncher(intent: Intent?): Boolean =
+        intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+
     fun read(intent: Intent?): IncomingRequest? {
         if (intent == null || isReplay(intent.flags)) return null
         return when (intent.action) {

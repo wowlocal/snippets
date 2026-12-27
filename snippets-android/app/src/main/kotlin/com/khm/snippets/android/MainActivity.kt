@@ -15,6 +15,7 @@ import com.khm.snippets.android.app.BuildVariant
 import com.khm.snippets.android.app.AppleSignInTab
 import com.khm.snippets.android.app.IncomingIntents
 import com.khm.snippets.android.app.SnippetsApp
+import com.khm.snippets.android.feature.library.LaunchSearch
 import com.khm.snippets.android.platform.ScreenCaptureMonitor
 import com.khm.snippets.android.platform.appShortcutFor
 import com.khm.snippets.android.platform.keyboardShortcutGroup
@@ -28,6 +29,7 @@ import com.khm.snippets.android.platform.keyboardShortcutGroup
 class MainActivity : FragmentActivity() {
     private val container: AppContainer get() = (application as SnippetsApplication).container
     private lateinit var captureMonitor: ScreenCaptureMonitor
+    private lateinit var launch: LaunchSearch
     private val appleSignIn = AppleSignInTab(this) { container.iCloudFlow }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,13 +39,14 @@ class MainActivity : FragmentActivity() {
         BuildVariant.onLaunch(application as SnippetsApplication, intent)
         container.resumedActivity.follow(this)
         appleSignIn.follow()
+        launch = LaunchSearch(isWanted = savedInstanceState == null && IncomingIntents.isFromLauncher(intent))
         // Recreated: the request of this intent was handled by the instance before.
         if (savedInstanceState == null) receive(intent)
         // Loading takes a moment; if it ever takes longer, the screen says so itself.
         val splashEnd = SystemClock.elapsedRealtime() + MAXIMUM_SPLASH_MILLIS
         splash.setKeepOnScreenCondition { !container.isReady && SystemClock.elapsedRealtime() < splashEnd }
         captureMonitor = ScreenCaptureMonitor(this, container.screenCapture)
-        setContent { SnippetsApp(container) }
+        setContent { SnippetsApp(container, launch) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -53,7 +56,9 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun receive(intent: Intent?) {
-        container.incoming.offer(IncomingIntents.read(intent) ?: return)
+        val request = IncomingIntents.read(intent) ?: return
+        launch.drop()
+        container.incoming.offer(request)
     }
 
     override fun onStart() {
@@ -70,6 +75,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         captureMonitor.stop()
+        launch.drop()
         super.onStop()
         // A rotation is not leaving the app.
         if (!isChangingConfigurations) container.onAppBackgrounded()

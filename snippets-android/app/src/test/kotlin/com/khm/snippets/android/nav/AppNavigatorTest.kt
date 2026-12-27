@@ -2,7 +2,9 @@ package com.khm.snippets.android.nav
 
 import androidx.navigation3.runtime.NavKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppNavigatorTest {
@@ -71,6 +73,18 @@ class AppNavigatorTest {
         assertEquals(listOf(LibraryRoute, SettingsRoute, SettingsSecureRoute, SettingsSyncRoute), stack)
         navigator.leaveSettings()
         assertEquals(listOf<NavKey>(LibraryRoute), stack)
+    }
+
+    @Test
+    fun onlyWhatLiesOnAPaneOfSettingsIsPushed() {
+        val navigator = AppNavigator(mutableListOf(LibraryRoute))
+        assertFalse(navigator.hasPushedSettings)
+        navigator.openSettings(null, isTwoPane = true)
+        assertFalse(navigator.hasPushedSettings)
+        navigator.navigate(SettingsSyncGitRoute)
+        assertTrue(navigator.hasPushedSettings)
+        navigator.back(isTwoPane = true)
+        assertFalse(navigator.hasPushedSettings)
     }
 
     @Test

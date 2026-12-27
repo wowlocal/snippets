@@ -23,6 +23,9 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
 
     val isInSettings: Boolean get() = SettingsRoute in backStack
 
+    /** Nothing was opened from the library: also no snippet beside it. */
+    val isAtLibrary: Boolean get() = backStack.lastOrNull() == LibraryRoute
+
     /** The library is on screen: alone, or beside the editor in two panes. */
     fun showsLibrary(isTwoPane: Boolean): Boolean = when (backStack.lastOrNull()) {
         LibraryRoute -> true
@@ -102,6 +105,10 @@ class AppNavigator(private val backStack: MutableList<NavKey>) {
             val list = backStack.lastIndexOf(SettingsRoute)
             return if (list < 0) null else backStack.getOrNull(list + 1) as? SettingsDestination
         }
+
+    /** Something lies on the pane of Settings: back leaves that first. */
+    val hasPushedSettings: Boolean
+        get() = backStack.lastIndexOf(SettingsRoute).let { it >= 0 && backStack.size > it + 2 }
 
     /** Up in the Settings list: leaves Settings together with every pane of it. */
     fun leaveSettings() {

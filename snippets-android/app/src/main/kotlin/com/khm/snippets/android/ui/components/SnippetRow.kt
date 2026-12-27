@@ -32,10 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -81,6 +82,7 @@ import com.khm.snippets.android.ui.model.rowCustomActions
 import com.khm.snippets.android.ui.model.shiftHighlights
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
+import com.khm.snippets.android.ui.theme.SnippetsRowStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import kotlin.math.max
 
@@ -91,8 +93,12 @@ private const val PRESSED_STATE_LAYER_ALPHA = 0.10f
  * One library row (components.md §1): name, status glyphs and time; keyword token and preview;
  * tag pills. One component for the phone, two-pane and Insert Snippet layouts.
  *
+ * The row is text only: a button repeated in every row would be the loudest thing in the list.
+ * Edit is in the swipe, the row menu and the custom actions. The selected row of the two-pane
+ * layout, and only that one, has a Copy button, because a tap does not copy there.
+ *
  * The row is a single accessibility node. Its custom actions (Copy, Edit, Pin / Unpin,
- * Duplicate, Delete) and its trailing button report through [onAction]; a tap reports through
+ * Duplicate, Delete) and the Copy button report through [onAction]; a tap reports through
  * [onClick], because what a tap means depends on the layout.
  *
  * Wrap it in [SnippetRowSwipeBox] for the swipe actions, or use [SnippetListItem], which adds
@@ -102,6 +108,7 @@ private const val PRESSED_STATE_LAYER_ALPHA = 0.10f
  *   it for 1500 ms (see [CopiedRowState]).
  * @param showDivider Draws the inset divider under the row; pass false for the last row of a
  *   section. A selected row never draws one.
+ * @param showPinned False in a section that already says `Pinned`.
  * @param menuOpen Keeps the pressed state while the row menu is open.
  * @param onMenuRequest A long-press, right-click, Menu key or Shift+F10 asked for the row menu.
  *   The offset is the touch point relative to the row, or null for a keyboard request (anchor at
@@ -122,6 +129,7 @@ fun SnippetRow(
     selected: Boolean = false,
     copied: Boolean = false,
     showDivider: Boolean = true,
+    showPinned: Boolean = true,
     menuOpen: Boolean = false,
     onMenuRequest: ((touchPoint: DpOffset?) -> Unit)? = null,
     clickLabel: String? = null,
@@ -142,7 +150,8 @@ fun SnippetRow(
         ),
         label = "copiedFlash",
     )
-    val container = if (isSelected) colors.secondaryContainer else lerp(colors.surface, colors.secondaryContainer, flash)
+    val container = if (isSelected) colors.secondaryContainer else colors.surface
+    val flashColor = colors.secondaryContainer
 
     if (announceCopied) {
         val announcer = rememberAnnouncer()
@@ -176,8 +185,7 @@ fun SnippetRow(
     val accessibilityActions = rowAccessibilityActions(row, onAction)
 
     val inset = if (isSelected) Dimens.rowSelectedInset else 0.dp
-    val hasTrailing = layout != SnippetRowLayout.Picker
-    val trailingWidth = if (hasTrailing) Dimens.touchTarget + Dimens.rowPaddingEnd else Dimens.rowPaddingStart
+    val trailingWidth = if (isSelected) Dimens.touchTarget + Dimens.rowPaddingEnd else Dimens.rowPaddingStart
 
     Column(modifier = modifier.fillMaxWidth().background(colors.surface)) {
         Box(
@@ -187,6 +195,17 @@ fun SnippetRow(
                 .clip(shape)
                 .background(container)
                 .drawWithContent {
+                    if (!isSelected && flash > 0f) {
+                        // The same rounded shape a selected row has.
+                        val edge = Dimens.rowSelectedInset.toPx()
+                        drawRoundRect(
+                            color = flashColor,
+                            topLeft = Offset(edge, 0f),
+                            size = Size(size.width - 2 * edge, size.height),
+                            cornerRadius = CornerRadius(Dimens.rowHighlightCorner.toPx()),
+                            alpha = flash,
+                        )
+                    }
                     drawContent()
                     if (menuOpen) drawRect(pressedOverlay)
                 }
@@ -257,10 +276,10 @@ fun SnippetRow(
                             start = Dimens.rowPaddingStart - inset,
                             top = Dimens.rowPaddingVertical,
                             bottom = Dimens.rowPaddingVertical,
-                            end = if (hasTrailing) 0.dp else Dimens.rowPaddingStart - inset,
+                            end = if (isSelected) 0.dp else Dimens.rowPaddingStart,
                         ),
                 ) {
-                    RowFirstLine(row = row, displayName = displayName, rowTag = rowTag)
+                    RowFirstLine(row = row, displayName = displayName, showPinned = showPinned, isSelected = isSelected || copied, rowTag = rowTag)
                     Box(modifier = Modifier.padding(top = Dimens.rowLineGap)) {
                         val restAlpha by animateFloatAsState(
                             targetValue = if (copied) 0f else 1f,
@@ -270,7 +289,6 @@ fun SnippetRow(
                         RowSecondLine(
                             row = row,
                             rowTag = rowTag,
-                            onSelectedRow = isSelected,
                             // The line is 16 dp start padding plus the trailing area narrower than the row.
                             rowExtraWidth = Dimens.rowPaddingStart + trailingWidth + inset,
                             modifier = Modifier.graphicsLayer { alpha = restAlpha },
@@ -292,16 +310,8 @@ fun SnippetRow(
                         )
                     }
                 }
-                when (layout) {
-                    SnippetRowLayout.SinglePane -> SnippetsIconButton(
-                        icon = SnippetsIcon.Edit,
-                        contentDescription = stringResource(R.string.action_edit),
-                        onClick = { onAction(SnippetRowAction.Edit) },
-                        modifier = Modifier.padding(end = Dimens.rowPaddingEnd - inset.coerceAtMost(Dimens.rowPaddingEnd)),
-                        tag = rowTag + TestTags.Row.EDIT,
-                        hiddenFromAccessibility = true,
-                    )
-                    SnippetRowLayout.TwoPane -> SnippetsIconButton(
+                if (isSelected) {
+                    SnippetsIconButton(
                         icon = SnippetsIcon.ContentCopy,
                         contentDescription = stringResource(R.string.action_copy),
                         onClick = { onAction(SnippetRowAction.Copy) },
@@ -309,13 +319,12 @@ fun SnippetRow(
                         tag = rowTag + TestTags.Row.COPY,
                         hiddenFromAccessibility = true,
                     )
-                    SnippetRowLayout.Picker -> Unit
                 }
             }
         }
         if (showDivider && !isSelected) {
             HorizontalDivider(
-                modifier = Modifier.padding(start = Dimens.rowDividerInset),
+                modifier = Modifier.padding(horizontal = Dimens.rowDividerInset),
                 thickness = Dimens.borderThin,
                 color = colors.outlineVariant,
             )
@@ -378,6 +387,8 @@ internal fun rowActionLabel(action: SnippetRowAction, row: SnippetRowUi): String
 private fun RowFirstLine(
     row: SnippetRowUi,
     displayName: String,
+    showPinned: Boolean,
+    isSelected: Boolean,
     rowTag: String,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -389,59 +400,47 @@ private fun RowFirstLine(
         highlightedString(displayName, ranges, highlightBackground, highlightForeground)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (row.isSecure) {
+            Glyph(
+                icon = SnippetsIcon.Lock,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(end = Dimens.rowLockGap)
+                    .testTag(rowTag + TestTags.Row.GLYPH_SECURE),
+                tint = SnippetsTheme.colors.secure,
+                size = Dimens.iconStatus,
+            )
+        }
         Text(
             text = name,
             modifier = Modifier
                 .weight(1f)
                 .testTag(rowTag + TestTags.Row.NAME),
             color = if (row.isEnabled) colors.onSurface else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.titleMedium,
+            style = SnippetsRowStyles.name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (row.isSecure || row.isPinned || !row.isEnabled) {
+        val hasPin = row.isPinned && showPinned
+        if (hasPin) {
             Spacer(Modifier.width(Dimens.rowGlyphLeading - Dimens.rowGlyphGap))
-            if (row.isSecure) {
-                Glyph(
-                    icon = SnippetsIcon.Lock,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = Dimens.rowGlyphGap)
-                        .testTag(rowTag + TestTags.Row.GLYPH_SECURE),
-                    tint = SnippetsTheme.colors.secure,
-                    size = Dimens.iconStatus,
-                )
-            }
-            if (row.isPinned) {
-                Glyph(
-                    icon = SnippetsIcon.PushPinFilled,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = Dimens.rowGlyphGap)
-                        .testTag(rowTag + TestTags.Row.GLYPH_PINNED),
-                    tint = colors.primary,
-                    size = Dimens.iconStatus,
-                )
-            }
-            if (!row.isEnabled) {
-                Glyph(
-                    icon = SnippetsIcon.PauseCircle,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = Dimens.rowGlyphGap)
-                        .testTag(rowTag + TestTags.Row.GLYPH_DISABLED),
-                    tint = colors.onSurfaceVariant,
-                    size = Dimens.iconStatus,
-                )
-            }
+            Glyph(
+                icon = SnippetsIcon.PushPinFilled,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(start = Dimens.rowGlyphGap)
+                    .testTag(rowTag + TestTags.Row.GLYPH_PINNED),
+                tint = colors.primary,
+                size = Dimens.iconStatus,
+            )
         }
         if (row.time.isNotEmpty()) Text(
             text = row.time,
             modifier = Modifier
                 .padding(start = Dimens.rowTimeLeading)
                 .testTag(rowTag + TestTags.Row.TIME),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
+            color = if (isSelected) colors.onSurfaceVariant else SnippetsTheme.colors.quiet,
+            style = SnippetsRowStyles.time,
             maxLines = 1,
             softWrap = false,
         )
@@ -502,7 +501,6 @@ private fun prefixed(
 private fun RowSecondLine(
     row: SnippetRowUi,
     rowTag: String,
-    onSelectedRow: Boolean,
     rowExtraWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -534,9 +532,18 @@ private fun RowSecondLine(
                     KeywordToken(
                         keyword = keyword,
                         modifier = Modifier.testTag(rowTag + TestTags.Row.KEYWORD),
-                        enabled = row.isEnabled,
-                        onSelectedRow = onSelectedRow,
                         highlights = row.keywordHighlights,
+                    )
+                }
+            },
+            {
+                if (keyword != null && preview != null) {
+                    Text(
+                        text = KEYWORD_SEPARATOR,
+                        modifier = Modifier.clearAndSetSemantics {},
+                        color = colors.onSurfaceVariant,
+                        style = SnippetsRowStyles.preview,
+                        maxLines = 1,
                     )
                 }
             },
@@ -546,7 +553,7 @@ private fun RowSecondLine(
                         text = preview,
                         modifier = Modifier.testTag(rowTag + TestTags.Row.PREVIEW),
                         color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = SnippetsRowStyles.preview,
                         maxLines = previewMaxLines,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -554,8 +561,7 @@ private fun RowSecondLine(
             },
         ),
         modifier = modifier,
-    ) { (tokenMeasurables, previewMeasurables), constraints ->
-        val gap = Dimens.rowTokenGap.roundToPx()
+    ) { (tokenMeasurables, separatorMeasurables, previewMeasurables), constraints ->
         val rowWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + rowExtraWidth.roundToPx() else Constraints.Infinity
         val tokenMaxWidth = if (rowWidth == Constraints.Infinity) {
             Constraints.Infinity
@@ -563,7 +569,9 @@ private fun RowSecondLine(
             (rowWidth * Dimens.rowTokenMaxWidthFraction).toInt().coerceAtMost(constraints.maxWidth)
         }
         val token = tokenMeasurables.firstOrNull()?.measure(Constraints(maxWidth = tokenMaxWidth))
-        val previewLeft = if (token != null) token.width + gap else 0
+        val separator = separatorMeasurables.firstOrNull()?.measure(Constraints())
+        val separatorLeft = token?.width ?: 0
+        val previewLeft = separatorLeft + (separator?.width ?: 0)
         val previewMaxWidth = if (constraints.hasBoundedWidth) {
             (constraints.maxWidth - previewLeft).coerceAtLeast(0)
         } else {
@@ -587,10 +595,14 @@ private fun RowSecondLine(
         }
         layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
             token?.placeRelative(0, tokenY)
+            separator?.placeRelative(separatorLeft, baseline - separator[FirstBaseline])
             previewPlaceable?.placeRelative(previewLeft, previewY)
         }
     }
 }
+
+/** Between the keyword and the preview. Layout, not language. */
+private const val KEYWORD_SEPARATOR = " · "
 
 /** Stands in for the argument while a format string is split around it. */
 private const val FORMAT_ARGUMENT = "\u0000"

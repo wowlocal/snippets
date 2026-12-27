@@ -12,8 +12,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -78,6 +81,13 @@ internal fun ComposeContentTestRule.assertTouchTarget(node: SemanticsNode, what:
         bounds.width >= minimum && bounds.height >= minimum,
     )
 }
+
+/**
+ * Opens the editor from a library row through its custom action, as TalkBack does. The gestures that do
+ * the same have tests of their own ([SnippetRowSwipeTest], [SnippetRowTest]).
+ */
+@OptIn(ExperimentalTestApi::class)
+internal fun SemanticsNodeInteraction.editRow(): SemanticsNodeInteraction = performCustomAccessibilityActionWithLabel("Edit")
 
 /** Describes a node for failure messages. */
 internal fun SemanticsNode.describe(): String {

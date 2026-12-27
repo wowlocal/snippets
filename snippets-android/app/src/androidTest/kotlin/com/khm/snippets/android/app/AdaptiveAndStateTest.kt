@@ -6,12 +6,9 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -25,6 +22,7 @@ import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.settings.SettingsTags
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,7 +50,12 @@ class AdaptiveAndStateTest {
         rule.onAllNodesWithTag(EditorTags.TAB_DETAILS).assertCountEquals(0)
         app.waitFor(EditorTags.PREVIEW_TEXT)
         app.clearClipboard()
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.MEETING_ROOM) + TestTags.Row.COPY, useUnmergedTree = true).performClick()
+        // Only the selected row has the button.
+        rule.onAllNodesWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.COPY, useUnmergedTree = true).assertCountEquals(0)
+        app.row(Demo.MEETING_ROOM).performClick()
+        val copy = AppHarness.rowTag(Demo.MEETING_ROOM) + TestTags.Row.COPY
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag(copy, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(copy, useUnmergedTree = true).performClick()
         rule.waitUntil(15_000) { app.clipboardText() == "https://meet.example.com/design-review" }
     }
 
@@ -93,7 +96,7 @@ class AdaptiveAndStateTest {
     fun rotationKeepsTheEditorAndItsTab() {
         app.start()
         app.row(Demo.QUICK_REPLY)
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY)).editRow()
         app.waitFor(EditorTags.SCREEN)
         rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()
         app.waitFor(EditorTags.KEYWORD)
@@ -113,7 +116,7 @@ class AdaptiveAndStateTest {
         rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).performTextInput("token")
         app.waitForCount("1 of 9 snippets")
         app.row(Demo.ATLAS_TOKEN)
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.ATLAS_TOKEN) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(Demo.ATLAS_TOKEN)).editRow()
         app.waitFor(EditorTags.SCREEN)
         rule.onNodeWithTag(TestTags.SECURE_REVEAL).performClick()
         app.waitFor(TestTags.SECURE_BODY)
@@ -153,7 +156,7 @@ class AdaptiveAndStateTest {
         app.start()
         assertNoTextCut()
         app.row(Demo.MEETING_NOTES)
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.MEETING_NOTES) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(Demo.MEETING_NOTES)).editRow()
         app.waitFor(EditorTags.SCREEN)
         assertNoTextCut()
         rule.onNodeWithTag(EditorTags.TAB_DETAILS).performClick()

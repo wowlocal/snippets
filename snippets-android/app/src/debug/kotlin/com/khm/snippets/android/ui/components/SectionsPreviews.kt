@@ -16,7 +16,7 @@ private fun SectionsPreviewDark() = PreviewSurface(darkTheme = true, padded = fa
 private fun SectionsPreviewContent() {
     Column {
         PinnedHeader()
-        GroupDivider()
+        GroupSpace()
         LibraryCountFooter(visibleCount = 42, totalCount = 42, filtered = false)
         LibraryCountFooter(visibleCount = 3, totalCount = 42, filtered = true)
     }

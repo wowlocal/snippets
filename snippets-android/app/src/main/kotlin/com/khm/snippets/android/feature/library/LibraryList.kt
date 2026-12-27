@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -24,7 +23,7 @@ import com.khm.snippets.android.feature.shared.LibrarySyncUi
 import com.khm.snippets.android.feature.shared.SyncCardAction
 import com.khm.snippets.android.feature.shared.SyncPresentation
 import com.khm.snippets.android.feature.shared.resolve
-import com.khm.snippets.android.ui.components.GroupDivider
+import com.khm.snippets.android.ui.components.GroupSpace
 import com.khm.snippets.android.ui.components.LibraryCountFooter
 import com.khm.snippets.android.ui.components.PinnedHeader
 import com.khm.snippets.android.ui.components.SnippetListItem
@@ -49,6 +48,7 @@ internal fun LibraryList(
     selectedId: String?,
     onSelect: (String) -> Unit,
     listState: LazyListState,
+    onDragged: () -> Unit,
     bottomPadding: Dp,
     firstRowFocus: FocusRequester,
     onRowFocused: (String?) -> Unit,
@@ -56,10 +56,9 @@ internal fun LibraryList(
     returnFocus: FocusRequester,
     onRowLeft: (String) -> Unit,
 ) {
-    // The keyboard would cover half of the results.
-    val keyboard by rememberUpdatedState(LocalSoftwareKeyboardController.current)
+    val currentOnDragged by rememberUpdatedState(onDragged)
     LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) keyboard?.hide() }
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) currentOnDragged() }
     }
     val touchExploration = rememberTouchExplorationEnabled()
     val layout = if (isTwoPane) SnippetRowLayout.TwoPane else SnippetRowLayout.SinglePane
@@ -79,6 +78,7 @@ internal fun LibraryList(
             selected = row.id == selectedId,
             copied = row.id == state.copiedId,
             showDivider = showDivider,
+            showPinned = false,
             // The countdown row announces a secure copy.
             announceCopied = !row.isSecure,
         )
@@ -95,7 +95,7 @@ internal fun LibraryList(
         if (state.pinned.isNotEmpty()) {
             item(key = KEY_PINNED_HEADER) { PinnedHeader(Modifier.animateItem()) }
             rows(state.pinned, selectedId, rowItem)
-            if (state.others.isNotEmpty()) item(key = KEY_GROUP_DIVIDER) { GroupDivider(Modifier.animateItem()) }
+            if (state.others.isNotEmpty()) item(key = KEY_GROUP_SPACE) { GroupSpace(Modifier.animateItem()) }
         }
         rows(state.others, selectedId, rowItem)
         item(key = KEY_FOOTER) {
@@ -156,7 +156,10 @@ internal fun LibrarySyncStatus(sync: LibrarySyncUi, actionRunning: Boolean, acti
                 glyph = sync.glyph,
                 text = sync.text.resolve(),
                 actionTitle = when (val action = sync.action) {
-                    is SyncCardAction.Recovery -> stringResource(SyncPresentation.recoveryTitle(action.action))
+                    // Nothing is done before the review was read; what is done at once is called by its name.
+                    is SyncCardAction.Recovery -> stringResource(
+                        if (action.action.needsConfirmation) R.string.sync_card_review else SyncPresentation.recoveryTitle(action.action),
+                    )
                     SyncCardAction.OpenSyncSettings -> stringResource(R.string.sync_action_open_settings)
                     SyncCardAction.TryAgain -> stringResource(R.string.sync_recovery_try_again)
                     null -> null
@@ -172,6 +175,6 @@ internal fun LibrarySyncStatus(sync: LibrarySyncUi, actionRunning: Boolean, acti
 
 private const val KEY_SYNC = "sync"
 private const val KEY_PINNED_HEADER = "pinned-header"
-private const val KEY_GROUP_DIVIDER = "group-divider"
+private const val KEY_GROUP_SPACE = "group-space"
 private const val KEY_FOOTER = "footer"
 private const val CONTENT_TYPE_ROW = "row"

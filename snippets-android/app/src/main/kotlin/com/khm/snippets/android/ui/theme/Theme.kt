@@ -54,8 +54,11 @@ fun SnippetsTheme(
         darkTheme -> SnippetsDarkColorScheme
         else -> SnippetsLightColorScheme
     }
+    val ownColors = if (darkTheme) SnippetsDarkColors else SnippetsLightColors
     CompositionLocalProvider(
-        LocalSnippetsColors provides if (darkTheme) SnippetsDarkColors else SnippetsLightColors,
+        // On wallpaper surfaces the fixed quiet grey may lack contrast.
+        LocalSnippetsColors provides
+            if (dynamicColor && isDynamicColorAvailable) ownColors.copy(quiet = colorScheme.onSurfaceVariant) else ownColors,
         LocalTagPalette provides if (darkTheme) SnippetsDarkTagPalette else SnippetsLightTagPalette,
         LocalSnippetsTypography provides DefaultSnippetsTypography,
         LocalReducedMotion provides rememberReducedMotion(),

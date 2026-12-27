@@ -50,6 +50,7 @@ import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
+import com.khm.snippets.android.ui.theme.SnippetsPageStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 
@@ -133,7 +134,7 @@ fun FullScreenDialogScaffold(
                         .padding(horizontal = if (leading != null || showClose) Spacing.xs else Spacing.m)
                         .testTag(TestTags.TOPBAR_TITLE)
                         .semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
+                    style = SnippetsPageStyles.title,
                     // One line at ordinary sizes; a large font needs the second.
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -177,6 +178,7 @@ fun FullScreenDialogHost(
     secure: Boolean = false,
     content: @Composable (compact: Boolean) -> Unit,
 ) {
+    ReportDialogShown()
     val compact = isCompactWindow()
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
     val maxHeight: Dp = with(LocalDensity.current) { (windowHeightPx * Dimens.fullScreenDialogMaxHeightFraction).toDp() }

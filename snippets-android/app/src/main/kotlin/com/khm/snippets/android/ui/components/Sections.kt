@@ -1,8 +1,9 @@
 package com.khm.snippets.android.ui.components
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,14 +54,10 @@ fun PinnedHeader(modifier: Modifier = Modifier) {
     )
 }
 
-/** The full-width divider between the pinned group and the rest: 8 dp above and below. */
+/** The space between the pinned group and the rest. No line: the rows have their own. */
 @Composable
-fun GroupDivider(modifier: Modifier = Modifier) {
-    HorizontalDivider(
-        modifier = modifier.padding(vertical = Dimens.groupDividerSpace),
-        thickness = Dimens.borderThin,
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
+fun GroupSpace(modifier: Modifier = Modifier) {
+    Spacer(modifier.height(Dimens.groupSpace))
 }
 
 /**

@@ -26,6 +26,7 @@ import com.khm.snippets.android.feature.shared.SyncMenuAction
 import com.khm.snippets.android.feature.shared.SyncOptIn
 import com.khm.snippets.android.feature.shared.SyncPresentation
 import com.khm.snippets.android.feature.shared.uiText
+import com.khm.snippets.android.nav.SettingsBackupRoute
 import com.khm.snippets.android.nav.SyncReviewRoute
 import com.khm.snippets.android.platform.AuthResult
 import com.khm.snippets.android.platform.ClipboardService
@@ -42,6 +43,7 @@ import com.khm.snippets.android.testing.snippet
 import com.khm.snippets.android.ui.components.SnackbarKind
 import com.khm.snippets.android.ui.components.SnippetsHaptic
 import com.khm.snippets.android.ui.model.SnippetRowAction
+import com.khm.snippets.android.ui.model.TagFilterUi
 import com.khm.snippets.android.ui.model.TagUi
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -142,7 +144,28 @@ class LibraryViewModelTest {
         val library = harness().library()
         assertEquals(LibraryEmptyUi.FirstRun(SyncMenuAction.SetUp), library.empty())
         assertFalse(library.uiState.value.showFab)
-        assertFalse(library.uiState.value.showFilterRow)
+        assertFalse(library.uiState.value.offersFilters)
+        assertFalse(library.uiState.value.showsTagRow(searchOpen = true))
+    }
+
+    @Test
+    fun theTagsShowWithTheSearchOrAFilter() {
+        val work = TagFilterUi(TagUi("work", "work"), count = 2, selected = false)
+        val links = TagFilterUi(TagUi("links", "links"), count = 1, selected = false)
+        fun state(vararg chips: TagFilterUi) = LibraryUiState(filterChips = chips.toList(), activeFilterCount = chips.count { it.selected })
+
+        assertFalse(state().showsTagRow(searchOpen = true))
+        val idle = state(work, links)
+        assertTrue(idle.offersFilters)
+        assertFalse(idle.showsTagRow(searchOpen = false))
+        assertTrue(idle.showsTagRow(searchOpen = true))
+        assertEquals(listOf(work, links), idle.tagRow(searchOpen = true))
+
+        val on = work.copy(selected = true)
+        val filtered = state(on, links)
+        assertTrue(filtered.showsTagRow(searchOpen = false))
+        assertEquals(listOf(on), filtered.tagRow(searchOpen = false))
+        assertEquals(listOf(on, links), filtered.tagRow(searchOpen = true))
     }
 
     @Test
@@ -702,17 +725,17 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun theMoreMenuStartsTransfersInPlaceAndOpensSettings() = runTest {
+    fun transfersStartInPlaceAndTheMoreMenuLeadsToTheirSettings() = runTest {
         val h = harness(mail)
         val library = h.library()
         library.onImport()
         library.onExport()
-        library.onEncryptedBackup()
+        library.onOpenBackup()
         library.onOpenSettings()
-        assertEquals(listOf(LibraryEffect.OpenSettings(null)), h.effects)
+        assertEquals(listOf(LibraryEffect.OpenSettings(SettingsBackupRoute), LibraryEffect.OpenSettings(null)), h.effects)
         assertEquals(
-            listOf(TransferRequest.Import, TransferRequest.ExportForSharing, TransferRequest.EncryptedBackup),
-            h.transfers.flow.take(3).toList(),
+            listOf(TransferRequest.Import, TransferRequest.ExportForSharing),
+            h.transfers.flow.take(2).toList(),
         )
     }
 

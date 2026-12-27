@@ -9,6 +9,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
@@ -24,6 +28,18 @@ import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Spacing
 import kotlin.math.max
+
+/** Told when a dialog comes up over the screen. The app shell provides it. */
+val LocalDialogShown = staticCompositionLocalOf<() -> Unit> { {} }
+
+@Composable
+internal fun ReportDialogShown() {
+    val shown by rememberUpdatedState(LocalDialogShown.current)
+    DisposableEffect(Unit) {
+        shown()
+        onDispose { }
+    }
+}
 
 /**
  * The confirmation dialog template (components.md §16.1).
@@ -87,6 +103,7 @@ fun ConfirmDialog(
     confirmEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    ReportDialogShown()
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -250,6 +267,7 @@ fun ProgressDialog(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    ReportDialogShown()
     AlertDialog(
         onDismissRequest = {},
         confirmButton = {},

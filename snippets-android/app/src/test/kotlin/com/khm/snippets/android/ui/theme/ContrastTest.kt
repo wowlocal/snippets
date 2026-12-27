@@ -27,39 +27,42 @@ class ContrastTest {
     )
 
     private val pairs = listOf(
-        Pair("onSurface on surface", 16.30, 14.32) { it.scheme.onSurface to it.scheme.surface },
-        Pair("onSurface on surfaceContainerHigh", 14.01, 11.18) { it.scheme.onSurface to it.scheme.surfaceContainerHigh },
-        Pair("onSurface on surfaceContainerHighest", 13.25, 9.56) { it.scheme.onSurface to it.scheme.surfaceContainerHighest },
-        Pair("onSurface on secondaryContainer", 13.26, 7.25) { it.scheme.onSurface to it.scheme.secondaryContainer },
-        Pair("onSurfaceVariant on surface", 8.94, 10.90) { it.scheme.onSurfaceVariant to it.scheme.surface },
-        Pair("onSurfaceVariant on surfaceContainer", 8.06, 9.65) { it.scheme.onSurfaceVariant to it.scheme.surfaceContainer },
-        Pair("onSurfaceVariant on surfaceContainerHigh", 7.68, 8.51) { it.scheme.onSurfaceVariant to it.scheme.surfaceContainerHigh },
-        Pair("onSurfaceVariant on surfaceContainerHighest", 7.27, 7.27) { it.scheme.onSurfaceVariant to it.scheme.surfaceContainerHighest },
-        Pair("onSurfaceVariant on secondaryContainer", 7.27, 5.51) { it.scheme.onSurfaceVariant to it.scheme.secondaryContainer },
-        Pair("primary on surface", 6.16, 10.89) { it.scheme.primary to it.scheme.surface },
-        Pair("primary on surfaceContainerHighest", 5.00, 7.27) { it.scheme.primary to it.scheme.surfaceContainerHighest },
-        Pair("primary on secondaryContainer", 5.01, 5.51) { it.scheme.primary to it.scheme.secondaryContainer },
-        Pair("onPrimary on primary", 6.47, 7.74) { it.scheme.onPrimary to it.scheme.primary },
+        Pair("onSurface on surface", 17.16, 17.07) { it.scheme.onSurface to it.scheme.surface },
+        Pair("onSurface on surfaceContainerHigh", 14.97, 14.34) { it.scheme.onSurface to it.scheme.surfaceContainerHigh },
+        Pair("onSurface on surfaceContainerHighest", 13.93, 12.47) { it.scheme.onSurface to it.scheme.surfaceContainerHighest },
+        Pair("onSurface on secondaryContainer", 14.58, 12.37) { it.scheme.onSurface to it.scheme.secondaryContainer },
+        Pair("onSurfaceVariant on surface", 6.89, 8.31) { it.scheme.onSurfaceVariant to it.scheme.surface },
+        Pair("onSurfaceVariant on surfaceContainer", 6.22, 7.38) { it.scheme.onSurfaceVariant to it.scheme.surfaceContainer },
+        Pair("onSurfaceVariant on surfaceContainerHigh", 6.00, 6.98) { it.scheme.onSurfaceVariant to it.scheme.surfaceContainerHigh },
+        Pair("onSurfaceVariant on surfaceContainerHighest", 5.59, 6.07) { it.scheme.onSurfaceVariant to it.scheme.surfaceContainerHighest },
+        Pair("onSurfaceVariant on secondaryContainer", 5.85, 6.02) { it.scheme.onSurfaceVariant to it.scheme.secondaryContainer },
+        Pair("primary on surface", 6.46, 11.50) { it.scheme.primary to it.scheme.surface },
+        Pair("primary on surfaceContainerHighest", 5.24, 8.40) { it.scheme.primary to it.scheme.surfaceContainerHighest },
+        Pair("primary on secondaryContainer", 5.49, 8.33) { it.scheme.primary to it.scheme.secondaryContainer },
+        Pair("onPrimary on primary", 6.46, 7.73) { it.scheme.onPrimary to it.scheme.primary },
         Pair("onPrimaryContainer on primaryContainer", 7.24, 7.24) { it.scheme.onPrimaryContainer to it.scheme.primaryContainer },
-        Pair("onSecondaryContainer on secondaryContainer", 7.25, 7.25) { it.scheme.onSecondaryContainer to it.scheme.secondaryContainer },
+        Pair("onSecondaryContainer on secondaryContainer", 7.95, 10.96) { it.scheme.onSecondaryContainer to it.scheme.secondaryContainer },
         Pair("onTertiaryContainer on tertiaryContainer", 7.27, 7.27) { it.scheme.onTertiaryContainer to it.scheme.tertiaryContainer },
-        Pair("error on surface", 6.15, 10.90) { it.scheme.error to it.scheme.surface },
-        Pair("error on surfaceContainerHigh", 5.28, 8.51) { it.scheme.error to it.scheme.surfaceContainerHigh },
-        Pair("onError on error", 6.46, 7.72) { it.scheme.onError to it.scheme.error },
-        Pair("onErrorContainer on errorContainer", 7.24, 7.24) { it.scheme.onErrorContainer to it.scheme.errorContainer },
+        Pair("error on surface", 6.46, 11.51) { it.scheme.error to it.scheme.surface },
+        Pair("error on surfaceContainerHigh", 5.63, 9.67) { it.scheme.error to it.scheme.surfaceContainerHigh },
+        Pair("onError on error", 6.46, 7.71) { it.scheme.onError to it.scheme.error },
+        Pair("onErrorContainer on errorContainer", 7.23, 7.23) { it.scheme.onErrorContainer to it.scheme.errorContainer },
         Pair("inverseOnSurface on inverseSurface", 11.54, 10.13) { it.scheme.inverseOnSurface to it.scheme.inverseSurface },
-        Pair("inversePrimary on inverseSurface", 7.71, 5.00) { it.scheme.inversePrimary to it.scheme.inverseSurface },
-        Pair("secure on surface", 6.18, 10.86) { it.extended.secure to it.scheme.surface },
-        Pair("secure on surfaceContainerHighest", 5.02, 7.25) { it.extended.secure to it.scheme.surfaceContainerHighest },
-        Pair("secure on secondaryContainer", 5.03, 5.49) { it.extended.secure to it.scheme.secondaryContainer },
+        Pair("inversePrimary on inverseSurface", 7.70, 5.00) { it.scheme.inversePrimary to it.scheme.inverseSurface },
+        Pair("secure on surface", 6.49, 11.46) { it.extended.secure to it.scheme.surface },
+        Pair("secure on surfaceContainerHighest", 5.26, 8.37) { it.extended.secure to it.scheme.surfaceContainerHighest },
+        Pair("secure on secondaryContainer", 5.51, 8.30) { it.extended.secure to it.scheme.secondaryContainer },
         Pair("onSecureContainer on secureContainer", 7.26, 7.26) { it.extended.onSecureContainer to it.extended.secureContainer },
-        Pair("warning on surface", 6.16, 10.87) { it.extended.warning to it.scheme.surface },
-        Pair("warning on surfaceContainerHighest", 5.01, 7.26) { it.extended.warning to it.scheme.surfaceContainerHighest },
+        Pair("warning on surface", 6.47, 11.47) { it.extended.warning to it.scheme.surface },
+        Pair("warning on surfaceContainerHighest", 5.25, 8.38) { it.extended.warning to it.scheme.surfaceContainerHighest },
         Pair("onWarningContainer on warningContainer", 7.23, 7.23) { it.extended.onWarningContainer to it.extended.warningContainer },
-        Pair("success on surface", 6.15, 10.85) { it.extended.success to it.scheme.surface },
-        Pair("success on surfaceContainerHighest", 5.00, 7.24) { it.extended.success to it.scheme.surfaceContainerHighest },
-        Pair("outline on surface", 4.25, 5.84, isText = false) { it.scheme.outline to it.scheme.surface },
-        Pair("outline on surfaceContainerHigh", 3.65, 4.56, isText = false) { it.scheme.outline to it.scheme.surfaceContainerHigh },
+        Pair("success on surface", 6.46, 11.45) { it.extended.success to it.scheme.surface },
+        Pair("success on surfaceContainerHighest", 5.24, 8.36) { it.extended.success to it.scheme.surfaceContainerHighest },
+        Pair("quiet on surface", 5.09, 5.73) { it.extended.quiet to it.scheme.surface },
+        Pair("quiet on surfaceContainerLow", 4.76, 5.35) { it.extended.quiet to it.scheme.surfaceContainerLow },
+        Pair("quiet on surfaceContainer", 4.60, 5.09) { it.extended.quiet to it.scheme.surfaceContainer },
+        Pair("outline on surface", 4.46, 6.16, isText = false) { it.scheme.outline to it.scheme.surface },
+        Pair("outline on surfaceContainerHigh", 3.89, 5.18, isText = false) { it.scheme.outline to it.scheme.surfaceContainerHigh },
     )
 
     @Test
@@ -101,8 +104,8 @@ class ContrastTest {
     fun worstTagTextOnItsFillReachesTheStatedRatio() {
         val worstLight = light.tags.slots.minOf { contrast(it.text, it.fill) }
         val worstDark = dark.tags.slots.minOf { contrast(it.text, it.fill) }
-        assertTrue("light: $worstLight", worstLight >= 4.87 - ROUNDING)
-        assertTrue("dark: $worstDark", worstDark >= 8.35 - ROUNDING)
+        assertTrue("light: $worstLight", worstLight >= 5.32 - ROUNDING)
+        assertTrue("dark: $worstDark", worstDark >= 9.27 - ROUNDING)
         (light.tags.slots + dark.tags.slots).forEach { slot ->
             assertTrue(contrast(slot.text, slot.fill) >= 4.5)
         }

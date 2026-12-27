@@ -2,6 +2,9 @@ package com.khm.snippets.android.feature.library
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -12,14 +15,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -28,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.khm.snippets.android.R
 import com.khm.snippets.android.app.AppContainer
+import com.khm.snippets.android.data.LibraryAvailability
 import com.khm.snippets.android.feature.shared.CollectEffects
 import com.khm.snippets.android.feature.shared.FocusMoves
 import com.khm.snippets.android.feature.shared.LocalAppSnackbars
@@ -36,9 +41,11 @@ import com.khm.snippets.android.nav.AppNavigator
 import com.khm.snippets.android.nav.WindowLayout
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.platform.openSecuritySettings
+import com.khm.snippets.android.ui.model.CountdownUi
 import com.khm.snippets.android.ui.components.SnackbarKind
 import com.khm.snippets.android.ui.components.rememberAnnouncer
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
+import com.khm.snippets.android.ui.components.rememberTouchExplorationEnabled
 import com.khm.snippets.android.ui.model.SnippetRowAction
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -46,13 +53,17 @@ import kotlinx.coroutines.flow.first
 /**
  * The `library` entry of the navigation host: creates the ViewModel, turns its effects into
  * navigation, snackbars, haptics and announcements, handles the hardware-keyboard shortcuts
- * and back with a query (DESIGN.md §3.3 rule 4), then draws [LibraryScreen].
+ * and back with an open search (DESIGN.md §3.3 rule 4), then draws [LibraryScreen].
+ *
+ * @param launch The search field's chance to get the focus after a launch (§2.11).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryDestination(
     container: AppContainer,
     navigator: AppNavigator,
     layout: WindowLayout,
+    launch: LaunchSearch,
 ) {
     val viewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(container))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -77,6 +88,27 @@ fun LibraryDestination(
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
 
+    // From the field's focus until nothing in the top area has it: Tab goes through the tags there.
+    var searchHasFocus by remember { mutableStateOf(false) }
+    val touchExploration = rememberTouchExplorationEnabled()
+    // Drawn as open from the first frame: a title row that leaves at once would only be a flicker.
+    // Not over a copied secret either: a keyboard may show the start of the clip above its keys.
+    val opensAtLaunch = launch.isPending && !touchExploration && countdown !is CountdownUi.Running && when (state.content) {
+        LibraryContent.Rows -> true
+        is LibraryContent.Empty -> false
+        is LibraryContent.Loading -> container.library.snapshot.value.let {
+            it.availability == LibraryAvailability.Loading || it.entries.isNotEmpty()
+        }
+    }
+    val searchOpen = searchHasFocus || viewModel.query.isNotEmpty() || opensAtLaunch
+    val closeSearch: () -> Unit = {
+        launch.drop()
+        searchHasFocus = false
+        viewModel.onClearQuery()
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+    }
+
     LaunchedEffect(selectedId) { viewModel.onSelectionChanged(selectedId) }
 
     var initialFocusDecided by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +128,7 @@ fun LibraryDestination(
             LibraryEffect.ShowKeyboardShortcuts -> activity?.requestShowKeyboardShortcuts()
             LibraryEffect.FocusSearch -> {
                 initialFocusDecided = true
+                launch.drop()
                 focusMoves.onceAttached(searchFocus)
                 keyboard?.show()
             }
@@ -106,16 +139,28 @@ fun LibraryDestination(
     DisposableEffect(viewModel, snackbars) {
         viewModel.onVisibilityChanged(true)
         onDispose {
+            launch.drop()
             viewModel.onVisibilityChanged(false)
             snackbars.dismiss(SnackbarKind.Tip)
         }
     }
     LaunchedEffect(container.overlays) { container.overlays.dismissals.collect { viewModel.dismissOverlays() } }
 
-    // Rule 4 of back: a query is cleared first. Tag filters stay.
-    BackHandler(enabled = viewModel.query.isNotEmpty() && state.sheet == null && state.dialog == null) {
-        viewModel.onClearQuery()
-        focusManager.clearFocus(force = true)
+    // Rule 4 of back: an open search closes first. Tag filters stay.
+    BackHandler(enabled = searchOpen && state.sheet == null && state.dialog == null, onBack = closeSearch)
+
+    // A search without a query is only its keyboard. When that goes, by the back gesture for one, the search is
+    // over; and when another window takes the focus, the keyboard must not be back after it.
+    val hasKeyboard = WindowInsets.isImeVisible
+    var hadKeyboard by remember { mutableStateOf(false) }
+    LaunchedEffect(hasKeyboard, searchHasFocus) {
+        val keyboardLeft = hadKeyboard && !hasKeyboard
+        hadKeyboard = searchHasFocus && hasKeyboard
+        if (keyboardLeft && searchHasFocus && viewModel.query.isEmpty()) closeSearch()
+    }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        if (!windowInfo.isWindowFocused && searchHasFocus && viewModel.query.isEmpty()) closeSearch()
     }
 
     // `%d results`, once typing has paused for a second (§2.9).
@@ -126,15 +171,27 @@ fun LibraryDestination(
         announcer.announce(results)
     }
 
-    // A hardware-keyboard launch starts with focus on the first row (§8). Decided once, when
-    // the first rows appear: switching input mode later must never move focus.
+    // Where the focus is first, decided once, when the first rows appear: in the search field after a launch
+    // (§2.11), else with a hardware keyboard on the first row (§8). Switching input mode later never moves it.
     val inputModeManager = LocalInputModeManager.current
+    val currentOpensAtLaunch by rememberUpdatedState(opensAtLaunch)
     LaunchedEffect(Unit) {
-        if (initialFocusDecided) return@LaunchedEffect
+        if (initialFocusDecided) return@LaunchedEffect launch.drop()
         viewModel.uiState.first { it.content !is LibraryContent.Loading }
+        if (launch.isPending && currentOpensAtLaunch) {
+            // Without the focus of the window the keyboard would not come.
+            snapshotFlow { windowInfo.isWindowFocused || !launch.isPending || !currentOpensAtLaunch }.first { it }
+        }
         // Whoever came for the search has the focus there already.
-        if (initialFocusDecided) return@LaunchedEffect
+        if (initialFocusDecided) return@LaunchedEffect launch.drop()
         initialFocusDecided = true
+        if (launch.isPending && currentOpensAtLaunch && navigator.isAtLibrary && focusMoves.onceAttached(searchFocus)) {
+            searchHasFocus = true
+            keyboard?.show()
+            launch.drop()
+            return@LaunchedEffect
+        }
+        launch.drop()
         if (inputModeManager.inputMode == InputMode.Keyboard && viewModel.uiState.value.content == LibraryContent.Rows) {
             focusMoves.onceAttached(firstRowFocus)
         }
@@ -186,8 +243,18 @@ fun LibraryDestination(
         layout = layout,
         isTwoPane = isTwoPane,
         selectedId = selectedId,
-        onSelect = { id -> navigator.openEditor(id) },
-        searchFocus = searchFocus,
+        onSelect = { id ->
+            // The keyboard would cover half of what was chosen.
+            if (searchHasFocus && viewModel.query.isEmpty()) closeSearch()
+            navigator.openEditor(id)
+        },
+        search = LibrarySearch(
+            focus = searchFocus,
+            onFocused = { searchHasFocus = true },
+            onLeft = { searchHasFocus = false },
+            onClose = closeSearch,
+        ),
+        searchOpen = searchOpen,
         firstRowFocus = firstRowFocus,
         listState = listState,
         onRowFocused = { id ->

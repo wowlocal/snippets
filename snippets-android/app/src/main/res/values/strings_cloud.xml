@@ -41,10 +41,6 @@
     <string name="cloud_stage_attention">Setup needs attention. Your local snippets are safe.</string>
     <string name="cloud_stage_first_failed_title">Account Connected — Sync Needs Attention</string>
     <string name="cloud_stage_first_failed">Your local snippets are safe. Setup will remain incomplete until a sync finishes. %1$s</string>
-    <string name="cloud_section_account">Account</string>
-    <string name="cloud_section_sync">Sync</string>
-    <string name="cloud_section_security">Security</string>
-    <string name="cloud_section_actions">Account Actions</string>
     <string name="cloud_account_none">Not connected</string>
     <string name="cloud_account_connected">Account connected</string>
     <string name="cloud_account_review">Account needs review</string>

@@ -33,7 +33,9 @@ interface LibraryActions {
     fun onNewFromClipboard()
     fun onImport()
     fun onExport()
-    fun onEncryptedBackup()
+
+    /** `Import and Export`: the Backup pane of Settings, which has all three ways. */
+    fun onOpenBackup()
     fun onOpenSettings()
     fun onShowKeyboardShortcuts()
     fun onSyncMenuAction()

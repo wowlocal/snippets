@@ -9,7 +9,7 @@ import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -208,39 +208,32 @@ fun SnippetsIconButton(
 }
 
 /**
- * The library's `New Snippet` FAB: extended while the list is at the top, collapsed after
- * scrolling, and the small variant in windows lower than 480 dp.
+ * The library's create button: a plus in a quiet square, the small variant in windows lower than
+ * 480 dp. It has no label, so that it covers as little of the list as possible.
  */
 @Composable
 fun NewSnippetFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    expanded: Boolean = true,
     small: Boolean = false,
 ) {
     val description = stringResource(R.string.library_fab_description)
     val tagged = modifier.testTag(TestTags.LIBRARY_FAB)
-    val container = MaterialTheme.colorScheme.primaryContainer
-    val content = MaterialTheme.colorScheme.onPrimaryContainer
+    val container = MaterialTheme.colorScheme.secondaryContainer
+    val content = MaterialTheme.colorScheme.onSecondaryContainer
+    val elevation = FloatingActionButtonDefaults.elevation(
+        defaultElevation = Dimens.fabElevation,
+        pressedElevation = Dimens.fabElevation,
+        focusedElevation = Dimens.fabElevation,
+        hoveredElevation = Dimens.fabElevationHovered,
+    )
     if (small) {
-        SmallFloatingActionButton(
-            onClick = onClick,
-            modifier = tagged,
-            containerColor = container,
-            contentColor = content,
-            elevation = FloatingActionButtonDefaults.elevation(),
-        ) {
+        SmallFloatingActionButton(onClick, tagged, containerColor = container, contentColor = content, elevation = elevation) {
             Glyph(SnippetsIcon.Add, contentDescription = description)
         }
     } else {
-        ExtendedFloatingActionButton(
-            text = { Text(stringResource(R.string.library_fab_label)) },
-            icon = { Glyph(SnippetsIcon.Add, contentDescription = description) },
-            onClick = onClick,
-            modifier = tagged,
-            expanded = expanded,
-            containerColor = container,
-            contentColor = content,
-        )
+        FloatingActionButton(onClick, tagged, containerColor = container, contentColor = content, elevation = elevation) {
+            Glyph(SnippetsIcon.Add, contentDescription = description)
+        }
     }
 }

@@ -26,6 +26,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,7 +49,7 @@ class EditorFlowTest {
 
     private fun open(number: Int) {
         app.row(number)
-        rule.onNodeWithTag(AppHarness.rowTag(number) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(number)).editRow()
         app.waitFor(EditorTags.SCREEN)
     }
 

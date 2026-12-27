@@ -16,6 +16,7 @@ import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.settings.SettingsTags
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,7 +52,7 @@ class ScreenCaptureFlowTest {
     fun aRevealedBodyIsNotCaptured() {
         app.start()
         app.row(Demo.ATLAS_TOKEN)
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.ATLAS_TOKEN) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(Demo.ATLAS_TOKEN)).editRow()
         assertCaptured(TestTags.SECURE_PANEL, isCaptured = true)
         assertEquals(false, flag())
         node(TestTags.SECURE_REVEAL).performClick()

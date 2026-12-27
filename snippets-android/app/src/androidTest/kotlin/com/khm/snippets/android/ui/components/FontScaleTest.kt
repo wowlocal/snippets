@@ -133,10 +133,30 @@ class FontScaleTest {
     }
 
     @Test
+    fun theTagSheetGrowsWithTheFont() {
+        rule.setThemedContent(fontScale = 2f) {
+            // Not in a scrolling column: the sheet scrolls its own list.
+            Column(modifier = Modifier.requiredWidth(widthDp.dp)) {
+                TagFilterSheetContent(
+                    tags = listOf(TagFilterUi(tag("links"), 2, false), TagFilterUi(tag("infrastructure and hosting"), 12, true)),
+                    libraryTagCount = 2, activeFilterCount = 1, query = "", onQueryChange = {}, onToggleTag = {}, onClear = {},
+                )
+            }
+        }
+        assertNoTextIsCut(expectedAtLeast = 3)
+        // A long name wraps and its row grows with it.
+        fun height(tag: String) = rule.onNodeWithTag("tags.row.$tag").fetchSemanticsNode().size.height
+        assertTrue(height("infrastructure and hosting") > height("links"))
+        assertFullyShown("Filter by Tags (1)")
+        assertFullyShown("Clear")
+        assertFullyShown("A snippet must match every selected tag.")
+    }
+
+    @Test
     fun libraryChromeGrowsWithTheFont() {
         setScaled {
-            LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = {})
-            TagFilterRow(tags = listOf(TagFilterUi(tag("work"), 12, true)), onToggleTag = {}, onOpenFilters = {})
+            LibrarySearchBar(query = "", onQueryChange = {}, onMoreClick = {}, onOpenFilters = {})
+            TagFilterRow(tags = listOf(TagFilterUi(tag("work"), 12, true)), onToggleTag = {}, onClear = {})
             SecureCopyCountdown(
                 state = CountdownUi.Running("Atlas API token", deadlineMillis = 42_000),
                 onClearNow = {},
@@ -152,7 +172,7 @@ class FontScaleTest {
             PinnedHeader()
             LibraryCountFooter(visibleCount = 3, totalCount = 42, filtered = true)
         }
-        assertNoTextIsCut(expectedAtLeast = 9)
+        assertNoTextIsCut(expectedAtLeast = 10)
         // The time left is never shortened, whatever happens to the name.
         val tail = allNodes().first { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.any { it.text.contains("Clears in 0:42") } == true &&
