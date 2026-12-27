@@ -197,6 +197,18 @@ class CloudFlowTest {
         assertNotEquals(check, h.overlay)
     }
 
+    @Test
+    fun anAccountThatIsNotMadeTwiceIsSaidTwice() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        h.act(viewModel, CloudAction.SignIn)
+        for (refusals in 1..2) {
+            h.refuse(CloudProblem.UNAVAILABLE)
+            h.answer(CloudAnswer.CreateAccount)
+            assertEquals(CloudOverlay.Choose(offersDevice = true, CloudProblem.UNAVAILABLE, refusals), h.overlay)
+        }
+    }
+
     /** What can be put right in the form is said there; the way back is never lost. */
     @Test
     fun aRefusedKeyIsCorrectedInTheForm() = runTest {
@@ -338,6 +350,9 @@ class CloudFlowTest {
         h.answer(CloudAnswer.Text("WRNG".repeat(13)))
         assertEquals("secure_setup_failed", viewModel.uiState.value.overlayCard!!.code)
         assertNull("its own button is right below", viewModel.uiState.value.overlayCard!!.action)
+        val refused = h.overlay as CloudOverlay.EnterKit
+        h.answer(CloudAnswer.Text("WRNH".repeat(13)))
+        assertEquals("the same again is news", refused.copy(refusals = 2), h.overlay)
         h.answer(CloudAnswer.Scan)
         assertTrue((h.overlay as CloudOverlay.EnterKit).hasNoCamera)
         h.answer(CloudAnswer.Dismiss)

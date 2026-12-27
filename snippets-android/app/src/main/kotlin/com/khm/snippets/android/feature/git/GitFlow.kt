@@ -427,10 +427,12 @@ class GitFlow(
     private suspend fun askForCode(purpose: CodePurpose, problem: UiText?): GitAnswer {
         val answer = CompletableDeferred<GitAnswer>()
         pending = answer
-        current.update { it.copy(decision = GitDecision.CodeEntry(purpose, problem)) }
+        val before = (current.value.decision as? GitDecision.CodeEntry)?.refusals ?: 0
+        val refusals = if (problem == null) before else before + 1
+        current.update { it.copy(decision = GitDecision.CodeEntry(purpose, problem, refusals = refusals)) }
         return answer.await().also {
             pending = null
-            if (it is GitAnswer.Code) current.update { state -> state.copy(decision = GitDecision.CodeEntry(purpose, isChecking = true)) }
+            if (it is GitAnswer.Code) current.update { state -> state.copy(decision = GitDecision.CodeEntry(purpose, isChecking = true, refusals = refusals)) }
         }
     }
 

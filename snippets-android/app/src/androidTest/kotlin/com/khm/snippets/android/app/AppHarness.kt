@@ -9,7 +9,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -49,6 +51,9 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     /** Stands in for the on-screen keyboard's controller. */
     var keyboard: SoftwareKeyboardController? by mutableStateOf(null)
 
+    /** Stands in for the device's vibration. */
+    var haptics: HapticFeedback? = null
+
     /**
      * False keeps the device's keyboard away. It moves the screen when it comes and goes, which the test clock knows
      * nothing of: a click is then sent to where the button was, and hits nothing.
@@ -79,7 +84,10 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
     @Composable
     fun App() {
         DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale)) {
-            CompositionLocalProvider(LocalSoftwareKeyboardController provides (keyboard ?: LocalSoftwareKeyboardController.current)) {
+            CompositionLocalProvider(
+                LocalSoftwareKeyboardController provides (keyboard ?: LocalSoftwareKeyboardController.current),
+                LocalHapticFeedback provides (haptics ?: LocalHapticFeedback.current),
+            ) {
                 if (hasKeyboard) SnippetsApp(container) else InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) { SnippetsApp(container) }
             }
         }

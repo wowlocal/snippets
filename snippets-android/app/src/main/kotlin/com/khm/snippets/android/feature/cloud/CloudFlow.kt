@@ -297,8 +297,9 @@ class CloudFlow(
     /** @return the step to go on with, or null when this is over. */
     private suspend fun chooseWay(offersDevice: suspend () -> Boolean): Step? {
         var problem: CloudProblem? = null
+        var refusals = 0
         while (true) {
-            when (ask(CloudOverlay.Choose(offersDevice(), problem))) {
+            when (ask(CloudOverlay.Choose(offersDevice(), problem, refusals))) {
                 CloudAnswer.UseKey -> return Step.Key
                 CloudAnswer.UseDevice -> return Step.Device
                 CloudAnswer.CreateAccount -> try {
@@ -307,6 +308,7 @@ class CloudFlow(
                 } catch (failure: CloudAccountFailure) {
                     if (!failure.belongsToTheForm) return end(failure)
                     problem = failure.problem
+                    refusals += 1
                 }
                 else -> return null
             }
@@ -467,7 +469,7 @@ class CloudFlow(
                 return opened()
             } catch (failed: CloudAccountFailure) {
                 if (failed.problem == CloudProblem.SIGN_IN_REQUIRED) return report(failed)
-                overlay = CloudOverlay.EnterKit(failureOf(failed))
+                overlay = CloudOverlay.EnterKit(failureOf(failed), refusals = overlay.refusals + 1)
             }
         }
     }

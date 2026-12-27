@@ -62,9 +62,19 @@ sealed interface GitDecision {
     data object JoinPlainText : GitDecision
     data object ReplacedLibrary : GitDecision
 
-    /** @param problem What was wrong with the code before. @param isChecking One is being checked. */
+    /**
+     * @param problem What was wrong with the code before.
+     * @param isChecking One is being checked.
+     * @param refusals How many codes were refused. Typing takes the error away, and the next refusal may come before the
+     *   screen has shown the checking: without this the same problem again would look like no change.
+     */
     @Immutable
-    data class CodeEntry(val purpose: CodePurpose, val problem: UiText? = null, val isChecking: Boolean = false) : GitDecision
+    data class CodeEntry(
+        val purpose: CodePurpose,
+        val problem: UiText? = null,
+        val isChecking: Boolean = false,
+        val refusals: Int = 0,
+    ) : GitDecision
 
     @Immutable
     data class NewCode(val isActive: Boolean) : GitDecision

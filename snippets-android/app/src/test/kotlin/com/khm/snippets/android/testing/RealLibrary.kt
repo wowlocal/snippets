@@ -29,8 +29,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -119,10 +121,20 @@ class RealLibrary(
     }
 
     override fun close() {
-        scope.cancel()
+        scope.cancelAndWait()
         mainThread.close()
         root.deleteRecursively()
     }
+}
+
+/**
+ * What was cancelled still has its `finally` blocks to run. Left behind it runs into the next test, and what it does
+ * there (on a main dispatcher that is gone, for one) is held against that one.
+ */
+fun CoroutineScope.cancelAndWait() {
+    val job = coroutineContext.job
+    job.cancel()
+    runBlocking { withTimeoutOrNull(10_000) { job.join() } }
 }
 
 fun realLibraryTest(block: suspend CoroutineScope.(RealLibrary) -> Unit) = RealLibrary().open().use { library ->
