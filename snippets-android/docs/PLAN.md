@@ -162,6 +162,11 @@ Orchestrator's running plan. Updated as waves finish.
 
   Also there: a sealed conflict copy that the user deleted comes back after a change of provider, because its
   new seal no longer matches the receipt (read in Swift; reproduced and fixed in Kotlin).
+- **Swift loses the text of an undone deletion** (run with the real engine, in-memory library and backend): the
+  deletion is sent and its answer is lost, another device writes over it, and the user takes the deletion
+  back. The restored text looks like the last agreed version, so the other one replaces it on every device,
+  without a copy. After a damaged checkpoint Swift keeps both. Kotlin keeps both in either case
+  (`UndoneDeletionTest`, `SyncJournal.mergeAncestor`).
 - Needs a rule shared by Swift, Linux and Kotlin: a deleted secure record of another vault stops a device
   that has a different vault for good.
 - **Swift Git setup can lock everyone out of a library** (read, not reproduced in Swift; tested in
@@ -219,10 +224,24 @@ Orchestrator's running plan. Updated as waves finish.
 - Engine, long simulations: `twoDevicesThroughResets` seed 713788 loses a text. The user undoes a deletion after
   the library was recovered without that snippet, and the old text goes over the newer one of another
   device without a copy. The app offers Undo only while its message shows, so not there. Not fixed.
-- Engine, long simulations: `twoDevicesThroughResets` seed 719214 loses a text, and this order is possible in the
-  app. A deletion is sent without an answer and undone, another device meanwhile puts its own text over the
-  deletion, and then the first device's checkpoint is damaged. After the review the undone snippet looks
-  unchanged and the other text replaces it without a copy. Older than the journal fixes. Not fixed.
+- Engine: when `journal.json` itself is damaged, a repair does not know what was sent without an answer. A
+  deletion or an edit that was taken back then still loses to another device's version (`CheckpointRepair`).
+  By reading, not by a test.
+- Engine: a repair of `base.json` cannot tell an offer that was refused from one that is open. If the process
+  died between the base and the journal just before, a snippet may get a conflict copy that nobody needs.
+- Engine: a review writes the journal and then empties the base. If the process dies in between, the repeated
+  review forgets a version that was seen but not yet in the base (`Entry.seen`), and takes the older one for
+  the ancestor. That can make a needless copy, or bring back a snippet that was deleted. No text is lost.
+- Engine, long simulations: a deletion comes back in `twoDevicesThroughResets` seeds 807235 and 832477,
+  `threeDevicesWithAVault` seed 814811 and `twoDevicesBesideAnAppThatBringsConflictsBack` seeds 827925 and
+  842891. The causes are not known yet; in some an edit on another device may have won, which would be right.
+- Engine, long simulations: `largeRecordsThroughResets` seed 52121 loses a text. After two changes of account
+  and a replaced library an edit that was never sent gives way to a deletion on the other device. The cause is
+  not known yet.
+- Comparisons with Swift, one case each. `journal-differential` seed 271228: after a review Swift gives a
+  conflict copy a new version and Kotlin keeps the one in the library. `projection-interop` seed 271228,
+  engine script 89: Swift has sent a rename of a conflict copy when the round ends, in Kotlin it still
+  waits. The same seed, projection: a date in the year 5,800,000 is written differently.
 - Engine, simulations: `twoDevicesBesideAnotherVault` seed 1005436 never settles, and in
   `twoDevicesBesideOneWithoutAVault` seed 1013402 a deleted text comes back. Both are the same at 3e95cec4,
   before the changes to conflicts inside conflict copies.

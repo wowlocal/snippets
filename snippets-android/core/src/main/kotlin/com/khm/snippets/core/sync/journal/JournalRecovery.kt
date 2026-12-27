@@ -1,6 +1,7 @@
 package com.khm.snippets.core.sync.journal
 
 import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.EnvelopeMerge
 import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal.ConflictRequirement
@@ -40,13 +41,18 @@ internal fun JournalDraft.resetWithinLibrary(
 ) {
     val before = HashMap(entries)
     val arriving = arrivals
+    val offers = unansweredOffers(confirmed).filterKeys { it !in arriving }
     resetForAccountChange(current, confirmed, deviceId, now, discoverSecureCarriers)
     transformEntries { entry ->
         val id = entry.desired.id
         // A reset that is repeated after a crash finds an empty base, and the facts here.
         val agreed = confirmed.envelope(id)
         val known = arrived(arriving, current[id]) ?: before[id]?.knownVersion(agreed) ?: agreed ?: before[id]?.preReviewMergeAncestor
-        val offered = before[id]?.let { it.offered?.envelope ?: it.preReviewOffer }
+        // Nor may an earlier review's offer go before the base has another version of the record: the process
+        // may have died before the base was emptied. What went out since then with the body both knew says
+        // nothing new.
+        val earlier = before[id]?.takeIf { agreed == null || sameVersion(agreed, it.preReviewMergeAncestor) }?.preReviewOffer
+        val offered = offers[id]?.takeUnless { earlier != null && known != null && EnvelopeMerge.haveSameBody(it, known) } ?: earlier
         entry.withReview(
             ancestor = current[id], known = true,
             preReviewMergeAncestor = known.takeIf { isRemoteCurrent }, preReviewOffer = if (isRemoteCurrent) offered else known ?: offered,
@@ -197,7 +203,7 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
         val agreed = prior?.let { before[id]?.knownVersion(it[id]) ?: it[id] }
         // The same goes for an offer without an answer. If the backend has it, the older copy is no
         // change to it. (Swift takes it for the ancestor, and the text that was sent is lost.)
-        val offered = before[id]?.offered?.envelope
+        val offered = before[id]?.offered?.envelope?.takeIf { id !in arriving }
         when {
             ancestor != null -> entry.withReview(
                 ancestor, known = true, arrived(arriving, ancestor) ?: agreed,
@@ -210,6 +216,24 @@ private fun JournalDraft.beginReview(reviewed: SyncBase, fingerprint: String, de
             else -> entry.withReview(null, known = false)
         }
     }
+}
+
+/**
+ * What this device has sent of each record without an answer, whoever owns it. A review forgets every
+ * offer, and [SyncJournal.mergeAncestor] still has to know what may have been replaced by it.
+ *
+ * Not one that was made against another version than [confirmed] has: that one is settled.
+ */
+private fun JournalDraft.unansweredOffers(confirmed: SyncBase): Map<UUID, SyncEnvelope> {
+    val offers = HashMap<UUID, SyncEnvelope>()
+    fun note(offer: Offered?) {
+        val id = offer?.envelope?.id ?: return
+        if (offer.recordVersion == confirmed.recordVersion(id)) offers.putIfAbsent(id, offer.envelope)
+    }
+    for (entry in entries.values) note(entry.offered)
+    for (edge in dependencies.values) for (requirement in edge.requirements.values) note(requirement.offered)
+    for (edge in dependencies.values) note(edge.sourceOffered)
+    return offers
 }
 
 /** [local], when it is a fetched version that the base had no time to record. */

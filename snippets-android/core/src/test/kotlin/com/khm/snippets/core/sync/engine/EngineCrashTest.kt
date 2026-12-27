@@ -52,6 +52,7 @@ abstract class CrashHistories internal constructor(
             if (world.submitsLeft-- <= 0) throw SyncTransportFailure.Unreachable("offline")
             for (record in records) world.onSubmitted(record)
             val reply = world.backend.submit(records, at)
+            if (world.losesReply) throw SyncTransportFailure.Unreachable("no reply")
             return disk.step("submitted") { reply.copy(accountIdentity = account, datasetIdentity = dataset) }
         }
 
@@ -78,6 +79,7 @@ abstract class CrashHistories internal constructor(
         var dataset = 1
         var isDamaged = false
         var submitsLeft = Int.MAX_VALUE
+        var losesReply = false
         var onSubmitted: (WireRecord) -> Unit = {}
         val device = scope.connected("aaaaaaa1", TestVault.SHARED)
         val peer = scope.connected("bbbbbbb2", TestVault.SHARED)
@@ -241,6 +243,19 @@ abstract class CrashHistories internal constructor(
         world.device.library.edit(id(1), body = "edited")
         world.device.library.delete(id(3))
         world.device.library.add(id(4), "new")
+    }
+
+    /** The other device has written over the deletion, and this one does not know that it arrived. */
+    @Test fun anUndoneDeletionAndARepairedCheckpoint() = atEveryStep(setOf("mine", "theirs", "two"), atLeast = 25) { world ->
+        world.shared(1 to "mine", 2 to "two")
+        val deleted = world.device.library.delete(id(1))!!
+        world.losesReply = true
+        world.device.engine().apply { noteUserDeletions(setOf(id(1))) }.sync()
+        world.losesReply = false
+        assertTrue(world.device.library.restore(deleted))
+        world.peer.library.edit(id(1), body = "theirs")
+        world.finish(world.peer.engine(), world.peer)
+        world.isDamaged = true
     }
 
     /**

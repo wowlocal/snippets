@@ -468,8 +468,9 @@ class SyncJournal private constructor(
      * on top of it by someone who never saw what it replaced. If this device has that body
      * again, or still, then the offer is the ancestor, and the body is kept in a conflict. It
      * is so after a deletion that was taken back, and for a conflict copy the user has edited:
-     * its first version is sent once more, over the edit, and then the edit again. Swift takes
-     * the confirmed value, finds the body here unchanged, and replaces it.
+     * its first version is sent once more, over the edit, and then the edit again. The same goes
+     * for the offer that was unresolved at a review. Swift takes the confirmed value, finds the
+     * body here unchanged, and replaces it.
      *
      * An edit or a deletion is one of the version the user saw, also when [confirmed] does not
      * have it yet: the process may have died after that version was written to the library. The
@@ -495,13 +496,15 @@ class SyncJournal private constructor(
         arrivals[remote.id]?.let { if (entry != null && samePayload(it, entry.desired)) return entry.desired }
         var known = confirmed.envelope(remote.id)
         if (entry != null) known = entry.knownVersion(known)
+        var offers = unansweredOffers(remote.id, confirmed.recordVersion(remote.id))
         if (known == null && entry?.reviewedLocalSnapshotKnown == true) {
             if (sameVersion(entry.preReviewOffer, remote)) return entry.preReviewOffer
+            offers = offers + listOfNotNull(entry.preReviewOffer)
             known = entry.preReviewMergeAncestor ?: entry.reviewedLocalAncestor?.takeIf { sameVersion(it, remote) }
         }
         if (known == null) return firstVersionOfCopy(remote.id)
         if (local == null || local.deleted || sameVersion(remote, known)) return known
-        return unansweredOffers(remote.id, confirmed.recordVersion(remote.id)).firstOrNull { offer ->
+        return offers.firstOrNull { offer ->
             !EnvelopeMerge.haveSameBody(local, offer) && (offer.deleted || EnvelopeMerge.haveSameBody(local, known))
         } ?: known
     }
