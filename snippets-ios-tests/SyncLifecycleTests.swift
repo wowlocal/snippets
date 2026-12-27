@@ -2421,6 +2421,9 @@ private nonisolated final class LocalFullResyncDriverProbe:
     func fetchChanges() async throws {
         throw SyncTransportFailure.unreachable(detail: "local-full-resync driver probe")
     }
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
+        throw SyncTransportFailure.unreachable(detail: "local-full-resync driver probe")
+    }
     func cancelOperations() async {}
     func installBatchProvider(
         _ provider: nonisolated(nonsending) @escaping @Sendable (
