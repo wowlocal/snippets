@@ -296,7 +296,7 @@ Purpose: view and change one entry. Every change is stored as it is made; there 
 │ Agenda                                         │  grows with the text; the page scrolls
 │                                                │
 │                                                │
-│ Preview Placeholders [▾]                       │  editor.preview.toggle (only with placeholders)
+│ [▾] Preview Placeholders                       │  editor.preview.toggle (only with placeholders)
 │ ┌────────────────────────────────────────────┐ │
 │ │ Meeting notes — 2026-11-25                 │ │  editor.preview.text (when expanded)
 │ └────────────────────────────────────────────┘ │

@@ -338,7 +338,7 @@ protected                            unavailable (no screen lock, vault missing)
 └──────────────────────────────┘     └──────────────────────────────┘
 ```
 
-| State | Content | Footer line under the panel (`bodySmall`) |
+| State | Content | Footer line under the panel (`bodySmall`, `quiet`, 8 dp above, at the panel's start edge) |
 |---|---|---|
 | `locked` | `lock` 32 dp in `secure`; optional reason line (`bodyMedium`, `onSurfaceVariant`); `FilledTonalButton` `Reveal Secure Content` | `Content is encrypted. Metadata remains searchable.` |
 | `unlocking` | Same; the button is disabled and shows a 16 dp spinner + `Authenticating…` | same |

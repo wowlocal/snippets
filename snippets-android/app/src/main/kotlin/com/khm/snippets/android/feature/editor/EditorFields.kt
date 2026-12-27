@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -392,7 +393,13 @@ private fun PreviewDisclosure(preview: String) {
             .padding(end = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(if (expanded) SnippetsIcon.ExpandLess else SnippetsIcon.ExpandMore, contentDescription = null, tint = primary)
+        Glyph(
+            icon = if (expanded) SnippetsIcon.ExpandLess else SnippetsIcon.ExpandMore,
+            contentDescription = null,
+            // The drawing starts at the edge of the text above it, not the empty space of the icon.
+            modifier = Modifier.offset(x = -Spacing.xs),
+            tint = primary,
+        )
         Text(stringResource(R.string.editor_preview_toggle), color = primary, style = MaterialTheme.typography.labelLarge)
     }
     AnimatedVisibility(
@@ -400,7 +407,10 @@ private fun PreviewDisclosure(preview: String) {
         enter = if (reducedMotion) fadeIn(tween(Motion.REDUCED_FADE)) else expandVertically(tween(Motion.DISCLOSURE)) + fadeIn(tween(Motion.DISCLOSURE)),
         exit = if (reducedMotion) fadeOut(tween(Motion.REDUCED_FADE)) else shrinkVertically(tween(Motion.DISCLOSURE)) + fadeOut(tween(Motion.DISCLOSURE)),
     ) {
-        PreviewBlock(preview)
+        Column {
+            PreviewBlock(preview)
+            Spacer(Modifier.height(Spacing.s))
+        }
     }
 }
 

@@ -109,7 +109,8 @@ private fun fieldColors(isQuiet: Boolean): TextFieldColors {
         disabledContainerColor = container,
         errorContainerColor = container,
         focusedBorderColor = colors.primary,
-        unfocusedBorderColor = colors.outlineVariant,
+        // A border of 0 dp is still one pixel wide.
+        unfocusedBorderColor = if (isQuiet) Color.Transparent else colors.outlineVariant,
         errorBorderColor = colors.error,
         focusedTextColor = colors.onSurface,
         unfocusedTextColor = colors.onSurface,

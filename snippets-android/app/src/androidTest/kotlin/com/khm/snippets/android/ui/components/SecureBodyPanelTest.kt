@@ -6,9 +6,13 @@ import android.content.ClipboardManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -133,6 +137,19 @@ class SecureBodyPanelTest {
         rule.onNodeWithTag("editor.secure.lock").assertTextEquals("Lock").performClick()
         assertEquals(listOf("lock"), events)
         rule.onNodeWithTag("editor.secure.reveal").assertDoesNotExist()
+    }
+
+    /** Higher than a constraint can say; the panel crashed there. */
+    @Test
+    fun aVeryLongBodyCanBeRevealed() {
+        val long = (1..5_000).joinToString("\n") { "Line $it" }
+        rule.setThemedContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SecureBodyPanel(state = SecurePanelState.Revealed(long), onReveal = {}, onLock = {}, onBodyChange = {}, onUnavailableAction = {})
+            }
+        }
+        assertStandIn("Content is shown visually. The text remains unavailable to accessibility.")
+        assertTrue(rule.onNodeWithTag("editor.secure-panel").fetchSemanticsNode().size.height > 262_143)
     }
 
     @Test
