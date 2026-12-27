@@ -48,9 +48,10 @@ internal fun JournalDraft.resetWithinLibrary(
         // A reset that is repeated after a crash finds an empty base, and the facts here.
         val agreed = confirmed.envelope(id)
         val known = arrived(arriving, current[id]) ?: before[id]?.knownVersion(agreed) ?: agreed ?: before[id]?.preReviewMergeAncestor
-        // Nor may an earlier review's offer go before the base has the record. What went out since then with
-        // the body both knew says nothing new.
-        val earlier = before[id]?.preReviewOffer?.takeIf { agreed == null }
+        // Nor may an earlier review's offer go before the base has another version of the record: the process
+        // may have died before the base was emptied. What went out since then with the body both knew says
+        // nothing new.
+        val earlier = before[id]?.takeIf { agreed == null || sameVersion(agreed, it.preReviewMergeAncestor) }?.preReviewOffer
         val offered = offers[id]?.takeUnless { earlier != null && known != null && EnvelopeMerge.haveSameBody(it, known) } ?: earlier
         entry.withReview(
             ancestor = current[id], known = true,

@@ -55,6 +55,17 @@ class UnansweredOfferReviewTest {
         assertEquals(typed, again.reviewed(SyncBase.EMPTY, conflict.ancestor).mergeAncestor(theirs(id), SyncBase.EMPTY, local = conflict.ancestor))
     }
 
+    /** The process died before the base was emptied, so the second review finds the old one. */
+    @Test fun aReviewRepeatedWithTheOldBaseAfterTheTextWasOfferedAgain() {
+        val id = conflict.ancestor.id
+        val typed = MergeFixtures.plainEnvelope(id, 400, DEVICE_B, "typed")
+        val base = baseOf(conflict.ancestor)
+        val once = SyncJournal.EMPTY.reconcile(libraryOf(typed), base, DEVICE_B, time(1.0)).markOffered(listOf(typed), base)
+            .reviewed(base, conflict.ancestor)
+        val twice = once.reviewed(base, conflict.ancestor)
+        assertEquals(typed, twice.mergeAncestor(theirs(id), SyncBase.EMPTY, local = conflict.ancestor))
+    }
+
     /** Once the base has a version of the record again, an offer from before that is settled. */
     @Test fun anOfferDoesNotOutliveWhatTheBackendConfirmed() {
         val id = conflict.ancestor.id
