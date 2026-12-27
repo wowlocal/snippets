@@ -82,7 +82,7 @@ class CloudDevice(
     }
 
     override fun close() {
-        scope.cancel()
+        scope.cancelAndWait()
         library.close()
     }
 }
