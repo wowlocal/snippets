@@ -139,14 +139,15 @@ internal class LiveApp(
     fun waitFor(tag: String) = waitFor(hasTestTag(tag))
 
     fun waitFor(matcher: SemanticsMatcher) = try {
-        rule.waitUntil(TIMEOUT) { rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        // No root is not an error here: an activity that is being made again has none for a while.
+        rule.waitUntil(TIMEOUT) { rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
     } catch (timeout: ComposeTimeoutException) {
         throw AssertionError("${matcher.description} did not appear. On screen: ${tagsOnScreen()}", timeout)
     }
 
     /** Tags and places only: a text could be a code or a secret. */
     private fun tagsOnScreen(): String = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.TestTag), useUnmergedTree = true)
-        .fetchSemanticsNodes().joinToString { "${it.config[SemanticsProperties.TestTag]} ${it.boundsInWindow}" }
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).joinToString { "${it.config[SemanticsProperties.TestTag]} ${it.boundsInWindow}" }
 
     fun waitForText(tag: String, text: String) = waitFor(hasTestTag(tag) and hasText(text))
 

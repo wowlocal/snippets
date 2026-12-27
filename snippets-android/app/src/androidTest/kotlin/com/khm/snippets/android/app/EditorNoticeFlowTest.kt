@@ -172,6 +172,8 @@ class EditorNoticeFlowTest {
         val message = app.context.getString(R.string.editor_kept_as_ordinary)
         banner.assertTextEquals(message)
         // A moment later than it is drawn: what TalkBack says about the field that has gone would cut it short.
+        // That second is the test clock's, and a busy computer draws only a few of its frames in a real one.
+        rule.mainClock.advanceTimeBy(1_000)
         rule.waitUntil("it is announced", AppHarness.TIMEOUT) {
             banner.fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion) == LiveRegionMode.Assertive
         }
