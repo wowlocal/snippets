@@ -17,12 +17,14 @@ import com.khm.snippets.android.data.core.CoreICloudLinking
 import com.khm.snippets.android.data.core.CoreLibraryBackup
 import com.khm.snippets.android.data.core.CoreLibraryRepository
 import com.khm.snippets.android.data.core.CoreSecureVault
+import com.khm.snippets.android.data.core.CoreSnippetsCloud
 import com.khm.snippets.android.data.core.CoreSync
 import com.khm.snippets.android.data.core.asProvider
 import com.khm.snippets.android.platform.PreferencesAppSettings
 import com.khm.snippets.android.platform.security.SecretRead
 import com.khm.snippets.android.platform.security.SecretStore
 import com.khm.snippets.android.platform.security.diagnosticFailure
+import com.khm.snippets.android.platform.sync.AppCloudSecretStore
 import com.khm.snippets.android.platform.sync.AppICloudSessionStore
 import com.khm.snippets.android.platform.sync.GitFlowStore
 import com.khm.snippets.android.platform.sync.GitServices
@@ -30,6 +32,7 @@ import com.khm.snippets.android.platform.sync.SyncSchedule
 import com.khm.snippets.android.platform.sync.SyncTask
 import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
 import com.khm.snippets.core.backup.EncryptedBackupService
+import com.khm.snippets.core.cloud.CloudAccountOperations
 import com.khm.snippets.core.crypto.PassphraseKdf
 import com.khm.snippets.core.diagnostics.DiagnosticEvent
 import com.khm.snippets.core.diagnostics.DiagnosticStorageArea
@@ -105,9 +108,19 @@ class CoreBackends(
             io = dispatchers.io,
         )
     }
+    private val cloud: CoreSnippetsCloud? = build.cloud?.let { snippetsCloud ->
+        val account = snippetsCloud.account(
+            AppCloudSecretStore(LazySecretStore(secrets)),
+            // A prompt of its own takes its turn among those of the vault, as the Git setup's do.
+            owner = { reason -> secureVault.withOwnerOnce { services.vaultAuthenticator.authenticate(reason) } },
+            dispatchers.io,
+        )
+        CoreSnippetsCloud(account, services.scope, dispatchers.io)
+    }
     override val offer = SyncOffer(hasICloud = linking != null, hasSnippetsCloud = build.hasSnippetsCloud)
     private val coreSync = CoreSync(
-        store, locations, listOfNotNull(git.backend(dispatchers.io), linking?.backend), offer.hasChoice, schedule, services.scope, dispatchers, io,
+        store, locations, listOfNotNull(git.backend(dispatchers.io), linking?.backend, cloud?.backend), offer.hasChoice, schedule,
+        services.scope, dispatchers, io,
         readConnections = ::connections,
     )
     override val sync: SyncController get() = coreSync
@@ -136,6 +149,7 @@ class CoreBackends(
         store, secureVault, services.authenticator, dispatchers.io, repository::show, backupIterations, backups::await,
     )
     override val iCloud: ICloudLinking? get() = linking
+    override val snippetsCloud: CloudAccountOperations? get() = cloud?.account
     private val gitLibrarySetup =
         CoreGitLibrarySetup(git.allowsLoopback, git.hostKeys, services.vaultAuthenticator, services.scope, dispatchers.io, git) {
             secureVault.withOwnerOnce(it)
@@ -148,6 +162,7 @@ class CoreBackends(
         return SyncConnections(
             iCloud = SyncProvider.ICloud.takeIf { linking?.state?.value is ICloudState.Linked },
             git = withContext(dispatchers.io) { git.connection.asProvider() },
+            snippetsCloud = cloud?.connection(),
         )
     }
 
@@ -182,6 +197,7 @@ class CoreBackends(
                 EncryptedBackupService(secure, store, dispatchers.default, dispatchers.io, ownerCheck = services.vaultAuthenticator),
             )
             coreSync.start()
+            cloud?.start(coreSync::connectionsChanged)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {

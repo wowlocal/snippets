@@ -72,6 +72,7 @@ Recovered keys are reported as SHA-256 digests, never as bytes. `-` reads stdin.
 | `git-manifest` | `GitSyncManifest.decode` | fields, `fileIsByteExact` |
 | `git-markdown` | `GitPlainSnippetFile.read` | canonical envelope, `edited`, `fileIsByteExact` |
 | `library-json` | `SnippetLibraryCodec.decode` | count, file digest, `summarySHA256` (canonical JSON of the nine fields; `--verbose` prints it) |
+| `cloud-codecs` | the readers of `LibraryKeyBootstrap`, `SnippetsCloudAccountKey` and CryptoKit's signature check, over one file of everything Kotlin writes | how many things were checked. `checks/cloud-codecs.sh` writes the file and runs this |
 
 ## How it links the Swift core
 
@@ -196,6 +197,7 @@ Each case has a stable `name`. Conventions:
 | `G06-git-identities` | 18 | account, dataset, cache, key-store, folder identities; cursor and record-version strings |
 | `G07-git-plain-text` | 295 | Markdown render and read: the repository's own generator, run unmodified (each case's `entry` is one entry of `git-plain-v1.json`), plus slug and render cases |
 | `I01-icloud-link` | 8 | `CloudKitAccountIdentity.derive` and `CloudKitRecordMapping.makeRecord` (shipping code); the link file of `docs/spec/05-icloud.md` §7 (reference writer, no Apple build writes it yet) |
+| `C01-cloud-codecs` | 94 | Snippets Cloud: account keys, pairing, device sign-in and recovery payloads and their readers' answers, both key envelopes, library action keys and hashes, account and dataset identities |
 
 ### Open-direction files
 
@@ -203,8 +205,9 @@ Each case has a stable `name`. Conventions:
 |---|---|
 | `open/V15-encrypted-backup` | `EncryptedSnippetBackup.seal` calls `PassphraseKDF.makeSalt()` internally. Export key, backup id and all three nonces are fixed through its parameters; the 16-byte passphrase salt is not. |
 | `open/V16-git-recovery` | `GitSyncRecovery.seal` has no nonce parameter (`GitSyncVault.seal` has one). |
+| `open/C01-cloud-codecs` | `LibraryKeyBootstrap.seal` and `createRecoveryEnvelope` draw their keys and nonces themselves; `LibraryActionAuthorization.sign` is CryptoKit's Ed25519, which is randomised. |
 
-Both also have a deterministic sibling in `sealed/` (see "Transcribed and proven").
+All also have a deterministic sibling in `sealed/` (see "Transcribed and proven").
 Also not pinned: the `sealed` text of a materialised secure conflict copy in V13
 (`SyncSecureConflictMaterializer` reseals with a system nonce); the tool opens it and
 records the plaintext and the rest of the record.

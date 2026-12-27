@@ -9,6 +9,7 @@ import com.khm.snippets.android.data.core.asProvider
 import com.khm.snippets.android.platform.DeviceAuthenticator
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
 import com.khm.snippets.core.clock.AppleTime
+import com.khm.snippets.core.cloud.CloudStage
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -39,18 +40,20 @@ class FakeBackends(
     val sync = FakeSyncController(controls, now, offersChoice = offer.hasChoice)
     val git = FakeGitLibrarySetup(controls)
     val iCloud = FakeICloudLinking(controls)
+    val snippetsCloud = FakeSnippetsCloud(controls)
     val settings = FakeAppSettings()
     val backup = FakeLibraryBackup(store, vault, controls)
 
     init {
         library.keepSecurely = vault::keepIfOpen
         git.sync = sync
+        snippetsCloud.connectionChanged = sync::connectionsChanged
         sync.readConnections = {
-            val before = sync.status.value.connections
+            val cloud = snippetsCloud.state.value
             SyncConnections(
                 iCloud = SyncProvider.ICloud.takeIf { iCloud.state.value is ICloudState.Linked },
                 git = git.saved?.asProvider(),
-                snippetsCloud = before.snippetsCloud,
+                snippetsCloud = cloud.library?.takeIf { cloud.stage == CloudStage.READY }?.let { SyncProvider.SnippetsCloud(it.displayId) },
             )
         }
     }

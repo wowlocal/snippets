@@ -16,6 +16,7 @@ import com.khm.snippets.android.feature.shared.SnackbarAction
 import com.khm.snippets.android.feature.shared.UiText
 import com.khm.snippets.android.feature.shared.uiText
 import com.khm.snippets.android.platform.AppInfo
+import com.khm.snippets.android.platform.SCANNER_PARTS
 import com.khm.snippets.android.testing.FakeDocuments
 import com.khm.snippets.android.testing.FakeTimeFormatter
 import com.khm.snippets.android.testing.MainDispatcherRule
@@ -65,6 +66,9 @@ class SettingsTest {
         assertTrue(AndroidSettingsCatalog.create(hasDynamicColor = false, SyncOffer(false, false), SourceStrings::get).search("material you").isEmpty())
         // A provider the build does not have is not found either.
         assertTrue(catalog.search("icloud").isEmpty())
+        assertTrue(catalog.search("snippets cloud").isEmpty())
+        assertTrue(catalog.search("recovery kit").isEmpty())
+        assertTrue(AndroidSettingsCatalog.create(true, SyncOffer(false, true), SourceStrings::get).search("recovery kit").isNotEmpty())
         assertEquals("Sync Provider", AndroidSettingsCatalog.create(true, SyncOffer(true, false), SourceStrings::get).search("icloud").single().title)
     }
 
@@ -146,8 +150,10 @@ class SettingsTest {
     /** Everything the app ships must be named in Open-Source Notices. */
     @Test
     fun everyShippedLibraryHasANotice() {
+        // What only a build with the scanner contains needs its notice there.
+        val condition = if (SCANNER_PARTS != null) """(?:if \(hasCodeScanner\) )?""" else ""
         val aliases = listOf(File("build.gradle.kts"), File("../core/build.gradle.kts")).flatMap { file ->
-            Regex("""^\s*(?:implementation|api)\((?:platform\()?libs\.([\w.]+)\)""", RegexOption.MULTILINE).findAll(file.readText()).map { it.groupValues[1] }
+            Regex("""^\s*$condition(?:implementation|api)\((?:platform\()?libs\.([\w.]+)\)""", RegexOption.MULTILINE).findAll(file.readText()).map { it.groupValues[1] }
         }
         val groups = Regex("""^([\w-]+) = \{ group = "([^"]+)"""", RegexOption.MULTILINE).findAll(File("../gradle/libs.versions.toml").readText())
             .associate { it.groupValues[1].replace('-', '.') to it.groupValues[2] }

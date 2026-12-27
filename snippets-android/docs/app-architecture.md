@@ -92,7 +92,7 @@ actions are data (`SnackbarAction`), performed by the shell, so they outlive the
 
 ## Setting up sync
 
-`GitFlow` and `ICloudFlow` run the setup and live as long as the process; their ViewModels are views
+`GitFlow`, `ICloudFlow` and `CloudFlow` run the setup and live as long as the process; their ViewModels are views
 of them and can be made again at any moment. The reason is the recovery code: after a push may have
 begun, the operation cannot be taken back and hands out the only copy. So the code goes from the
 operation into `GitCodePresenter` without a suspension in between, whatever has become of the
@@ -117,6 +117,17 @@ says that it could not be shown.
   again; a damaged iCloud link record is "not linked" with `needsReset`.
 - An unlink is a mark, then the deletions. `ICloudLinking.refresh` finishes one that was interrupted;
   `CoreBackends` calls it once the library is open, before `connectionsChanged`.
+- Snippets Cloud exists only with `snippets.cloud=true` and `snippets.cloud.url` in
+  `local.properties` (`ProviderBuild.cloud`); otherwise `container.snippetsCloud` and `cloudFlow` are
+  null. With the flag but no address there is a screen that says so, and nothing behind it.
+  `core.cloud.CloudAccount` does the work and remembers what was begun; `CloudFlow` only asks, shows
+  and goes on. `CloudEndToEndTest` drives both against a server on this machine, and moves a device
+  between Cloud and a Git library. An answer names the overlay it was given in (`CloudFlow.answer`), so
+  a second tap never answers the next question.
+- `QrScanner` is Google's code scanner in builds with Snippets Cloud (`src/scanner/google`) and null in
+  all others (`src/scanner/none`). `hasCodeScanner` in `app/build.gradle.kts` alone decides that: set to
+  `false`, the library is not in the app and no screen offers to scan, while everything can be pasted or
+  typed. The scanner has a screen of its own, so the app has no camera permission. `ui.model.QrCode` draws the codes.
 - `ProviderBuild` decides what a build offers, `SyncOffer` tells the screens.
 
 ### The coordinator behind the screens
@@ -130,7 +141,7 @@ screens:
 | `status.state` | One to one from `SyncEngineState`; codes go through unchanged. `git_http_5xx`, `git_network*` and the like are `Offline`, never an attention state. `Idle` with a date is "synced", and only when every local change is confirmed or named as held: what a provider put off (`RateLimited`) or left out is `Offline`, tried again by itself at the time it asked for |
 | `status.recoveryAction` | The engine's action. A mass deletion without its numbers is `RefreshDeletionReview`; a reset iCloud library is `CheckAgain`, never `RestoreCloudFromThisDevice`; `RECLAIM_RECOVERY` for a claimed stop. A reviewed deletion is over once it is saved here, whatever fails after that. When the user has to sign in before it can begin, `status.state` says that, and the question comes back afterwards |
 | `status.heldSnippets` | What is too large to go out while everything else is synced. The Sync pane names the snippets and opens them |
-| `VaultWait` | `SecureConflict` when the key is here; else `GitVaultNotSetUp` or `ICloudVaultNotLinked` |
+| `VaultWait` | `SecureConflict` when the key is here; else `GitVaultNotSetUp`, `ICloudVaultNotLinked` or `CloudVaultUndecided` |
 | `syncNow` | One round now, not paced, returns when it has ended |
 | `setEnabled(false)` | Succeeds when nothing uses the provider's key or session any more; after a failure sync is still on |
 | `switchTo` | Merge, then sync only with the new provider; reports phases; success only when the first round ended in sync. Selects the provider and turns sync on, also for `setEnabled(true)`. A part sent is no success: the switch stays unfinished until the rest has gone out. `DestinationRefused` left everything as it was and says what the refused provider would show |
@@ -141,7 +152,7 @@ What the setup of a Git library asks of sync (`GitSyncCoordination`) is the coor
 (`CoreSecureVault.withOwnerOnce`): **a round must not wait for a `SecureVault` function**, or it would
 wait for itself. `CoreSyncTest` has the test.
 
-Each provider is a `SyncBackend`: `GitServices.backend` and `CoreICloudLinking.backend`. A session and
+Each provider is a `SyncBackend`: `GitServices.backend`, `CoreICloudLinking.backend` and `CoreSnippetsCloud.backend`. A session and
 a key belong to whoever made them; the coordinator only gets connections made of them.
 
 The opening order in `CoreBackends.openOnce` matters. The coordinator exists before the vault opens
@@ -260,6 +271,7 @@ the vault, plus:
 | `fakes.sync.nextSwitchState`, `reportsPhases`, `isBusy`, `failNextRecovery` | How a switch or a recovery ends |
 | `fakes.git.branches`, `fail(call, failure)`, `before`, `hostKey`, `secureSnippets` | What a repository holds, and what goes wrong |
 | `fakes.iCloud.code`, `hasLibrary`, `next…Error`, `secureToMove` | Linking with iCloud (`AppContainer(offer = SyncOffer(…))`) |
+| `fakes.snippetsCloud.setState(…)`, `nextFailure`, `libraries`, `isApproved` | A Snippets Cloud account in any state, and what goes wrong |
 | `fakes.store.setAvailability(…)` | Loading or quarantined library |
 | `clipboard.secureClipLifetimeMillis` | Shorter secure-clip lifetime |
 

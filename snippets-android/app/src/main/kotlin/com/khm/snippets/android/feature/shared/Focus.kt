@@ -14,13 +14,28 @@ fun FocusRequester.requestFocusIfAttached(): Boolean = try {
     false
 }
 
-/** For a target whose screen is still entering, or a list that has not laid out its rows: tries again for some frames. */
-suspend fun FocusRequester.requestFocusOnceAttached(): Boolean {
-    repeat(ENTERING_FRAMES) {
-        awaitFrame()
-        if (requestFocusIfAttached()) return true
+/**
+ * Moves the focus of one screen: the last target asked for gets it. A request may have to wait for
+ * its target, and what is asked for meanwhile, by a coroutine that a frame may resume earlier, would
+ * lose the focus to it again. Main thread only.
+ */
+class FocusMoves {
+    private var latest = 0
+
+    /** A target that is not there leaves an earlier request waiting. */
+    fun to(target: FocusRequester): Boolean = target.requestFocusIfAttached().also { if (it) latest += 1 }
+
+    /** For a target whose screen is still entering, or a list that has not laid out its rows: tries again for some frames. */
+    suspend fun onceAttached(target: FocusRequester): Boolean {
+        latest += 1
+        val move = latest
+        repeat(ENTERING_FRAMES) {
+            awaitFrame()
+            if (move != latest) return false
+            if (target.requestFocusIfAttached()) return true
+        }
+        return false
     }
-    return false
 }
 
 private const val ENTERING_FRAMES = 30

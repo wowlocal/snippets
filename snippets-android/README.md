@@ -38,6 +38,11 @@ For iCloud sync a build needs an API token of the CloudKit container, one per en
 `local.properties`: `snippets.icloud.apiToken.development=` for debug builds and
 `snippets.icloud.apiToken.production=` for release builds. Without one the app has no iCloud.
 
+Snippets Cloud is off. `snippets.cloud=true` puts it into a build, and
+`snippets.cloud.url=https://host[:port]` names the one server that build may ever talk to. Without
+both, no account, no server and no screen of it exists. Such a build contains Google's code scanner;
+`val hasCodeScanner = false` in `app/build.gradle.kts` leaves it out, and codes are then pasted or typed.
+
 ## Devices
 
 Use the dedicated emulator `emulator-5556` (AVD `snippets-api35`, API 35, 192 MB app heap) and

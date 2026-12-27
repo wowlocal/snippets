@@ -42,9 +42,15 @@ data class ICloudStepState(val step: ICloudStep, val state: StepState)
 
 @Immutable
 sealed interface ICloudDecision {
-    /** ICLOUD-LINK-CODE. @param problem What was wrong with the code before. */
+    /**
+     * ICLOUD-LINK-CODE.
+     *
+     * @param problem What was wrong with the code before.
+     * @param refusals How many codes were refused. Typing takes the error away, and a code with a typo is refused before
+     *   the next frame: without this the same problem again would look like no change.
+     */
     @Immutable
-    data class LinkCode(val problem: ICloudError? = null, val isChecking: Boolean = false) : ICloudDecision
+    data class LinkCode(val problem: ICloudError? = null, val isChecking: Boolean = false, val refusals: Int = 0) : ICloudDecision
 
     /** ICLOUD-MOVE-VAULT. */
     @Immutable
@@ -385,10 +391,12 @@ class ICloudFlow(
     private suspend fun askForCode(problem: ICloudError?): ICloudAnswer {
         val answer = CompletableDeferred<ICloudAnswer>()
         pending = answer
-        current.update { it.copy(decision = ICloudDecision.LinkCode(problem)) }
+        val before = (current.value.decision as? ICloudDecision.LinkCode)?.refusals ?: 0
+        val refusals = if (problem == null) before else before + 1
+        current.update { it.copy(decision = ICloudDecision.LinkCode(problem, refusals = refusals)) }
         return answer.await().also {
             pending = null
-            if (it is ICloudAnswer.Code) current.update { state -> state.copy(decision = ICloudDecision.LinkCode(isChecking = true)) }
+            if (it is ICloudAnswer.Code) current.update { state -> state.copy(decision = ICloudDecision.LinkCode(isChecking = true, refusals = refusals)) }
         }
     }
 

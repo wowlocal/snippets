@@ -41,7 +41,19 @@ sealed class VaultAuthenticationReason(val text: String) {
     object FollowReplacedGitKeys : VaultAuthenticationReason("Move your secure snippets to the library’s new key")
 
     /** Any other action, already phrased. Used by providers. */
-    class Other(text: String) : VaultAuthenticationReason(text)
+    open class Other(text: String) : VaultAuthenticationReason(text)
+
+    /** Giving the key of a Snippets Cloud library to a signed-in device that shows [confirmationCode]. */
+    class ApproveCloudDevice(val confirmationCode: String) : Other("Approve a new device for your encrypted Snippets library")
+
+    /** The same for a device that is signed in by it. */
+    class SignInCloudDevice(val confirmationCode: String) : Other("Sign in a new device to your Snippets Cloud account")
+
+    object ShowCloudAccountKey : Other("Show your Snippets Cloud account key")
+
+    object RevealCloudKit : Other("Reveal your Snippets Cloud recovery kit")
+
+    object ReplaceCloudKit : Other("Replace your Snippets Cloud recovery kit")
 
     override fun toString(): String = javaClass.simpleName
 }

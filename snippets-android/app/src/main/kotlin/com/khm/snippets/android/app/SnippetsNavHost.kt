@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
-import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -24,6 +23,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import com.khm.snippets.android.feature.cloud.CloudDestination
 import com.khm.snippets.android.feature.editor.EditorDestination
 import com.khm.snippets.android.feature.editor.EditorEmptyPane
 import com.khm.snippets.android.feature.git.GitDestination
@@ -44,8 +44,6 @@ import com.khm.snippets.android.nav.EditorRoute
 import com.khm.snippets.android.nav.LibraryRoute
 import com.khm.snippets.android.nav.OverlaySceneStrategy
 import com.khm.snippets.android.nav.Panes
-import com.khm.snippets.android.nav.PlaceholderScreen
-import com.khm.snippets.android.nav.Route
 import com.khm.snippets.android.nav.SettingsAboutRoute
 import com.khm.snippets.android.nav.SettingsAppearanceRoute
 import com.khm.snippets.android.nav.SettingsBackupRoute
@@ -69,8 +67,7 @@ import com.khm.snippets.android.ui.theme.SnippetsTheme
  * across process death, the two-pane scene of §4, and shared-axis transitions. Back and Up go
  * through [AppNavigator.back], which applies [com.khm.snippets.android.nav.BackPolicy].
  *
- * Every route has an entry. Routes whose screen is not built yet show [PlaceholderScreen] with
- * their route name; whoever builds one replaces its line here.
+ * Every route has an entry, also one whose screen only some builds have: it then leads back.
  */
 @Composable
 fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, navigator: AppNavigator, layout: WindowLayout) {
@@ -112,7 +109,7 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
             entry<SettingsNoticesRoute>(metadata = Panes.detail()) { NoticesDestination(container, layout, back) }
             entry<SettingsSyncGitRoute>(metadata = Panes.detail()) { GitDestination(container, navigator, layout, back) }
             entry<SettingsSyncICloudRoute>(metadata = Panes.detail()) { ICloudDestination(container, navigator, layout, back) }
-            settingsPane<SettingsSyncCloudRoute>(back, layout, nested = true)
+            entry<SettingsSyncCloudRoute>(metadata = Panes.detail()) { CloudDestination(container, navigator, layout, back) }
             // A dialog of its own over whatever screen opened it.
             entry<SyncReviewRoute>(metadata = OverlaySceneStrategy.overlay()) {
                 // NavDisplay goes back from the scene below the overlay, which in two panes would leave Settings too.
@@ -121,17 +118,6 @@ fun SnippetsNavHost(container: AppContainer, backStack: NavBackStack<NavKey>, na
             }
         },
     )
-}
-
-/** A Settings pane: the detail pane in two panes, where only a nested pane has an Up arrow. */
-private inline fun <reified K : Route> EntryProviderScope<NavKey>.settingsPane(
-    noinline back: () -> Unit,
-    layout: WindowLayout,
-    nested: Boolean = false,
-) {
-    entry<K>(metadata = Panes.detail()) { route ->
-        PlaceholderScreen(route, onBack = back, showBack = nested || !layout.isTwoPane)
-    }
 }
 
 /** Shared axis X (DESIGN.md §9): a 30 dp slide with a fade; a short fade under reduced motion. */

@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -662,10 +663,10 @@ fun PasswordField(
     )
 }
 
-/** Draws raw symbols in groups: a hyphen between every group of [groupSize]. */
-internal class GroupingTransformation(private val groupSize: Int) : VisualTransformation {
+/** Draws raw symbols in groups: a hyphen between every group of [groupSize]. [isHidden] shows a dot for each symbol. */
+internal class GroupingTransformation(private val groupSize: Int, private val isHidden: Boolean = false) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
+        val raw = if (isHidden) HIDDEN_SYMBOL.repeat(text.length) else text.text
         val mapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =
                 CodeFormat.rawToGroupedOffset(offset, raw.length, groupSize)
@@ -676,10 +677,12 @@ internal class GroupingTransformation(private val groupSize: Int) : VisualTransf
         return TransformedText(AnnotatedString(CodeFormat.grouped(raw, groupSize)), mapping)
     }
 
-    override fun equals(other: Any?): Boolean = other is GroupingTransformation && other.groupSize == groupSize
+    override fun equals(other: Any?): Boolean = other is GroupingTransformation && other.groupSize == groupSize && other.isHidden == isHidden
 
-    override fun hashCode(): Int = groupSize
+    override fun hashCode(): Int = if (isHidden) -groupSize else groupSize
 }
+
+private const val HIDDEN_SYMBOL = "\u2022"
 
 /**
  * The field for a recovery key, recovery code, account key or kit code (components.md §11.4):
@@ -692,7 +695,10 @@ internal class GroupingTransformation(private val groupSize: Int) : VisualTransf
  *
  * @param expectedLength Number of symbols in a complete value.
  * @param onPasteClick The Paste button: read the clipboard there (only then) and pass the text
- *   through [CodeFormat.sanitize]. See [rememberClipboardPaste].
+ *   through [CodeFormat.sanitize]. See [rememberClipboardPaste]. Null: no button in the field.
+ * @param isHidden Shows dots, and tells a screen reader that it is a password.
+ * @param supportingText Instead of the counter, for as long as there is no error.
+ * @param leadingAction Another button in the field, before Paste.
  */
 @Composable
 fun CodeField(
@@ -700,7 +706,7 @@ fun CodeField(
     onValueChange: (String) -> Unit,
     caption: String,
     expectedLength: Int,
-    onPasteClick: () -> Unit,
+    onPasteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     tag: String? = null,
     placeholder: String? = null,
@@ -708,10 +714,13 @@ fun CodeField(
     groupSize: Int = CodeFormat.DEFAULT_GROUP_SIZE,
     enabled: Boolean = true,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    isHidden: Boolean = false,
+    supportingText: String? = null,
+    leadingAction: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
-    val transformation = remember(groupSize) { GroupingTransformation(groupSize) }
+    val transformation = remember(groupSize, isHidden) { GroupingTransformation(groupSize, isHidden) }
     val isError = errorText != null
     val textStyle = SnippetsTheme.typography.monoField.copy(color = colors.onSurface)
 
@@ -726,10 +735,11 @@ fun CodeField(
         text = value,
         selection = TextRange(selection.start.coerceIn(0, value.length), selection.end.coerceIn(0, value.length)),
     )
-    val counter = if (!isError && value.length < expectedLength) {
-        pluralStringResource(R.plurals.field_code_counter, expectedLength, value.length, expectedLength)
-    } else {
-        null
+    val counter = when {
+        isError -> null
+        supportingText != null -> supportingText
+        value.length < expectedLength -> pluralStringResource(R.plurals.field_code_counter, expectedLength, value.length, expectedLength)
+        else -> null
     }
     Column(modifier = modifier) {
         FieldCaption(caption = caption, tag = tag)
@@ -748,6 +758,7 @@ fun CodeField(
                     .then(if (tag != null) Modifier.testTag(tag) else Modifier)
                     .semantics {
                         contentDescription = caption
+                        if (isHidden) password()
                         if (errorText != null) error(errorText)
                     },
                 enabled = enabled,
@@ -785,14 +796,23 @@ fun CodeField(
                         },
                         isError = isError,
                         prefix = null,
-                        trailing = {
-                            SnippetsIconButton(
-                                icon = SnippetsIcon.ContentPaste,
-                                contentDescription = stringResource(R.string.action_paste),
-                                onClick = onPasteClick,
-                                tag = tag?.let { it + TestTags.Field.PASTE },
-                                enabled = enabled,
-                            )
+                        trailing = if (leadingAction == null && onPasteClick == null) {
+                            null
+                        } else {
+                            {
+                                Row {
+                                    leadingAction?.invoke()
+                                    if (onPasteClick != null) {
+                                        SnippetsIconButton(
+                                            icon = SnippetsIcon.ContentPaste,
+                                            contentDescription = stringResource(R.string.action_paste),
+                                            onClick = onPasteClick,
+                                            tag = tag?.let { it + TestTags.Field.PASTE },
+                                            enabled = enabled,
+                                        )
+                                    }
+                                }
+                            }
                         },
                     )
                 },

@@ -63,6 +63,7 @@ class SyncStatesTest {
         assertEquals(SyncState.WaitingForVault(VaultWait.SecureConflict), shown(waiting, wait = SyncVaultWait.LOCKED))
         assertEquals(SyncState.WaitingForVault(VaultWait.GitVaultNotSetUp), shown(waiting, wait = SyncVaultWait.NO_VAULT))
         assertEquals(SyncState.WaitingForVault(VaultWait.ICloudVaultNotLinked), shown(waiting, SyncProviderId.ICLOUD, SyncVaultWait.NO_VAULT))
+        assertEquals(SyncState.WaitingForVault(VaultWait.CloudVaultUndecided), shown(waiting, SyncProviderId.SNIPPETS_CLOUD, SyncVaultWait.NO_VAULT))
     }
 
     @Test
@@ -88,6 +89,10 @@ class SyncStatesTest {
         assertEquals(SyncStartIssue.ICloudKeyRequired, issue(CoreStartIssue.KEY_REQUIRED, SyncProviderId.ICLOUD))
         assertEquals(SyncStartIssue.GitKeyUnverified, issue(CoreStartIssue.KEY_UNREADABLE, SyncProviderId.GIT))
         assertEquals(SyncStartIssue.ICloudKeyUnverified, issue(CoreStartIssue.KEY_UNREADABLE, SyncProviderId.ICLOUD))
+        assertEquals(SyncStartIssue.CloudNotConnected, issue(CoreStartIssue.NOT_CONNECTED, SyncProviderId.SNIPPETS_CLOUD))
+        assertEquals(SyncStartIssue.CloudSignInRequired, issue(CoreStartIssue.CREDENTIAL_REQUIRED, SyncProviderId.SNIPPETS_CLOUD))
+        assertEquals(SyncStartIssue.CloudKeyRequired, issue(CoreStartIssue.KEY_REQUIRED, SyncProviderId.SNIPPETS_CLOUD))
+        assertEquals(SyncStartIssue.CloudSignInUnreadable, issue(CoreStartIssue.KEY_UNREADABLE, SyncProviderId.SNIPPETS_CLOUD))
     }
 
     /** Only an Apple device can restore a library in iCloud, so the action has another name there. */
@@ -110,6 +115,7 @@ class SyncStatesTest {
         assertEquals(git, provider(SyncProviderId.GIT, true, SyncConnections(SyncProvider.ICloud, git)))
         assertEquals("the link is gone", git, provider(SyncProviderId.ICLOUD, false, SyncConnections(git = git)))
         assertEquals("sync is still on with it", SyncProvider.ICloud, provider(SyncProviderId.ICLOUD, true, SyncConnections(git = git)))
+        assertEquals(SyncProvider.SnippetsCloud(libraryId = null), provider(SyncProviderId.SNIPPETS_CLOUD, true, SyncConnections(git = git)))
         SyncProviderKind.entries.forEach { assertEquals(it, SyncStates.kindOf(SyncStates.idOf(it))) }
     }
 

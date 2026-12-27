@@ -76,6 +76,7 @@ enum Check {
         ("git-manifest", "decode snippets-sync.json with GitSyncManifest"),
         ("git-markdown", "read a plain-text snippet file [--path snippets/<name>.md --assign uuid]"),
         ("library-json", "decode snippets.json with SnippetLibraryCodec; prints a canonical summary"),
+        ("cloud-codecs", "pairing, device sign-in, recovery and action proof written by Kotlin within the last minutes"),
     ]
 
     static func parse(_ arguments: [String]) throws -> Options {
@@ -336,6 +337,9 @@ enum Check {
                 members.append(("summary", utf8Text(summary)))
             }
             return members
+
+        case "cloud-codecs":
+            return try CloudVectors.check(data)
 
         default:
             throw InteropFailure("unknown kind \(kind)")

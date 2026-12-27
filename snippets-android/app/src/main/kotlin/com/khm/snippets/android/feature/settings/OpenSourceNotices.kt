@@ -2,6 +2,7 @@ package com.khm.snippets.android.feature.settings
 
 import android.content.res.Resources
 import com.khm.snippets.android.R
+import com.khm.snippets.android.platform.SCANNER_PARTS
 
 /** A licence whose text ships with the app, as a raw resource or as an asset. */
 enum class OpenSourceLicense(val shortName: String, private val textRes: Int = 0, private val asset: String? = null) {
@@ -29,10 +30,11 @@ enum class OpenSourceLicense(val shortName: String, private val textRes: Int = 0
 class OpenSourceNotice(val id: String, val name: String, val copyright: String, val license: OpenSourceLicense, val groups: List<String> = emptyList())
 
 /** Everything third-party inside the app. Add an entry together with the dependency. */
-val OpenSourceNotices: List<OpenSourceNotice> = listOf(
+val OpenSourceNotices: List<OpenSourceNotice> = listOfNotNull(
     OpenSourceNotice(
         "androidx", "AndroidX and Jetpack Compose", "Copyright The Android Open Source Project", OpenSourceLicense.Apache2, listOf("androidx"),
     ),
+    SCANNER_PARTS?.let { OpenSourceNotice("google-scanner", it, "Copyright Google LLC", OpenSourceLicense.Apache2, listOf("com.google.android.gms")) },
     OpenSourceNotice("guava", "Guava ListenableFuture", "Copyright The Guava Authors", OpenSourceLicense.Apache2, listOf("com.google.guava")),
     OpenSourceNotice(
         "jetbrains-mono", "JetBrains Mono", "Copyright 2020 The JetBrains Mono Project Authors", OpenSourceLicense.Ofl11,

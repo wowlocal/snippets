@@ -61,7 +61,11 @@ internal object SyncStates {
         return selected?.let(connections::of)
             ?: if (core.selection.isEnabled) {
                 // Its link is gone. Without a saved connection there is nothing to say about a repository.
-                SyncProvider.ICloud.takeIf { selected == SyncProviderKind.ICloud }
+                when (selected) {
+                    SyncProviderKind.ICloud -> SyncProvider.ICloud
+                    SyncProviderKind.SnippetsCloud -> SyncProvider.SnippetsCloud(libraryId = null)
+                    SyncProviderKind.Git, null -> null
+                }
             } else {
                 SyncProviderKind.entries.firstNotNullOfOrNull(connections::of)
             }
@@ -90,6 +94,7 @@ internal object SyncStates {
     }
 
     private fun issueOf(issue: CoreStartIssue, provider: SyncProviderId?): SyncStartIssue {
+        if (provider == SyncProviderId.SNIPPETS_CLOUD) cloudIssueOf(issue)?.let { return it }
         val isICloud = provider == SyncProviderId.ICLOUD
         return when (issue) {
             CoreStartIssue.SELECTION_UNREADABLE -> SyncStartIssue.SelectionUnreadable
@@ -103,13 +108,23 @@ internal object SyncStates {
         }
     }
 
+    /** Null for what is not about the provider. */
+    private fun cloudIssueOf(issue: CoreStartIssue): SyncStartIssue? = when (issue) {
+        CoreStartIssue.NOT_CONNECTED -> SyncStartIssue.CloudNotConnected
+        CoreStartIssue.CREDENTIAL_REQUIRED -> SyncStartIssue.CloudSignInRequired
+        CoreStartIssue.KEY_REQUIRED -> SyncStartIssue.CloudKeyRequired
+        CoreStartIssue.KEY_UNREADABLE -> SyncStartIssue.CloudSignInUnreadable
+        else -> null
+    }
+
     private fun waitOf(wait: SyncVaultWait?, provider: SyncProviderId?): VaultWait = when (wait) {
         // The records are here and the key is, too: a conflict waits for the unlock.
         SyncVaultWait.LOCKED -> VaultWait.SecureConflict
         SyncVaultWait.NO_VAULT, SyncVaultWait.OTHER -> when (provider) {
             SyncProviderId.GIT -> VaultWait.GitVaultNotSetUp
             SyncProviderId.ICLOUD -> VaultWait.ICloudVaultNotLinked
-            SyncProviderId.SNIPPETS_CLOUD, null -> VaultWait.Other
+            SyncProviderId.SNIPPETS_CLOUD -> VaultWait.CloudVaultUndecided
+            null -> VaultWait.Other
         }
         null -> VaultWait.Other
     }

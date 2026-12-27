@@ -34,6 +34,8 @@
     <!-- Search titles that differ from the row they lead to -->
     <string name="settings_search_provider">Sync Provider</string>
     <string name="settings_search_git">Git Repository</string>
+    <!-- Only in builds with Snippets Cloud. -->
+    <string name="settings_search_cloud">Cloud Account</string>
     <string name="settings_search_sync_library">Sync This Library</string>
     <string name="settings_search_sync_status">Sync Status</string>
     <string name="settings_search_sync_now">Sync Now</string>

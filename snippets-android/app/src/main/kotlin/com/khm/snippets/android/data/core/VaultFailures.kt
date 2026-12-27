@@ -27,6 +27,7 @@ internal fun vaultErrorOf(failure: SecureSnippetStore.Failure, setupRequired: Va
     is SecureSnippetStore.Failure.InvalidUtf8 -> VaultError.InvalidText
     is SecureSnippetStore.Failure.VaultKeyMissing -> VaultError.KeyNotOnDevice
     is SecureSnippetStore.Failure.LibraryVaultSetupRequired -> setupRequired
+    is SecureSnippetStore.Failure.LibraryVaultUndecided -> VaultError.CloudVaultUndecided
     is SecureSnippetStore.Failure.ForgetRequiresSyncOff -> VaultError.SyncIsOn
     is SecureSnippetStore.Failure.ForgetWaitForSync -> VaultError.SyncIsFinishing
     is SecureSnippetStore.Failure.VaultUnreadable -> VaultError.Unknown

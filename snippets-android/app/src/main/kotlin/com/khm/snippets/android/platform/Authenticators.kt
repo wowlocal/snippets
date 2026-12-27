@@ -58,7 +58,9 @@ class AppAuthenticator(
         AuthReason.GitCreateRecoveryCode, AuthReason.GitNewRecoveryCode,
         AuthReason.GitReplaceKeys, AuthReason.GitMoveSecureSnippets,
         -> DiagnosticAuthenticationPurpose.GIT_LIBRARY
-        is AuthReason.Other -> DiagnosticAuthenticationPurpose.OTHER
+        is AuthReason.CloudApproveDevice, is AuthReason.CloudSignInDevice, AuthReason.CloudShowAccountKey,
+        AuthReason.CloudRevealKit, AuthReason.CloudReplaceKit, is AuthReason.Other,
+        -> DiagnosticAuthenticationPurpose.OTHER
     }
 
     private fun outcomeOf(result: AuthResult): DiagnosticAuthenticationOutcome = when (result) {
@@ -108,6 +110,11 @@ class DeviceVaultAuthenticator(private val authenticator: DeviceAuthenticator) :
         VaultAuthenticationReason.NewGitRecoveryCode -> AuthReason.GitNewRecoveryCode
         VaultAuthenticationReason.ReplaceGitKeys -> AuthReason.GitReplaceKeys
         VaultAuthenticationReason.FollowReplacedGitKeys -> AuthReason.GitMoveSecureSnippets
+        is VaultAuthenticationReason.ApproveCloudDevice -> AuthReason.CloudApproveDevice(reason.confirmationCode)
+        is VaultAuthenticationReason.SignInCloudDevice -> AuthReason.CloudSignInDevice(reason.confirmationCode)
+        VaultAuthenticationReason.ShowCloudAccountKey -> AuthReason.CloudShowAccountKey
+        VaultAuthenticationReason.RevealCloudKit -> AuthReason.CloudRevealKit
+        VaultAuthenticationReason.ReplaceCloudKit -> AuthReason.CloudReplaceKit
         is VaultAuthenticationReason.Other -> AuthReason.Other(reason.text)
     }
 }

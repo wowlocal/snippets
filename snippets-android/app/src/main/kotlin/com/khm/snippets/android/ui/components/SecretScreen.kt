@@ -152,7 +152,7 @@ private fun SecretScreenContent(
 
 /** Scrolls with the content: at a large font size it must not push the primary button away. */
 @Composable
-private fun WarningBox(text: String, tag: String) {
+internal fun WarningBox(text: String, tag: String) {
     val colors = SnippetsTheme.colors
     Row(
         modifier = Modifier

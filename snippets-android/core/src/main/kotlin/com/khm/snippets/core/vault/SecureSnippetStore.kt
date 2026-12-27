@@ -124,6 +124,9 @@ class SecureSnippetStore(
 
         /** The selected provider's library owns the vault and it is not set up on this device. Nothing may mint one. */
         class LibraryVaultSetupRequired : Failure("secure snippets are not set up for this library on this device yet")
+
+        /** This device has no vault, and may not make one ([VaultProviderPolicy.isLibraryVaultUndecided]). */
+        class LibraryVaultUndecided : Failure("which vault this library uses is not decided")
         class ForgetRequiresSyncOff : Failure("turn off sync before removing secure snippets from this device")
         class ForgetWaitForSync : Failure("sync is still finishing a round; try again in a moment")
     }
@@ -468,6 +471,7 @@ class SecureSnippetStore(
         if (isUnreadable) throw Failure.VaultUnreadable("refusing to create a vault over an unreadable one")
         // A library that owns its vault: minting one here would be a second crypto scope.
         if (policy.libraryOwnsVault) throw Failure.LibraryVaultSetupRequired()
+        if (policy.isLibraryVaultUndecided) throw Failure.LibraryVaultUndecided()
         return null
     }
 
@@ -476,6 +480,7 @@ class SecureSnippetStore(
      * a vault already exists and its key is here: promotion can go ahead.
      *
      * @throws Failure.LibraryVaultSetupRequired when the provider's library owns the vault.
+     * @throws Failure.LibraryVaultUndecided when nobody knows whether the provider's library has one.
      * @throws Failure.VaultKeyMissing when a vault exists and its key is not on this device.
      */
     @Throws(Failure::class)

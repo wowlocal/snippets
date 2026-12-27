@@ -76,6 +76,7 @@ fun isCompactWindow(): Boolean {
  * @param showClose False where the screen cannot be cancelled (most secret screens).
  * @param closeEnabled False while work is running; the host also blocks back then.
  * @param closeDescription Content description of the close button; `Close` by default.
+ * @param leading Takes the place of the close button: a `Back` arrow, or an action with a name.
  * @param bottomBar Pinned under the content, for the primary button.
  */
 @Composable
@@ -88,6 +89,7 @@ fun FullScreenDialogScaffold(
     closeEnabled: Boolean = true,
     closeDescription: String = stringResource(R.string.action_close),
     closeTag: String = TestTags.TOPBAR_CLOSE,
+    leading: (@Composable () -> Unit)? = null,
     topAction: (@Composable () -> Unit)? = null,
     bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -112,7 +114,9 @@ fun FullScreenDialogScaffold(
                     .padding(horizontal = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (showClose) {
+                if (leading != null) {
+                    leading()
+                } else if (showClose) {
                     SnippetsIconButton(
                         icon = SnippetsIcon.Close,
                         contentDescription = closeDescription,
@@ -126,7 +130,7 @@ fun FullScreenDialogScaffold(
                     text = title,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = if (showClose) Spacing.xs else Spacing.m)
+                        .padding(horizontal = if (leading != null || showClose) Spacing.xs else Spacing.m)
                         .testTag(TestTags.TOPBAR_TITLE)
                         .semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,

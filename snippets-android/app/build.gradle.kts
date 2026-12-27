@@ -27,6 +27,23 @@ fun com.android.build.api.dsl.ApplicationBuildType.iCloud(environment: String) {
     manifestPlaceholders["hasICloud"] = token.isNotEmpty().toString()
 }
 
+/**
+ * Snippets Cloud (`docs/spec/04-snippets-cloud.md` §2), off by default: `snippets.cloud=true` puts it
+ * into the app and `snippets.cloud.url` names the one server it may ever talk to. Without both,
+ * nothing in the app can reach the service.
+ */
+val hasSnippetsCloud = localProperties.getProperty("snippets.cloud") == "true"
+val snippetsCloudUrl = localProperties.getProperty("snippets.cloud.url")?.trim().orEmpty()
+require(snippetsCloudUrl.isEmpty() || Regex("https://[A-Za-z0-9.\\-\\[\\]:]+").matches(snippetsCloudUrl)) {
+    "snippets.cloud.url is not of the form https://host[:port]"
+}
+
+/**
+ * Google's code scanner, so far in every build with Snippets Cloud. `false` leaves it out of the app
+ * altogether: whatever could be scanned is then typed or pasted, and no screen offers to scan.
+ */
+val hasCodeScanner = hasSnippetsCloud
+
 android {
     namespace = "com.khm.snippets.android"
     compileSdk = 36
@@ -38,7 +55,8 @@ android {
         versionCode = 1
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("boolean", "SNIPPETS_CLOUD", (localProperties.getProperty("snippets.cloud") == "true").toString())
+        buildConfigField("boolean", "SNIPPETS_CLOUD", hasSnippetsCloud.toString())
+        buildConfigField("String", "SNIPPETS_CLOUD_URL", "\"$snippetsCloudUrl\"")
     }
 
     buildTypes {
@@ -63,6 +81,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // The scanner of Google Play services starts a component of its own with the app. A build that
+    // has nothing to scan does not contain it.
+    sourceSets["main"].kotlin.directories += "src/scanner/${if (hasCodeScanner) "google" else "none"}/kotlin"
 }
 
 dependencies {
@@ -91,6 +113,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.core.splashscreen)
+    if (hasCodeScanner) implementation(libs.play.services.code.scanner)
     // Hands the baseline profile to the system on devices where the store does not.
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
@@ -98,6 +121,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(project(path = ":core", configuration = "iCloudTests"))
+    testImplementation(project(path = ":core", configuration = "cloudTests"))
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

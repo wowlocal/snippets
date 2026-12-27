@@ -32,6 +32,13 @@ interface VaultProviderPolicy {
      */
     val libraryOwnsVault: Boolean
 
+    /**
+     * The provider's library carries secure snippets, and nothing says which vault they belong to
+     * (Snippets Cloud, `docs/spec/04-snippets-cloud.md` §20). A device that has a vault goes on
+     * with it; one that has none makes none, because it could be the library's second.
+     */
+    val isLibraryVaultUndecided: Boolean get() = false
+
     /** Whether sync is switched on. Removing the vault from this device is refused while it is. */
     val syncIsEnabled: Boolean
 

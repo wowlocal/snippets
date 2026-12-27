@@ -80,10 +80,16 @@ class SelectionStore(private val storage: StorageLocations, private val io: Dura
     val current: SyncSelection get() = known.selection
     val isReadable: Boolean get() = known.isReadable
 
-    /** What the selection means for the vault. Whether sync is on makes no difference to who owns it. */
+    /**
+     * What the selection means for the vault. Whether sync is on makes no difference to who owns it.
+     * A Snippets Cloud library has no vault of its own: it carries secure snippets, and nothing says
+     * which vault they belong to. Unlike Swift, a device without a vault makes none there, also while
+     * sync is off: it would turn up in the library with the next round.
+     */
     val policy: VaultProviderPolicy = object : VaultProviderPolicy {
         override val libraryOwnsVault: Boolean
             get() = known.let { !it.isReadable || it.selection.provider == SyncProviderId.GIT || it.selection.provider == SyncProviderId.ICLOUD }
+        override val isLibraryVaultUndecided: Boolean get() = known.selection.provider == SyncProviderId.SNIPPETS_CLOUD
         override val syncIsEnabled: Boolean get() = known.let { !it.isReadable || it.selection.isEnabled }
         override fun holdSyncOff(): AutoCloseable? = activity.holdOff()
     }

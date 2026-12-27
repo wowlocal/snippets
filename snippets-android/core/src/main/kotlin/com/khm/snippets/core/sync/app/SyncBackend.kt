@@ -1,5 +1,9 @@
 package com.khm.snippets.core.sync.app
 
+import com.khm.snippets.core.cloud.CloudAccount
+import com.khm.snippets.core.cloud.CloudAccountFailure
+import com.khm.snippets.core.cloud.CloudProblem
+import com.khm.snippets.core.cloud.CloudTransport
 import com.khm.snippets.core.crypto.Utf8
 import com.khm.snippets.core.git.GitCoordinates
 import com.khm.snippets.core.git.GitHttpEngine
@@ -35,6 +39,9 @@ interface SyncBackend {
      * The key of the folder that holds base and journal of the library this device is connected to
      * ([com.khm.snippets.core.io.StorageLocations.protocolLocations]), or `null` without a
      * connection. Another library must have another key.
+     *
+     * @throws IOException when it is not known now. Its cause is a [SyncStartFailure] when that
+     *   lasts until something changes.
      */
     @Throws(IOException::class)
     suspend fun locationKey(): String?
@@ -177,4 +184,45 @@ class ICloudBackend(
     override val id: SyncProviderId get() = SyncProviderId.ICLOUD
     override suspend fun locationKey(): String? = key.takeIf { isLinked() }
     override suspend fun open(locations: ProtocolLocations): SyncConnection = connect(locations)
+}
+
+/**
+ * The Snippets Cloud library this device has chosen. Exists only in a build that has the service:
+ * an account cannot be made without a [com.khm.snippets.core.cloud.CloudFeature]. Never signs in,
+ * renews nothing by itself and never makes a key.
+ */
+class CloudBackend(private val account: CloudAccount) : SyncBackend {
+    override val id: SyncProviderId get() = SyncProviderId.SNIPPETS_CLOUD
+
+    override suspend fun locationKey(): String? = try {
+        account.syncAddress()?.syncStateFolderKey
+    } catch (failure: CloudAccountFailure) {
+        // Also when it can never be read again: that is not the absence of a connection.
+        val isLasting = failure.problem == CloudProblem.CREDENTIALS_UNREADABLE
+        throw IOException("the account cannot be read", if (isLasting) SyncStartFailure(SyncStartIssue.KEY_UNREADABLE, failure) else failure)
+    }
+
+    override suspend fun open(locations: ProtocolLocations): SyncConnection = answering {
+        val address = account.syncAddress() ?: throw SyncStartFailure(SyncStartIssue.NOT_CONNECTED)
+        // The folder was chosen before; the library may be another one since.
+        if (locations.locationKey != address.syncStateFolderKey) throw IOException("the connection has changed")
+        val access = account.syncAccess(address)
+        try {
+            SyncConnection(CloudTransport(access.http, address), SyncKeyMaterial.sealer(access.material), SyncConnection.fingerprintOf(access.material))
+        } finally {
+            access.material.fill(0)
+        }
+    }
+
+    private suspend fun <T> answering(work: suspend () -> T): T = try {
+        work()
+    } catch (failure: CloudAccountFailure) {
+        when (failure.problem) {
+            CloudProblem.STORAGE_UNAVAILABLE -> throw IOException("the secret storage did not answer", failure)
+            CloudProblem.SIGN_IN_REQUIRED -> throw SyncStartFailure(SyncStartIssue.CREDENTIAL_REQUIRED, failure)
+            CloudProblem.CREDENTIALS_UNREADABLE -> throw SyncStartFailure(SyncStartIssue.KEY_UNREADABLE, failure)
+            // The setup is not finished, or it was and this device has no key.
+            else -> throw SyncStartFailure(SyncStartIssue.KEY_REQUIRED, failure)
+        }
+    }
 }

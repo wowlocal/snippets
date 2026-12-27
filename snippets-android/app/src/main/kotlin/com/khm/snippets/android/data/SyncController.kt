@@ -33,7 +33,8 @@ sealed interface SyncProvider {
         override fun toString(): String = "Git(<hidden>)"
     }
 
-    data class SnippetsCloud(val libraryId: String) : SyncProvider {
+    /** @param libraryId To compare devices by; null when this device is not connected any more. */
+    data class SnippetsCloud(val libraryId: String?) : SyncProvider {
         override val kind: SyncProviderKind get() = SyncProviderKind.SnippetsCloud
     }
 }
@@ -69,6 +70,16 @@ enum class SyncStartIssue {
     /** The key store did not answer. */
     ICloudKeyUnverified,
 
+    /** Nobody is signed in to Snippets Cloud here. */
+    CloudNotConnected,
+    CloudSignInRequired,
+
+    /** Signed in, but this device cannot open the library, or its setup is not finished. */
+    CloudKeyRequired,
+
+    /** What is saved of the sign-in cannot be read any more. */
+    CloudSignInUnreadable,
+
     /** Which provider was chosen cannot be read. It has to be chosen again. */
     SelectionUnreadable,
 
@@ -86,6 +97,9 @@ enum class VaultWait {
 
     /** Secure snippets were set up on an Apple device after this one was linked. */
     ICloudVaultNotLinked,
+
+    /** The library of Snippets Cloud has secure snippets, and this device has no vault they open in. */
+    CloudVaultUndecided,
     Other,
 }
 

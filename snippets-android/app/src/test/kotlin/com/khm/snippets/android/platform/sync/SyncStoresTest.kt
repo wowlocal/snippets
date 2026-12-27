@@ -184,4 +184,25 @@ class SyncStoresTest {
     }
 
     private fun services(secrets: SecretStore) = GitServices(secrets, file.parentFile!!, File(folder.root, "scratch"))
+
+    /** What can never be read again is a sign-in to be reset by the user, and not a device that was never signed in. */
+    @Test
+    fun aDamagedCloudSignInIsNotNothing() {
+        val secrets = MemorySecretStore()
+        val cloud = AppCloudSecretStore(secrets)
+        assertNull(cloud.load("account"))
+        cloud.store("account", byteArrayOf(1, 2))
+        assertArrayEquals(byteArrayOf(1, 2), cloud.load("account"))
+        assertEquals(setOf("snippets-cloud.account"), secrets.names)
+
+        secrets.damage()
+        assertArrayEquals(ByteArray(0), cloud.load("account"))
+        cloud.delete("account")
+        assertNull(cloud.load("account"))
+
+        secrets.isAvailable = false
+        assertThrows(IOException::class.java) { cloud.load("account") }
+        assertThrows(IOException::class.java) { cloud.store("account", byteArrayOf(1)) }
+        assertThrows(IOException::class.java) { cloud.delete("account") }
+    }
 }
