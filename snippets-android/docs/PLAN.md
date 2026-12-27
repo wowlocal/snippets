@@ -211,6 +211,10 @@ Orchestrator's running plan. Updated as waves finish.
 - Engine, long simulations: `twoDevicesThroughResets` seed 713788 loses a text. The user undoes a deletion after
   the library was recovered without that snippet, and the old text goes over the newer one of another
   device without a copy. The app offers Undo only while its message shows, so not there. Not fixed.
+- Engine, long simulations: `twoDevicesThroughResets` seed 719214 loses a text, and this order is possible in the
+  app. A deletion is sent without an answer and undone, another device meanwhile puts its own text over the
+  deletion, and then the first device's checkpoint is damaged. After the review the undone snippet looks
+  unchanged and the other text replaces it without a copy. Older than the journal fixes. Not fixed.
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
