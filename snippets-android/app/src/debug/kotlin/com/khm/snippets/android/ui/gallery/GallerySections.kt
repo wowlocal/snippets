@@ -297,9 +297,6 @@ private fun RowsSection(events: GalleryEvents, layout: SnippetRowLayout) {
             KeywordToken("notes")
             KeywordToken("notes", enabled = false)
             KeywordToken("atlas-url", highlights = listOf(TextHighlight(0, 5)))
-            Box(Modifier.background(MaterialTheme.colorScheme.secondaryContainer).padding(Spacing.xs)) {
-                KeywordToken("notes", onSelectedRow = true)
-            }
         }
     }
 }

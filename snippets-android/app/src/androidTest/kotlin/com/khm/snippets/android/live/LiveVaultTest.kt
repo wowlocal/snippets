@@ -5,7 +5,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.khm.snippets.android.data.VaultOwner
@@ -18,6 +18,7 @@ import com.khm.snippets.android.platform.security.ScreenLock
 import com.khm.snippets.android.platform.security.SystemPrompt
 import com.khm.snippets.android.platform.security.shell
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import com.khm.snippets.core.crypto.RecoveryKey
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -102,7 +103,9 @@ class LiveVaultTest {
 
         // A new process: the key comes from the Keystore, behind the prompt.
         app.launch(systemPrompt = true)
-        app.tap(TestTags.row(app.entries().single().id.toString()) + TestTags.Row.EDIT)
+        val row = TestTags.row(app.entries().single().id.toString())
+        app.waitFor(row)
+        rule.onNodeWithTag(row).editRow()
         app.tap(TestTags.SECURE_REVEAL)
         prompt.dismiss("Reveal “$NAME”")
         app.waitFor(TestTags.SECURE_REVEAL)

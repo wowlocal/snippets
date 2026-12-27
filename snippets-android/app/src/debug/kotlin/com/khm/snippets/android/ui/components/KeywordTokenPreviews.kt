@@ -20,7 +20,6 @@ private fun KeywordTokenPreviewContent() {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         KeywordToken("notes")
         KeywordToken("notes", enabled = false)
-        KeywordToken("notes", onSelectedRow = true)
         KeywordToken("atlas-token", highlights = listOf(TextHighlight(0, 2), TextHighlight(6, 7)))
     }
 }

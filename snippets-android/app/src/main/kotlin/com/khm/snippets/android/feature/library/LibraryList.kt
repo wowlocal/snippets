@@ -79,6 +79,7 @@ internal fun LibraryList(
             selected = row.id == selectedId,
             copied = row.id == state.copiedId,
             showDivider = showDivider,
+            showPinned = false,
             // The countdown row announces a secure copy.
             announceCopied = !row.isSecure,
         )

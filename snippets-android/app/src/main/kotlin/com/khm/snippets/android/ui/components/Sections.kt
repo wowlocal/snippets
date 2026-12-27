@@ -57,7 +57,7 @@ fun PinnedHeader(modifier: Modifier = Modifier) {
 @Composable
 fun GroupDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
-        modifier = modifier.padding(vertical = Dimens.groupDividerSpace),
+        modifier = modifier.padding(horizontal = Dimens.rowDividerInset, vertical = Dimens.groupDividerSpace),
         thickness = Dimens.borderThin,
         color = MaterialTheme.colorScheme.outlineVariant,
     )

@@ -73,7 +73,6 @@ object Dimens {
     val rowGlyphGap = 4.dp
     val rowGlyphLeading = 8.dp
     val rowTimeLeading = 8.dp
-    val rowTokenGap = 8.dp
     val rowTokenMaxWidthFraction = 0.45f
     val rowPillGap = 6.dp
     val rowMaxPills = 3
@@ -83,8 +82,6 @@ object Dimens {
     val rowSwipeContentInset = 24.dp
 
     // Keyword token and tag pill
-    val tokenPaddingHorizontal = 6.dp
-    val tokenPaddingVertical = 1.dp
     val pillMinHeight = 20.dp
     val pillPaddingHorizontal = 8.dp
     val pillIconGap = 4.dp

@@ -272,6 +272,7 @@ fun SnippetListItem(
     selected: Boolean = false,
     copied: Boolean = false,
     showDivider: Boolean = true,
+    showPinned: Boolean = true,
     announceCopied: Boolean = true,
 ) {
     val haptics = rememberSnippetsHaptics()
@@ -293,6 +294,7 @@ fun SnippetListItem(
                 selected = selected,
                 copied = copied,
                 showDivider = showDivider,
+                showPinned = showPinned,
                 menuOpen = menuOpen,
                 onMenuRequest = if (hasMenu) {
                     { touchPoint ->

@@ -110,6 +110,11 @@ class TypingInTheRealAppTest {
         onMain { checkNotNull(action(node(tag)!!)) { tag }() }
     }
 
+    private fun editRow(tag: String) {
+        awaitTrue(tag) { node(tag) != null }
+        onMain { node(tag)!!.config[SemanticsActions.CustomActions].single { it.label == "Edit" }.action() }
+    }
+
     private fun touch(x: Float, y: Float) {
         val down = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -152,8 +157,8 @@ class TypingInTheRealAppTest {
     private fun AppContainer.snippet() = library.snapshot.value.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.snippet
 
     private fun open(field: Field) {
-        val row = AppHarness.rowTag(field.number) + TestTags.Row.EDIT
-        click(row)
+        val row = AppHarness.rowTag(field.number)
+        editRow(row)
         if (field.isDetail) click(EditorTags.TAB_DETAILS)
         if (field === secure) click(TestTags.SECURE_REVEAL)
         tap(field.tag)

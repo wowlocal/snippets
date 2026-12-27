@@ -136,7 +136,7 @@ Disabled entries can be copied. An entry that no longer exists when the action r
 | Input | Compact / medium | Two-pane |
 |---|---|---|
 | Tap row | Copy | Select |
-| Row trailing button | Edit | Copy |
+| Copy button of the selected row | — | Copy |
 | Swipe right | Edit (C§1.4) | — |
 | Swipe left | Pin / Unpin (C§1.4) | — |
 | Long-press, right-click | Row menu (§4) | Row menu (§4) |

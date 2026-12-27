@@ -21,6 +21,7 @@ import com.khm.snippets.android.feature.shared.TransferRequest
 import com.khm.snippets.android.feature.transfer.TransferTags
 import com.khm.snippets.android.platform.AuthReason
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import com.khm.snippets.core.interchange.SnippetExport
 import com.khm.snippets.core.model.Snippet
 import kotlinx.coroutines.CompletableDeferred
@@ -207,7 +208,7 @@ class TransferAndIncomingFlowTest {
         app.waitFor(hasTestTag(TestTags.LIBRARY_SEARCH) and androidx.compose.ui.test.isFocused())
         // The first copy earns the tip; opening the editor within its delay must not bring it along.
         app.row(Demo.QUICK_REPLY).performClick()
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY)).editRow()
         app.waitFor(EditorTags.SCREEN)
         rule.runOnIdle {
             assertEquals("the copy has earned the tip", 1, tipsAwaited)

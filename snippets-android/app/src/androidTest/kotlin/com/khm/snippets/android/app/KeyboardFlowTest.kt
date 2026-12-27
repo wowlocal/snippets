@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +23,7 @@ import com.khm.snippets.android.feature.library.LibraryTags
 import com.khm.snippets.android.feature.settings.SettingsTags
 import com.khm.snippets.android.platform.AppShortcut
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -58,7 +58,7 @@ class KeyboardFlowTest {
 
     private fun edit(number: Int) {
         app.row(number)
-        rule.onNodeWithTag(AppHarness.rowTag(number) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(number)).editRow()
         app.waitFor(EditorTags.SCREEN)
     }
 

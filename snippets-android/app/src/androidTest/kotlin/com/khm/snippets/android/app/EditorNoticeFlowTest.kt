@@ -32,6 +32,7 @@ import com.khm.snippets.android.data.fake.FakeSecureRecord
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.ui.components.SnackbarTiming
 import com.khm.snippets.android.ui.components.TestTags
+import com.khm.snippets.android.ui.components.editRow
 import com.khm.snippets.core.merge.LocalMerge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -58,7 +59,7 @@ class EditorNoticeFlowTest {
         if (app.size == AppHarness.TABLET) {
             rule.onNodeWithTag(AppHarness.rowTag(number)).performClick()
         } else {
-            rule.onNodeWithTag(AppHarness.rowTag(number) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+            rule.onNodeWithTag(AppHarness.rowTag(number)).editRow()
         }
         app.waitFor(EditorTags.SCREEN)
     }
@@ -145,7 +146,7 @@ class EditorNoticeFlowTest {
         val dropped = hasTestTag(TestTags.SNACKBAR) and hasText(app.context.getString(R.string.editor_secure_edit_dropped))
         app.waitFor(dropped)
         app.row(Demo.QUICK_REPLY)
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.EDIT, useUnmergedTree = true).performClick()
+        rule.onNodeWithTag(AppHarness.rowTag(Demo.QUICK_REPLY)).editRow()
         app.waitFor(EditorTags.SCREEN)
         rule.onNodeWithTag(EditorTags.MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_DELETE)).performClick()

@@ -13,27 +13,29 @@ One component for phone, tablet and the Insert Snippet activity.
 ### 1.1 Anatomy
 
 ```
- 16dp                                                         4dp
- ├───────────────────────────────────────────────┬──────────┤
- │ Meeting notes            [lock][pin][pause]  9:04 PM │ [edit] │  line 1
- │ ┌──────┐                                             │  48dp  │
- │ │\notes│ Meeting notes — {date:yyyy-MM-dd}           │ button │  line 2
- │ └──────┘                                             │        │
- │ (work) (notes) (links) +2                            │        │  line 3 (only with tags)
- └──────────────────────────────────────────────────────┴────────┘
-   12 dp top and bottom padding · 1 dp divider, inset 16 dp, outlineVariant
+ 16dp                                                    16dp
+ ├──────────────────────────────────────────────────────────┤
+ │ Meeting notes                 [lock][pin][pause]  9:04 PM │  line 1
+ │ \notes · Meeting notes — {date:yyyy-MM-dd}                │  line 2
+ │ (work) (notes) (links) +2                                 │  line 3 (only with tags)
+ └──────────────────────────────────────────────────────────┘
+   12 dp top and bottom padding · 1 dp divider, inset 16 dp on both sides, outlineVariant at 50 %
 ```
+
+The row is text, as on the iPhone. A picture that is the same in every row says nothing and is the
+loudest thing in the list, so no row has a button. A tap copies; Edit is in the swipe to the right,
+the row menu and the custom actions.
 
 | Part | Spec |
 |---|---|
 | Container | `Box` with `combinedClickable` inside `SwipeToDismissBox`; colour `surface`; min height 72 dp (two lines), 96 dp (three lines); grows with font scale |
 | Name | `titleMedium`, `onSurface`, one line, ellipsis, `weight(1f)`. Display name rule: name, else first non-blank content line cut to 50 characters + `…`, else `Untitled Snippet`; secure entries without a name show `Untitled Snippet` |
-| Status glyphs | 16 dp, 4 dp apart, 8 dp after the name: `lock` (`secure`) when secure; `push_pin` filled (`primary`) when pinned; `pause_circle` (`onSurfaceVariant`) when disabled. None → no gap |
-| Time | `labelMedium`, `onSurfaceVariant`, 8 dp start padding, never wraps. Today: time of day (`DateFormat.getTimeFormat`); yesterday: `Yesterday`; 2–6 days ago: abbreviated weekday (`EEE`); otherwise `MMM d` |
-| Line 2 | Keyword token (§2) when a keyword exists, 8 dp gap, then preview: `bodyMedium`, `onSurfaceVariant`, one line, ellipsis (two lines at font scale ≥ 1.3) |
+| Status glyphs | 16 dp, 4 dp apart, 8 dp after the name: `lock` (`secure`) when secure; `push_pin` filled (`primary`) when pinned, except under the `Pinned` header; `pause_circle` (`onSurfaceVariant`) when disabled. None → no gap |
+| Time | `bodySmall`, `onSurfaceVariant`, 8 dp start padding, never wraps. Today: time of day (`DateFormat.getTimeFormat`); yesterday: `Yesterday`; 2–6 days ago: abbreviated weekday (`EEE`); otherwise `MMM d` |
+| Line 2 | Keyword token (§2) when a keyword exists, ` · ` (not spoken), then preview: `bodyMedium`, `onSurfaceVariant`, one line, ellipsis (two lines at font scale ≥ 1.3) |
 | Line 3 | Up to 3 tag pills (§3.1) on one line, 6 dp apart, then `+N` (`labelSmall`, `onSurfaceVariant`) for the rest. Pills that do not fit are counted into `+N`. Hidden when the entry has no tags |
-| Trailing button | Compact / medium: `IconButton` `edit`, opens the editor. Two-pane: `IconButton` `content_copy` (secure: same icon), copies. Vertically centred. Hidden in `process-text` |
-| Divider | `HorizontalDivider`, 1 dp, `outlineVariant`, start inset 16 dp; not drawn under the last row of a section or next to a selected row |
+| Copy button | Two-pane, selected row only: `IconButton` `content_copy` (secure: same icon), vertically centred, 4 dp from the edge. A tap selects there, so the row in use offers the copy |
+| Divider | `HorizontalDivider`, 1 dp, `outlineVariant` at 50 %, inset 16 dp on both sides; not drawn under the last row of a section or next to a selected row |
 
 ### 1.2 Line 2 text rules
 
@@ -56,11 +58,11 @@ A secure body is never passed to this component.
 |---|---|
 | Default | As drawn |
 | Pressed / hovered / focused | M3 state layer on the whole row (`onSurface` 10 % / 8 % / 10 %); keyboard focus adds a 2 dp `primary` inner outline, shape medium |
-| Pinned | Filled `push_pin` glyph. The row sits under the `Pinned` header |
+| Pinned | The row sits under the `Pinned` header, which says it; `Pinned` stays in the state description. Without that header (`process-text`) the filled `push_pin` glyph |
 | Secure | `lock` glyph in `secure`; preview `Secure snippet` |
 | Disabled keyword | Name in `onSurfaceVariant` (not alpha); `pause_circle` glyph; token struck through; `Disabled · ` prefix. The row stays fully interactive |
 | Conflict copy | No special row chrome; its `conflict` tag pill uses the warning style (§3.1); it is also disabled, so the disabled style applies |
-| Selected (two-pane) | Container `secondaryContainer`, shape medium, inset 8 dp from the pane edges (row content keeps its 16 dp inset by reducing inner padding to 8 dp); name stays `onSurface`; token background becomes `surface`; no dividers above or below |
+| Selected (two-pane) | Container `secondaryContainer`, shape medium, inset 8 dp from the pane edges (row content keeps its 16 dp inset by reducing inner padding to 8 dp); name stays `onSurface`; the Copy button appears; no dividers above or below |
 | Copied | For 1500 ms line 2 is replaced by `check` (16 dp, `primary`) + `Copied` (`labelLarge`, `primary`); the container flashes `secondaryContainer` (see `DESIGN.md` §9). Lines 1 and 3 do not change. A second tap during the state copies again and restarts it |
 | Nothing to copy | No row change; snackbar (§17) |
 | Authenticating (secure copy) | No row change while `BiometricPrompt` is up |
@@ -83,38 +85,33 @@ Crossing the threshold arms the action: icon scales to 1.15 and haptic `GestureT
 | Tap (two-pane) | Select and show in the detail pane |
 | Long-press, right-click, Menu key, Shift+F10 | Row menu at the touch point (`screens-library-editor.md` §4) |
 | Enter (two-pane, row focused) | Copy |
-| Trailing button | Edit (compact / medium) or Copy (two-pane) |
+| Copy button | Copy (two-pane, selected row only) |
 
 ### 1.5 Accessibility
 
 - The row is one node: `Role.Button`; `contentDescription` = display name; `stateDescription` = comma-joined `Secure` or `Standard`, `Pinned` (if pinned), `Enabled` or `Disabled`, `Keyword \keyword` (if any), `Tags: a, b` (if any).
 - Click label: `copy` (ordinary), `authenticate and copy` (secure), `open` (two-pane). TalkBack reads "Double-tap to copy".
 - `customActions`, in order: `Copy`, `Edit`, `Pin` / `Unpin`, `Duplicate` (ordinary), `Delete`.
-- The trailing button and the pills are `clearAndSetSemantics {}` (covered by the row).
+- The Copy button and the pills are `clearAndSetSemantics {}` (covered by the row).
 - The `Copied` state announces `Copied “name”.` (polite); secure: `Copied “name”. Clears from the clipboard in 60 seconds.`
 
 ### 1.6 Test tags
 
-`library.row.<id>` (row), `library.row.<id>.name`, `.preview`, `.keyword`, `.time`, `.tags`, `.copied` (present only in the Copied state), `.edit` or `.copy` (trailing button), `.glyph.secure`, `.glyph.pinned`, `.glyph.disabled`.
+`library.row.<id>` (row), `library.row.<id>.name`, `.preview`, `.keyword`, `.time`, `.tags`, `.copied` (present only in the Copied state), `.copy` (selected row, two-pane), `.glyph.secure`, `.glyph.pinned`, `.glyph.disabled`.
 
 ---
 
 ## 2. Keyword token (`KeywordToken`)
 
-```
-┌────────┐
-│ \notes │   monoToken · 6 dp horizontal, 1 dp vertical padding · shape extraSmall
-└────────┘
-```
+`\notes` in line with the preview after it: `bodyMedium`, `onSurfaceVariant`, no box.
 
-| Variant | Text | Background | Notes |
-|---|---|---|---|
-| Enabled | `onSurface` | `surfaceContainerHighest` | The backslash is display only |
-| Disabled | `onSurfaceVariant`, `TextDecoration.LineThrough` | `surfaceContainerHighest` | |
-| On a selected row | as above | `surface` | |
-| With search highlight | matched characters use the highlight span (§4.2) | | |
+| Variant | Text | Notes |
+|---|---|---|
+| Enabled | `onSurfaceVariant` | The backslash is display only and marks the keyword |
+| Disabled | `TextDecoration.LineThrough` | |
+| With search highlight | matched characters use the highlight span (§4.2) | |
 
-`Text` with `Modifier.background(color, shape)`. Not a chip, not clickable. Max width 45 % of the row; ellipsis at the end. Semantics are merged into the row (`Keyword \notes`).
+Not a chip, not clickable. Max width 45 % of the row; ellipsis at the end. Semantics are merged into the row (`Keyword \notes`).
 
 ---
 

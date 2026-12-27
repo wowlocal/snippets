@@ -54,7 +54,6 @@ object TestTags {
         const val TIME = ".time"
         const val TAGS = ".tags"
         const val COPIED = ".copied"
-        const val EDIT = ".edit"
         const val COPY = ".copy"
         const val GLYPH_SECURE = ".glyph.secure"
         const val GLYPH_PINNED = ".glyph.pinned"
