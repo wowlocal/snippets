@@ -80,6 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
+    #if DEBUG
+    // First of all stored properties: the next ones already open files.
+    private let hostedTestIsolation: Void = HostedTestProcess.isolate()
+    #endif
     // Declaration order is load-bearing: diagnostics creates `Diagnostics/` and
     // `Tmp/` first, then the usage store creates `Usage/`, and only then does
     // `SnippetStore.init()` install its support-folder DispatchSource. Creating
@@ -89,10 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     // An already-enabled history creates its directory before the library watcher starts.
     let clipboardHistory: ClipboardHistoryService = {
         #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        if environment["XCTestConfigurationFilePath"] != nil
-            || environment["XCTestBundlePath"] != nil
-            || NSClassFromString("XCTestCase") != nil {
+        if HostedTestProcess.isActive {
             // A hosted test must not inherit the user's recording consent or watch real copies.
             let defaults = UserDefaults(suiteName: "com.khm.snippets.clipboard-history.test-host")!
             defaults.set(false, forKey: ClipboardHistoryService.enabledPreferenceKey)
@@ -171,7 +172,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         })
     lazy var backendSelection = SyncBackendSelectionStore(
+        defaults: Self.syncDefaults,
         gitAllowsInsecureLoopback: Self.gitAllowsInsecureLoopback)
+
+    private static var syncDefaults: UserDefaults {
+        #if DEBUG
+        HostedTestProcess.syncDefaults
+        #else
+        .standard
+        #endif
+    }
 
     /// Debug builds may be pointed at a disposable loopback git server for integration
     /// testing. Release builds accept HTTPS repositories only.
@@ -192,21 +202,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// base file, and report states — all describing a synchronisation that is not
     /// happening. Absent is the honest representation of "sync is off", and it is what
     /// `SyncState.Backend.none` means.
-    lazy var syncCoordinator = SyncCoordinator(
-        library: syncLibrary,
-        keys: SyncKeyStore(
-            keychain: KeychainSecretStore(),
-            cloudKeys: backendSelection.cloudKeys,
-            usesSnippetsCloud: { [unowned self] in
-                self.backendSelection.provider == .snippetsCloud
-            },
-            gitKeys: backendSelection.gitKeys,
-            gitScope: { [unowned self] in
-                self.backendSelection.provider == .git
-                    ? .some(self.backendSelection.gitCoordinates?.keyScope) : nil
-            }),
-        device: store.deviceID,
-        backendSelection: backendSelection)
+    lazy var syncCoordinator: SyncCoordinator = {
+        let coordinator = SyncCoordinator(
+            library: syncLibrary,
+            keys: SyncKeyStore(
+                keychain: KeychainSecretStore(),
+                cloudKeys: backendSelection.cloudKeys,
+                usesSnippetsCloud: { [unowned self] in
+                    self.backendSelection.provider == .snippetsCloud
+                },
+                gitKeys: backendSelection.gitKeys,
+                gitScope: { [unowned self] in
+                    self.backendSelection.provider == .git
+                        ? .some(self.backendSelection.gitCoordinates?.keyScope) : nil
+                }),
+            device: store.deviceID,
+            backendSelection: backendSelection)
+        #if DEBUG
+        coordinator.isBarredFromStarting = HostedTestProcess.isActive
+        #endif
+        return coordinator
+    }()
+
+    /// Settings › Sync › Add an Android Phone. Debug builds can play it from a script:
+    /// `-fake-android-link success` (`ICloudPhoneLinkFake`).
+    lazy var androidPhoneLink: any ICloudPhoneLinking = {
+        #if DEBUG
+        if let fake = ICloudPhoneLinkFake.fromLaunchArguments() { return fake }
+        #endif
+        guard #available(macOS 15.0, *) else { return ICloudPhoneLinkUnavailable() }
+        return ICloudPhoneLink(
+            source: ICloudPhoneLinkLibrary(
+                coordinator: syncCoordinator, selection: backendSelection, vault: secureStore,
+                authenticateOwner: { try await requireMacOwnerAuthentication(reason: $0) }),
+            publisher: CloudKitLinkPublisher(),
+            notes: ICloudPhoneLinkNotes(defaults: Self.syncDefaults))
+    }()
 
     /// The engine, when one is running. Read by the settings pane; `nil` whenever the
     /// user has not opted in, or the keychain would not supply a wire key.
@@ -372,6 +403,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             name: NSWorkspace.willSleepNotification,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(resumeAfterSleep),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
 
         // The plaintext store shows secure records in the list, counts their tags, and
         // enforces keyword uniqueness against them — but can never reach their content.
@@ -427,6 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func applicationDidBecomeActive(_ notification: Notification) {
         Diagnostics.record(.lifecycle(.becameActive))
         guard postLaunchServicesStarted else { return }
+        syncCoordinator.resumeChangeChecks(checkingNow: false)
         syncCoordinator.syncAfterActivation()
     }
 
@@ -497,6 +535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             // An unavailable or malformed bootstrap marker is a data-plane boundary.
             // Settings exposes retry without interpreting uncertainty as absence.
         }
+        // A crash may have left the file of a link code in iCloud. Asks iCloud only then.
+        (androidPhoneLink as? ICloudPhoneLink)?.cleanUp()
         expansionEngine.startIfNeeded()
         configureAppMenuItems()
         configureFileMenuItems()
@@ -554,7 +594,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         Diagnostics.record(.lifecycle(.willSleep))
         expansionEngine.releaseBorrowedPasteboard()
         usageStore.flush(synchronously: true)
+        syncCoordinator.pauseChangeChecks()
         Diagnostics.flush()
+    }
+
+    @objc private func resumeAfterSleep() {
+        syncCoordinator.resumeChangeChecks(checkingNow: true)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -636,15 +681,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// that window pushes it now and replies (always later, never inside this call)
     /// once the round ends or `pendingSyncQuitTimeout` passes. Returns false, doing
     /// nothing, when no such change is waiting: then the caller replies itself.
+    ///
+    /// The same wait covers a link code for an Android phone that is still in iCloud. If it
+    /// is not removed in time, the next launch does it.
     private func replyAfterPushingPendingSync(_ sender: NSApplication) -> Bool {
-        guard postLaunchServicesStarted,
-              syncCoordinator.hasPendingPacedLibraryChangeSync else { return false }
+        guard postLaunchServicesStarted else { return false }
+        let phoneLink = (androidPhoneLink as? ICloudPhoneLink).flatMap { $0.hasCodeToWithdraw ? $0 : nil }
+        let pushesChange = syncCoordinator.hasPendingPacedLibraryChangeSync
+        guard pushesChange || phoneLink != nil else { return false }
         let reply = RunOnce { [weak self] in
             self?.terminationReplyPending = false
             sender.reply(toApplicationShouldTerminate: true)
         }
-        syncCoordinator.flushPendingLibraryChangeSync { _ in
-            DispatchQueue.main.async { reply.run() }
+        var waitsFor = (pushesChange ? 1 : 0) + (phoneLink != nil ? 1 : 0)
+        let oneDone = {
+            DispatchQueue.main.async {
+                waitsFor -= 1
+                if waitsFor == 0 { reply.run() }
+            }
+        }
+        if pushesChange { syncCoordinator.flushPendingLibraryChangeSync { _ in oneDone() } }
+        if let phoneLink {
+            Task { @MainActor in
+                await phoneLink.closeAndWait()
+                oneDone()
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.pendingSyncQuitTimeout) {
             reply.run()

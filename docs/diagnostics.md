@@ -111,10 +111,26 @@ device may disagree about the library's keys. The repository's address, host, br
 dataset id, recovery code and keys never enter the event, and no other Git setup
 operation (creating, joining or removing a library, a new recovery code) records one.
 
+Linking an Android phone (`docs/cloud-sync.md`, "Linking an Android phone") records one
+`phone_link` event in the `sync` category when the attempt ends: a closed outcome
+(`linked`, `expired`, `withdrawn`, `owner_declined`, `failed`), for `failed` a closed
+reason (`sync_unfinished`, `vault_key_missing`, `vault_unreadable`, `offline`, `account`,
+`storage_full`, `refused`, `keys`, `owner_check_unavailable`, `replaced`, `sync_changed`)
+and, when an error caused it, its family and numeric code. `code_shown` says whether the
+attempt reached a code, `has_vault` whether secure snippets were included, and
+`duration_ms` is bounded to one day. Two more outcomes concern the sealed file in iCloud:
+`not_removed` (a warning, written synchronously, once until a removal succeeds) and
+`cleaned_up`, when a file left by an earlier attempt was removed. The code, the link id,
+the account, the keys and the phone never enter the event.
+
 CloudKit ordering is recorded through `cloudkit_sync_event` and
 `cloudkit_scheduler_transition`. The former records only the closed callback kind, aggregate record
 count, fetch nesting depth, whether a submit overlapped, whether the scheduler epoch is a full
-resync, and whether that state update sealed a durable generation. The latter records closed
+resync, and whether that state update sealed a durable generation. The kind `zone_request` is one
+finished request the app made itself: its record count is what CKSyncEngine had not delivered, so
+a count above zero after an idle period shows a missed push. The change token is never recorded.
+The check every five minutes between rounds records nothing unless it fails or starts a round.
+The latter records closed
 scheduler actions and reasons plus total and not-yet-published generation counts. Initialization
 is recorded before the scheduler starts, so the first automatic callback cannot precede that
 baseline. Together their process sequence reconstructs state-update/fetch/send races without

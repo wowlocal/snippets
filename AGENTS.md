@@ -36,6 +36,10 @@ These instructions apply to the whole repository.
   `~/Library/Application Support/SnippetsClone`; on iOS it is the same relative path
   inside the app data container. `SNIPPETS_SUPPORT_DIR` is a test-only override. Never
   point tests at the user's live support directory.
+- macOS tests run inside the whole app, on somebody's Mac. `HostedTestProcess` (DEBUG)
+  gives that process an in-memory keychain, a scratch library and no sync, and forbids
+  macOS to show a keychain window. Every `SecItem` call must therefore go through
+  `KeychainItemOperations.live`; `HostedTestIsolationTests` fails on any other.
 
 `docs/cloud-sync.md` still contains valuable protocol and safety rationale, but its
 phase/status table predates the CloudKit transport and iOS target. The code is now the
@@ -154,7 +158,16 @@ For a Production-connected iOS build, the second command must show all of:
   preference absent, no CloudKit transport is created and `Sync/base.json` is absent.
 - Both targets carry the APNs entitlement and iOS declares the `remote-notification`
   background mode. `CKSyncEngine` owns its CloudKit subscription and automatic scheduling;
-  startup, foreground, explicit **Sync Now**, and a six-hour missed-push health check remain.
+  startup, foreground, explicit **Sync Now**, and a complete round every six hours remain.
+  Between rounds `SyncCoordinator` asks `hasRemoteChanges()` every five minutes (iCloud only):
+  one request that changes no state, disk or log when nothing changed, and never runs beside a
+  round, during sleep, in the background, or in any state that is not at rest.
+- `CKSyncEngine.fetchChanges()` makes no request unless a push told the engine about a
+  change. Every explicit fetch must therefore also read the zone's change feed itself
+  (`docs/cloud-sync.md`, "Asking the server without a push"). Store the records before
+  the token, drop an answer that overlapped CKSyncEngine's work or a submission, and
+  verify the account before storing it. The token stays in `Sync/cksync-zone-token.bin`:
+  released apps halt on a checkpoint with a new field or schema.
 - `Sync/base.json` schema 3 binds every confirmed checkpoint to an opaque hash of the
   explicit container, private-database scope, actual signed CloudKit environment, and
   current `CKContainer.userRecordID()`. The raw user record name is never persisted or

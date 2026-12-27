@@ -616,6 +616,17 @@ nonisolated enum CloudKitRecordVersion {
         return left.recordID == right.recordID && tag == right.recordChangeTag
     }
 
+    /// Whether the server saved `lhs` before `rhs`, judged by the modification date it
+    /// stamped on each. CloudKit gives no other order between two generations, so an
+    /// unknown or equal date answers false.
+    static func isOlder(_ lhs: SyncRecordVersion, than rhs: SyncRecordVersion) -> Bool {
+        guard lhs != rhs, let left = try? decode(lhs), let right = try? decode(rhs),
+              left.recordID == right.recordID,
+              let leftDate = left.modificationDate,
+              let rightDate = right.modificationDate else { return false }
+        return leftDate < rightDate
+    }
+
     private static func decode(_ version: SyncRecordVersion) throws -> CKRecord {
         let unarchiver: NSKeyedUnarchiver
         do {
@@ -642,11 +653,16 @@ nonisolated enum CloudKitRecordVersion {
 /// representation Apple documents as durable across launches.
 nonisolated enum CloudKitCursor {
 
+    static func archive(_ token: CKServerChangeToken) -> Data? {
+        try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
+    }
+
+    static func unarchive(_ data: Data) -> CKServerChangeToken? {
+        try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: data)
+    }
+
     static func encode(_ token: CKServerChangeToken) -> SyncCursor? {
-        guard let data = try? NSKeyedArchiver.archivedData(
-            withRootObject: token, requiringSecureCoding: true)
-        else { return nil }
-        return SyncCursor(data.base64EncodedString())
+        archive(token).map { SyncCursor($0.base64EncodedString()) }
     }
 
     /// Returns `nil` — "start from the beginning" — rather than throwing, for anything
@@ -661,7 +677,6 @@ nonisolated enum CloudKitCursor {
         guard let cursor,
               let data = Data(base64Encoded: cursor.rawValue)
         else { return nil }
-        return try? NSKeyedUnarchiver.unarchivedObject(
-            ofClass: CKServerChangeToken.self, from: data)
+        return unarchive(data)
     }
 }

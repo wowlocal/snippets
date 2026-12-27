@@ -56,6 +56,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
     private var issuedRecords = CloudKitIssuedRecords()
     private var retiredEngines: [CKSyncEngine] = []
     private let cancellationBarrier = CloudKitSingleFlightCancellationBarrier()
+    private let zoneRequest = CloudKitZoneRequestSlot()
 
     init(
         database: CKDatabase,
@@ -169,6 +170,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
             activeBatchProvider = nil
             issuedRecords.removeAll()
         }
+        zoneRequest.cancel()
     }
 
     func waitForEventHandlerReturn() async {
@@ -230,6 +232,15 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
         }
     }
 
+    /// Reads one page of the zone's change feed without CKSyncEngine, which makes no
+    /// request while it believes that nothing changed.
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
+        try await zoneRequest.run { [database, zoneID] in
+            try await CloudKitZoneChanges.request(
+                from: database, zoneID: zoneID, since: token)
+        }
+    }
+
     func cancelOperations() async {
         // A terminal delegate callback schedules cancellation after it unwinds, while
         // transport shutdown may arrive concurrently. Serialize the whole drain + await
@@ -249,6 +260,7 @@ nonisolated final class CloudKitSyncEngineDriver: NSObject,
             for engine in toCancel {
                 await engine.cancelOperations()
             }
+            await zoneRequest.cancelAndWait()
         }
     }
 

@@ -64,6 +64,7 @@ nonisolated enum SettingsRowID: String, CaseIterable, Hashable, Sendable {
     case syncEnabled
     case syncStatus
     case syncNow
+    case addAndroidPhone
     case syncRecovery
     case vaultStatus
     case keyStorage
@@ -204,6 +205,7 @@ nonisolated enum SettingsCatalog {
         entry(.cloudAccount, "Cloud Account", .sync, ["sign in", "sign out", "account", "create account", "account key"], allPlatforms),
         entry(.syncEnabled, "Sync This Library", .sync, ["enable", "icloud", "cloud"], allPlatforms),
         entry(.syncStatus, "Sync Status", .sync, ["last sync", "state", "health"], allPlatforms),
+        entry(.addAndroidPhone, "Add an Android Phone", .sync, ["android", "link", "phone", "code"], allPlatforms),
         entry(.syncNow, "Sync Now", .sync, ["refresh", "upload", "download"], allPlatforms),
         entry(.syncRecovery, "Sync Recovery", .sync, ["review", "resume", "reset", "account"], allPlatforms),
 

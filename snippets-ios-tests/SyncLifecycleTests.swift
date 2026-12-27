@@ -2024,7 +2024,7 @@ final class SyncLifecycleTests: XCTestCase {
 }
 
 @MainActor
-private final class SnapshotSyncLibrary: SyncLibraryAccess {
+final class SnapshotSyncLibrary: SyncLibraryAccess {
     private var envelopes: [UUID: SyncEnvelope]
 
     init(_ envelopes: [SyncEnvelope]) {
@@ -2419,6 +2419,9 @@ private nonisolated final class LocalFullResyncDriverProbe:
     func invalidate() {}
     func sendChanges() async throws {}
     func fetchChanges() async throws {
+        throw SyncTransportFailure.unreachable(detail: "local-full-resync driver probe")
+    }
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
         throw SyncTransportFailure.unreachable(detail: "local-full-resync driver probe")
     }
     func cancelOperations() async {}

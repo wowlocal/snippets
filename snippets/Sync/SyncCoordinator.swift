@@ -141,6 +141,60 @@ final class SyncOfflineRetryScheduler {
     }
 }
 
+/// Arms the next question whether the backend has changes (`hasRemoteChanges`). There is
+/// never more than one, however many rounds, wake-ups and activations happen meanwhile.
+@MainActor
+final class SyncChangeCheckScheduler {
+    private let now: () -> Date
+    private let arm: SyncOfflineRetryScheduler.Arm
+    private var cancellation: SyncOfflineRetryScheduler.Cancellation?
+    private var generation: UInt64 = 0
+    /// The end of a delay the server demanded. Neither a round nor a wake-up shortens it.
+    private var heldUntil: Date?
+    private(set) var deadline: Date?
+
+    init(
+        now: @escaping () -> Date = Date.init,
+        arm: @escaping SyncOfflineRetryScheduler.Arm = { delay, action in
+            let timer = Timer(timeInterval: max(0, delay), repeats: false) { _ in
+                MainActor.assumeIsolated { action() }
+            }
+            // The system may combine it with other work.
+            timer.tolerance = delay / 10
+            RunLoop.main.add(timer, forMode: .common)
+            return { timer.invalidate() }
+        }
+    ) {
+        self.now = now
+        self.arm = arm
+    }
+
+    func hold(for delay: TimeInterval) {
+        guard delay.isFinite, delay > 0 else { return }
+        heldUntil = now().addingTimeInterval(min(delay, 24 * 60 * 60))
+    }
+
+    func schedule(after delay: TimeInterval, action: @escaping () -> Void) {
+        cancel()
+        let next = max(now().addingTimeInterval(delay), heldUntil ?? .distantPast)
+        deadline = next
+        let armedGeneration = generation
+        cancellation = arm(max(0, next.timeIntervalSince(now()))) { [weak self] in
+            guard let self, self.generation == armedGeneration else { return }
+            self.cancellation = nil
+            self.deadline = nil
+            action()
+        }
+    }
+
+    func cancel() {
+        generation &+= 1
+        cancellation?()
+        cancellation = nil
+        deadline = nil
+    }
+}
+
 /// Owns whether sync is running, and runs it.
 ///
 /// ## Off is structural, not filtered
@@ -244,6 +298,10 @@ final class SyncCoordinator {
     /// UserDefaults makes a flagged verification launch unable to alter the next normal
     /// launch of the same app sandbox.
     static var runtimeEnabledOverride: Bool?
+
+    /// Keeps this one coordinator off whatever the override above says. Hosted Mac tests
+    /// turn sync on for coordinators of their own, and the app around them must not follow.
+    var isBarredFromStarting = false
     #endif
 
     /// Why sync is not running.
@@ -282,6 +340,10 @@ final class SyncCoordinator {
     private let transportFactory: () throws -> any SyncTransport
     private let backendSelection: SyncBackendSelectionStore
     private let offlineRetryScheduler: SyncOfflineRetryScheduler
+    private let changeCheckScheduler: SyncChangeCheckScheduler
+    private var changeCheckTask: Task<Void, Never>?
+    private(set) var changeChecksPaused = false
+    var nextChangeCheck: Date? { changeCheckScheduler.deadline }
 
     private(set) var engine: SyncEngine?
     /// A transport-inert engine used only to complete primary-library review while the
@@ -479,7 +541,8 @@ final class SyncCoordinator {
         transportFactory: (() throws -> any SyncTransport)? = nil,
         preparesKeyInBackground: Bool = false,
         backendSelection: SyncBackendSelectionStore? = nil,
-        offlineRetryScheduler: SyncOfflineRetryScheduler? = nil
+        offlineRetryScheduler: SyncOfflineRetryScheduler? = nil,
+        changeCheckScheduler: SyncChangeCheckScheduler? = nil
     ) {
         self.library = library
         self.keys = keys
@@ -489,6 +552,7 @@ final class SyncCoordinator {
         self.backendSelection = selection
         self.transportFactory = transportFactory ?? { try selection.makeTransport() }
         self.offlineRetryScheduler = offlineRetryScheduler ?? SyncOfflineRetryScheduler()
+        self.changeCheckScheduler = changeCheckScheduler ?? SyncChangeCheckScheduler()
         if let locations = try? selection.protocolLocations() {
             try? locations.createDirectories()
             library.activateProtocolLocations(locations)
@@ -499,6 +563,30 @@ final class SyncCoordinator {
     /// The secure-snippet store behind this coordinator's library, for Git setup. Nil
     /// for a value-only library, which has no vault to publish.
     var libraryVault: SecureSnippetStore? { (library as? SnippetLibraryBridge)?.libraryVault }
+
+    /// The iCloud library this device syncs right now: the wire key and the account its
+    /// last confirmed round belongs to. For handing the library to an Android phone
+    /// (`ICloudPhoneLink`), so nil on any doubt: another provider, no engine, no confirmed
+    /// round, or a stored key that is not the one the engine seals with. The last is the
+    /// moment before `restartIfWireKeyChanged`; a phone given the losing key would write
+    /// records no other device can open.
+    ///
+    /// Reads the Keychain and the base off the main actor. Never mints a key.
+    func confirmedICloudLibrary() async -> (wireKey: Data, account: SyncAccountIdentity)? {
+        guard Self.isEnabled, backendSelection.provider == .iCloud, engine != nil,
+              let active = activeKeyMaterial,
+              let baseURL = try? backendSelection.protocolLocations().baseURL else { return nil }
+        let generation = lifecycleGeneration
+        guard let stored = try? await keys.prepareMaterialInBackground(mintingIfNeeded: false),
+              stored == active else { return nil }
+        let account = await Task.detached(priority: .userInitiated) { () -> SyncAccountIdentity? in
+            guard case .loaded(let base) = SyncBaseFile.load(from: baseURL) else { return nil }
+            return base.accountIdentity
+        }.value
+        guard let account, generation == lifecycleGeneration, engine != nil,
+              activeKeyMaterial == active, backendSelection.provider == .iCloud else { return nil }
+        return (active, account)
+    }
 
     /// True while fetched secure snippets wait for a vault this device does not have.
     var isWaitingForVault: Bool {
@@ -647,6 +735,9 @@ final class SyncCoordinator {
     }
 
     private func start(preparedMaterial: Result<Data, Error>?) {
+        #if DEBUG
+        guard !isBarredFromStarting else { return }
+        #endif
         guard Self.isEnabled, !cloudMutationInProgress, engine == nil else { return }
         // Re-enabling is intentionally deferred while the prior transport drains. The
         // shutdown task calls start again after its awaited backend barrier completes.
@@ -815,8 +906,10 @@ final class SyncCoordinator {
         let retiringPreparation = keyPreparationTask
         retiringPreparation?.cancel()
         let retiringRound = roundTask
+        let retiringCheck = changeCheckTask
         let retiringTransport = transport
         retiringRound?.cancel()
+        retiringCheck?.cancel()
         engine = nil
         transport = nil
         activeKeyMaterial = nil
@@ -828,12 +921,13 @@ final class SyncCoordinator {
 
         if shutdownTask == nil,
            retiringPreparation != nil || retiringRound != nil || retiringTransport != nil {
-            shutdownTask = Task { @MainActor [weak self, retiringPreparation, retiringRound, retiringTransport] in
+            shutdownTask = Task { @MainActor [weak self, retiringPreparation, retiringRound, retiringCheck, retiringTransport] in
                 // SyncEngine owns the transport strongly, so first let its data-plane
                 // call return. Then stop transport-owned automatic work and wait until
                 // the backend confirms quiescence before a replacement can be built.
                 if let retiringPreparation { await retiringPreparation.value }
                 if let retiringRound { await retiringRound.value }
+                if let retiringCheck { await retiringCheck.value }
                 if let retiringTransport { await retiringTransport.shutdown() }
 
                 guard let self else { return }
@@ -1782,7 +1876,11 @@ final class SyncCoordinator {
         let generation = lifecycleGeneration
         roundGeneration = generation
         currentRoundCompletions.append(contentsOf: completions)
+        // The round asks the same question itself, and a backend answers one at a time.
+        let check = changeCheckTask
+        check?.cancel()
         let task = Task { @MainActor [weak self] in
+            if let check { await check.value }
             let finalState = await engine.sync(bypassingBackoff: bypassingBackoff)
             guard let self else { return }
             self.finishRound(generation: generation, finalState: finalState)
@@ -1875,8 +1973,8 @@ final class SyncCoordinator {
 
     private func startPolling(every interval: TimeInterval) {
         pollTimer?.invalidate()
-        // CKSyncEngine's subscription and silent pushes are primary. This infrequent
-        // health check covers a missed push without restoring the old two-minute load.
+        // For iCloud this is an infrequent complete round. Pushes are primary, and
+        // `scheduleChangeCheck` finds what they missed at a fraction of its cost.
         // `tolerance` lets the system coalesce it with other background work.
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollIntervalElapsed() }
@@ -1891,6 +1989,77 @@ final class SyncCoordinator {
     func pollIntervalElapsed() {
         guard !hasPendingPacedLibraryChangeSync else { return }
         _ = syncNow(trigger: .poll)
+    }
+
+    // MARK: - Asking for changes between rounds
+
+    /// Called with every published state, so each finished round restarts the interval:
+    /// it has just asked the server. Any state that is not at rest ends the checks. A
+    /// failed round retries by itself, and a halted one waits for the user.
+    private func scheduleChangeCheck(after delay: TimeInterval? = nil) {
+        guard let interval = transport?.changeCheckInterval, mayCheckForChanges else {
+            changeCheckScheduler.cancel()
+            return
+        }
+        changeCheckScheduler.schedule(after: delay ?? interval) { [weak self] in
+            self?.checkForRemoteChanges()
+        }
+    }
+
+    private var mayCheckForChanges: Bool {
+        guard engine != nil, !changeChecksPaused, !cloudMutationInProgress,
+              Self.isEnabled else { return false }
+        switch state {
+        case .idle, .waitingForVault: return true
+        case .disabled, .syncing, .offline, .needsAuthentication, .needsAttention, .halted:
+            return false
+        }
+    }
+
+    /// Changes no state, so nothing on screen moves and nothing is logged unless there is
+    /// something to fetch. Whatever starts a round meanwhile replaces this check.
+    private func checkForRemoteChanges() {
+        guard mayCheckForChanges, let transport, changeCheckTask == nil, roundTask == nil,
+              keyPreparationTask == nil, !libraryChangeDebouncer.isPending else { return }
+        let generation = lifecycleGeneration
+        changeCheckTask = Task { @MainActor [weak self] in
+            let answer: Result<Bool, any Error>
+            do { answer = .success(try await transport.hasRemoteChanges()) } catch {
+                answer = .failure(error)
+            }
+            guard let self else { return }
+            self.changeCheckTask = nil
+            guard self.lifecycleGeneration == generation, self.roundTask == nil else { return }
+            if Task.isCancelled {
+                // Cancelled by sleep and already awake again: ask now.
+                self.scheduleChangeCheck(after: 0)
+                return
+            }
+            switch answer {
+            case .success(false):
+                self.scheduleChangeCheck()
+            case .failure(SyncTransportFailure.rejected(.rateLimited(let retryAfter))):
+                self.changeCheckScheduler.hold(for: retryAfter)
+                self.scheduleChangeCheck()
+            case .success(true), .failure:
+                // The round fetches, or finds out and shows what is wrong.
+                _ = self.syncNow(trigger: .poll)
+            }
+        }
+    }
+
+    /// The Mac is going to sleep, or the app has left the iPhone's or iPad's screen.
+    func pauseChangeChecks() {
+        changeChecksPaused = true
+        changeCheckTask?.cancel()
+        changeCheckScheduler.cancel()
+    }
+
+    /// `checkingNow` asks once at once. Pass false where a round follows anyway.
+    func resumeChangeChecks(checkingNow: Bool) {
+        guard changeChecksPaused else { return }
+        changeChecksPaused = false
+        scheduleChangeCheck(after: checkingNow ? 0 : nil)
     }
 
     private func startEventPump(for transport: any SyncTransport) {
@@ -1917,6 +2086,7 @@ final class SyncCoordinator {
         offlineRetryScheduler.update(for: newState) { [weak self] in
             _ = self?.syncNow(trigger: .retry)
         }
+        scheduleChangeCheck()
         Diagnostics.record(.syncState(
             Self.diagnosticState(for: newState),
             haltReason: Self.diagnosticHaltReason(for: newState)))

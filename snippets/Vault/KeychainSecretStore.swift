@@ -24,12 +24,91 @@ nonisolated struct KeychainItemOperations: @unchecked Sendable {
         self.delete = delete
     }
 
-    static let live = KeychainItemOperations(
-        copyMatching: { query, result in SecItemCopyMatching(query, result) },
-        update: { query, values in SecItemUpdate(query, values) },
-        add: { attributes, result in SecItemAdd(attributes, result) },
-        delete: { query in SecItemDelete(query) })
+    static let live: KeychainItemOperations = {
+        #if DEBUG && os(macOS)
+        // A test host is an unsigned app on somebody's Mac. Reaching the login keychain
+        // from it changes that person's items or makes macOS ask for their password.
+        if HostedTestProcess.isActive { return .inMemory() }
+        #endif
+        return KeychainItemOperations(
+            copyMatching: { query, result in SecItemCopyMatching(query, result) },
+            update: { query, values in SecItemUpdate(query, values) },
+            add: { attributes, result in SecItemAdd(attributes, result) },
+            delete: { query in SecItemDelete(query) })
+    }()
 }
+
+#if DEBUG && os(macOS)
+nonisolated extension KeychainItemOperations {
+    /// One keychain in memory, with the parts of Security.framework this app uses.
+    static func inMemory() -> KeychainItemOperations {
+        final class Items: @unchecked Sendable {
+            let lock = NSLock()
+            var all: [[String: Any]] = []
+
+            func indices(matching query: [String: Any]) -> [Int] {
+                all.indices.filter { index in
+                    [kSecClass, kSecAttrService, kSecAttrAccount].allSatisfy { key in
+                        guard let wanted = query[key as String] as? String else { return true }
+                        return all[index][key as String] as? String == wanted
+                    }
+                }
+            }
+        }
+        let items = Items()
+        return KeychainItemOperations(
+            copyMatching: { query, result in
+                let query = query as! [String: Any]
+                return items.lock.withLock {
+                    let found = items.indices(matching: query).map { items.all[$0] }
+                    guard let first = found.first else { return errSecItemNotFound }
+                    let returnsData = query[kSecReturnData as String] as? Bool == true
+                    let returnsAttributes = query[kSecReturnAttributes as String] as? Bool == true
+                    guard returnsData || returnsAttributes else { return errSecSuccess }
+                    func value(_ item: [String: Any]) -> Any? {
+                        guard returnsAttributes else { return item[kSecValueData as String] }
+                        var item = item
+                        if !returnsData { item[kSecValueData as String] = nil }
+                        return item
+                    }
+                    let returnsAll = query[kSecMatchLimit as String] as? String
+                        == kSecMatchLimitAll as String
+                    result?.pointee = (returnsAll ? found.compactMap(value) : value(first))
+                        as CFTypeRef?
+                    return errSecSuccess
+                }
+            },
+            update: { query, values in
+                items.lock.withLock {
+                    let found = items.indices(matching: query as! [String: Any])
+                    guard !found.isEmpty else { return errSecItemNotFound }
+                    for index in found {
+                        items.all[index].merge(values as! [String: Any]) { _, new in new }
+                    }
+                    return errSecSuccess
+                }
+            },
+            add: { attributes, _ in
+                let attributes = attributes as! [String: Any]
+                return items.lock.withLock {
+                    guard items.indices(matching: attributes).isEmpty else {
+                        return errSecDuplicateItem
+                    }
+                    items.all.append(attributes)
+                    return errSecSuccess
+                }
+            },
+            delete: { query in
+                items.lock.withLock {
+                    let found = items.indices(matching: query as! [String: Any])
+                    guard !found.isEmpty else { return errSecItemNotFound }
+                    for index in found.reversed() { items.all.remove(at: index) }
+                    return errSecSuccess
+                }
+            })
+    }
+}
+#endif
 
 /// Holds the small items that have to reach a user's other Macs, in the macOS Keychain.
 ///

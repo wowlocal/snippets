@@ -657,6 +657,56 @@ its HLC/origin and unknown extension fields are independent of the wire key, and
 strip forward-compatible metadata on the replacement upload. Stale losing-key records still
 need the planned zone wipe, but they no longer suppress readable replacements.
 
+### Linking an Android phone: a code from an Apple device
+
+Android signs in to iCloud on Apple's own page and reads the private database through CloudKit's web
+service, but it cannot read iCloud Keychain. So it has the records and not `K_sync` or `K_lib`. An
+Apple device that syncs hands them over: **Add an Android Phone** (`ICloudPhoneLink`) puts one sealed
+file into the user's private database for ten minutes and shows the one-time code that opens it.
+
+`ICloudLinkFile` (Core) defines the file. It holds the account identity, the `sync-v1` material and,
+when there is a vault, its `kid`, salt, KDF parameters, the vault key wrapped under the code
+(`keyWrap`) and the user's own recovery wrap unchanged (`wrapRecovery`). It is sealed with AES-GCM
+under a key derived from the code's 128 random bits. The Android app reads it byte for byte;
+`Tests/Vectors/I01-icloud-link.json` is a copy of that app's vector, so change neither side alone.
+
+`CloudKitLinkPublisher` keeps the file away from sync:
+
+- It lies in a **zone of its own**, `SnippetLink`, as the record `link`: type `SnippetRecord`,
+  `rev = "link-v1"`, `deleted = 0`, `blob` = the file. That needs no schema change. In
+  `SnippetLibrary`, one record that is not a snippet would halt every device. The CKSyncEngine
+  driver limits its fetches to `SnippetLibrary`, so it never sees the other zone.
+- It calls the database directly, in the named container, and never touches CKSyncEngine, its
+  state or `SnippetLibrary`.
+
+Rules of `ICloudPhoneLink`, each with a test that fails without it:
+
+- **Nothing is minted.** No sync key, or no key for an existing vault, is a refusal; no vault is a
+  file without one. The key comes from `SyncCoordinator.confirmedICloudLibrary()`, which answers
+  only when the running engine's key is the stored one and a synced round has bound the account.
+  The database's current account must be that account, before and after the save.
+- **The owner is asked every time**, also without a vault.
+- **The code shows only after iCloud confirmed the file.** It is never logged or stored.
+- **A note is stored before the zone is made** (`SnippetsICloudLinkLeftBehind`, per account), and it
+  stays until the zone was seen without a file. Removal is tried again at the next launch and while
+  sync is well. The note keeps every link id not yet known to be gone; with only the newest, an old
+  file would pass for another device's after a failed second attempt, and stay.
+- **The file goes** when the phone took it, after ten minutes, when the sheet closes or the app
+  quits, and when sync stops, halts, restarts or changes provider. The phone, too, refuses a file
+  older than ten minutes by the server's clock.
+
+Two devices can each make a code; the newer file replaces the older. The older device recognizes by
+link id that the file is not its own, leaves it, and says that its code no longer works. Removing is
+harder than it looks, because `CKModifyRecordsOperation` compares change tags on saves only: records
+and zones are deleted by name, whatever is in them. So our own file is first **overwritten with an
+empty record** (`deleted = 1`, no blob), `.ifServerRecordUnchanged`, which takes the sealed keys out
+of iCloud or changes nothing. Then the zone is looked at again, and deleted only without a file.
+
+**What remains.** Between that last look and the deletion, another device can save a new code, and
+the deletion takes it along. CloudKit offers no condition that would prevent this. It costs a second
+try, not a wrong answer: the phone removes the record and never the zone, so a device whose zone has
+gone says "This Code No Longer Works" and never "linked".
+
 ### The loop
 
 `SyncEngine` runs one round: journal, push, fetch, then apply. **Push first** — fetching and applying
@@ -723,7 +773,9 @@ the only merge reducer and `SyncJournal` remains the only durable outbound sourc
 `hasPendingUntrackedChanges` is only a wake hint: snippet records are leased immutably from the
 journal, and tombstones are still record saves rather than CloudKit physical deletes. Automatic
 scheduling uses CKSyncEngine's subscription and silent APNs wake. Startup, foreground, and
-**Sync Now** remain explicit triggers; a six-hour timer is only a missed-push health check.
+**Sync Now** remain explicit triggers, a check every five minutes finds missed pushes, and a
+six-hour timer starts a complete round. Each round asks the server itself (see "Asking the server
+without a push").
 
 CKSyncEngine's opaque state serialization may contain account-identifying CloudKit state. It is
 therefore persisted only inside `Sync/cksync-checkpoint.bin`, an AES-GCM envelope encrypted with a
@@ -761,6 +813,83 @@ closes is reported as a conflict without a server value, never as a plain retry:
 commit, so Core keeps the exact offer frozen until the server's value is known. Results carry their
 submission's identity and are ignored by any later one.
 
+#### Asking the server without a push
+
+**What was measured** (2026-12-27, real iCloud, Development environment, macOS 27.2.1): records
+written by another device did not reach the Mac, which reported Synced.
+`CKSyncEngine.fetchChanges()` made no server request. The engine logged "no zone IDs needing to be
+fetched, not fetching changes", and at start "not scheduling sync because we have nothing to do".
+Five combinations of call options and delegate options made no difference, and neither did a
+restart. The engine asks only when it already believes that the zone changed, and it learns that
+from a push. The first push of that day arrived; three later writes produced none, and why is not
+known. So startup, foreground, **Sync Now** and the health check could not repair a missed push;
+only the daily full scan did. In a trial, `CKDatabase.recordZoneChanges(inZoneWith:since:)` with no
+token returned all seven missing records, including a deletion, and they merged correctly.
+
+An explicit fetch therefore has two steps. CKSyncEngine goes first: it owns the initial and the
+daily full scan, and takes whatever a push told it about. Then the adapter reads the zone's change
+feed itself (`CloudKitZoneChanges`), from its own change token. The second step is skipped only when
+a CKSyncEngine fetch that delivered records ended at most ten seconds ago and nothing was submitted
+since; an empty CKSyncEngine fetch is no proof that it asked. An idle round costs one small request
+and writes nothing to disk. An inbox that Core has not seen yet is still returned at once, without
+the network, and a second round then asks the server. An inbox that Core saw but could not finish,
+for example while a secure snippet waits for its vault, no longer hides newer changes; offline it is
+returned as before.
+
+*Between rounds.* While the app runs on a Mac, or is on screen on an iPhone or iPad,
+`CloudKitTransport.hasRemoteChanges()` asks the same feed every five minutes, counted from the last
+round or check. It is one request with the stored token. When nothing changed it writes nothing to
+disk, publishes no state (so no "Syncing"), and records no diagnostics: zero bytes a day. "Synced
+at" therefore keeps the time of the last round. New records, further pages, an expired token, a
+deleted zone and every failure except a rate limit start an ordinary round, which asks again and
+draws the usual consequences; the check never delivers anything itself. When a push already brought
+every returned record, only the token moves, so that later checks do not download them again.
+
+`SyncCoordinator` owns the schedule. It checks only while sync is at rest (synced, or waiting for
+the vault). Off, offline, signed out, needing attention or halted, nothing is asked, and the existing
+retry or the user goes on. A Mac going to sleep, or the last window leaving an iPhone's or iPad's
+screen, ends the checks. Waking asks once at once; coming to the screen starts a round anyway, which
+takes the check's place. A rate limit postpones the next check by at least the server's delay, also
+across sleep. A round cancels a running check and waits for its end, because the adapter allows one
+request at a time. Only CloudKit declares `changeCheckInterval`: Git and the Snippets server keep
+their own `pollInterval` and pacing.
+
+*Durability.* All pages of one answer are collected in memory and stored as one published inbox
+generation, and only then is the token stored. A crash or cancellation before that leaves the old
+token, and the server repeats the same changes. An expired token starts again from nil. An answer
+that began at nil counts as a full snapshot, so absence from it means nothing.
+
+*Where the token lives.* In `Sync/cksync-zone-token.bin`, encrypted with the checkpoint's key, mode
+`0600`, excluded from backup and never logged. It is not a checkpoint field: every released app
+refuses a checkpoint with an unknown field or a newer schema and stops for review, so one downgrade
+would have halted sync. The older app ignores the second file and reads the checkpoint unchanged.
+Two files are as safe as one because the token names the checkpoint it belongs to: account scope,
+epoch, and the sequence that made its records durable. If the checkpoint on disk does not match or
+is older, the token is ignored and the zone is read from the beginning. Every reviewed reset creates
+a new epoch and thereby retires the token; only the daily full scan carries it over. A checkpoint
+from before this file existed starts from nil once.
+
+*Order.* Each source alone is ordered, but the two together are not. An answer is used only if
+CKSyncEngine delivered nothing, started no fetch and was not restarted, and nothing was submitted,
+between the request and its storage. Otherwise it is dropped and requested again, up to three times.
+A CKSyncEngine fetch that starts later asks later, so it cannot return an older version. As a last
+guard, a CKSyncEngine page does not deliver a record whose server modification date is before that of
+the version already stored or uploaded. The direct answer is never judged by date, so a wrong
+date can only delay a record until the next request.
+
+*This device's own writes.* The feed returns every upload once more. The adapter remembers in memory
+which version is already in the inbox or was accepted from this device and drops exactly that one.
+It also drops the version an unanswered write was conditioned on: Core already has it, and hearing it
+again would release the frozen offer while the write can still commit, which is how one device
+came to conflict with itself. After a restart such records may repeat, which merges to nothing.
+
+*Failures.* A deleted or purged zone, an encrypted-data reset, a physical record deletion, a record
+outside the zone and one this build cannot read are handed to the adapter as the CKSyncEngine event
+they correspond to, so they end in the same review-required halt. The request never creates a zone.
+Other errors use the same `CloudKitErrorMapping`, including the server's retry delay. Unlike
+CKSyncEngine, a direct request is not bound to an account, so the account is verified again after
+the answer and before anything is stored, and nothing is stored once the transport has shut down.
+
 Each non-empty sealed page is durable immediately but remains marked unavailable to Core until the
 outermost `didFetch`. That final boundary atomically publishes the whole sealed prefix. A crash
 before `stateUpdate` keeps the old watermark and causes harmless redelivery; a crash after
@@ -780,7 +909,9 @@ drained, and only then starts a replacement from nil state. Scheduler full-mode 
 the automatically-syncing replacement can emit its first callback. This repairs devices already
 stranded by the old algorithm without reinstall, account review, or deleting local data. After a
 confirmed full snapshot, a 24-hour anti-entropy deadline requests another complete snapshot; the
-existing six-hour health-check trigger bounds how late it can start while the app is able to sync.
+existing six-hour round bounds how late it can start while the app is able to sync.
+It stays although every round now asks the server: it is the only pass that does not depend on any
+change token.
 
 Before deriving that snapshot, the bridge synchronously makes pending ordinary edits durable in
 the primary `snippets.json`. A termination rescue copy is not sufficient: restart projects the
@@ -1044,7 +1175,7 @@ Still unverified, each with a fallback:
 
 | Unknown | Fallback |
 |---|---|
-| CKSyncEngine subscription and push delivery in the exported non-sandboxed Developer ID build | The six-hour health check, foreground/startup refresh, and explicit **Sync Now** remain |
+| CKSyncEngine subscription and push delivery in the exported non-sandboxed Developer ID build (in Development, pushes were seen to stop after the first of the day) | Every explicit fetch asks the server itself, and so does a check every five minutes. The six-hour round, foreground/startup refresh, and explicit **Sync Now** remain |
 | Data-protection Keychain + access group after a Sparkle update, on a stapled build | Keep the entitlement-free login-keychain tier; recovery keys make a missing item recoverable |
 
 **Requires the maintainer's Apple Developer account**: the App IDs and provisioning profiles must

@@ -1714,6 +1714,16 @@ final class SnippetsIOSTests: XCTestCase {
             synchronous: true)
         service?.emit(
             .cloudKitSyncEvent(
+                kind: .zoneRequest,
+                recordCount: 1,
+                fetchDepth: 0,
+                submitActive: false,
+                fullResync: false,
+                generationSealed: true),
+            level: .info,
+            synchronous: true)
+        service?.emit(
+            .cloudKitSyncEvent(
                 kind: .stateUpdate,
                 recordCount: 2,
                 fetchDepth: 1,
@@ -1764,6 +1774,7 @@ final class SnippetsIOSTests: XCTestCase {
         XCTAssertTrue(export.contains("\"ax_error_code\":-25205"))
         XCTAssertTrue(export.contains("\"reason\":\"store_refresh_remote_sync\""))
         XCTAssertTrue(export.contains("\"event\":\"cloudkit_sync_event\""))
+        XCTAssertTrue(export.contains("\"kind\":\"zone_request\""))
         XCTAssertTrue(export.contains("\"generation_sealed\":true"))
         XCTAssertTrue(export.contains("\"event\":\"cloudkit_scheduler_transition\""))
         XCTAssertTrue(export.contains("\"reason\":\"checkpoint_repair\""))
@@ -2049,6 +2060,64 @@ final class SnippetsIOSTests: XCTestCase {
             do {
                 _ = try await service.export(to: destination)
                 XCTFail("Unsafe key-rotation diagnostics must be rejected (variant \(variant))")
+            } catch DiagnosticsExportError.corruptLog {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+            }
+            try FileManager.default.removeItem(at: injected)
+        }
+    }
+
+    func testPhoneLinkDiagnosticsExportAndRejectUnsafeFields() async throws {
+        let service = DiagnosticsService(registerGlobally: false, mirrorToOSLog: false)
+        for outcome in DiagnosticPhoneLinkOutcome.allCases {
+            let event = DiagnosticEvent.phoneLink(.init(outcome: outcome, codeShown: true, hasVault: false))
+            service.emit(event, level: event.defaultLevel, synchronous: event.requiresSynchronousWrite)
+        }
+        for reason in DiagnosticPhoneLinkReason.allCases {
+            let event = DiagnosticEvent.phoneLink(.init(
+                outcome: .failed, reason: reason, failure: .init(family: .cloudKit, code: 3)))
+            service.emit(event, level: event.defaultLevel, synchronous: false)
+        }
+        let exportURL = rootURL.appendingPathComponent("phone-link-export.jsonl")
+        _ = try await service.export(to: exportURL)
+        let exported = try String(contentsOf: exportURL, encoding: .utf8)
+        for outcome in DiagnosticPhoneLinkOutcome.allCases {
+            XCTAssertTrue(exported.contains("\"outcome\":\"\(outcome.rawValue)\""))
+        }
+        for reason in DiagnosticPhoneLinkReason.allCases {
+            XCTAssertTrue(exported.contains("\"reason\":\"\(reason.rawValue)\""))
+        }
+
+        let event = DiagnosticEvent.phoneLink(.init(
+            outcome: .failed, reason: .refused, hasVault: true, durationMilliseconds: 100,
+            failure: .init(family: .cloudKit, code: 15)))
+        let record = DiagnosticRecord(event: event, timestamp: "2026-12-27T10:00:00.000Z",
+            elapsedMilliseconds: 1, sessionIdentifier: UUID().uuidString.lowercased(), sequence: 1)
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: record.jsonLine()) as? [String: Any])
+        for variant in 0..<9 {
+            var object = original
+            var fields = try XCTUnwrap(object["fields"] as? [String: Any])
+            switch variant {
+            case 0: fields["code"] = "PRIVATE-LINK-CODE"
+            case 1: fields["outcome"] = "PRIVATE-LINK-CODE"
+            case 2: fields["reason"] = "PRIVATE-ERROR-TEXT"
+            case 3: fields["code_shown"] = "PRIVATE-LINK-CODE"
+            case 4: fields["duration_ms"] = -1
+            case 5: fields.removeValue(forKey: "outcome")
+            case 6: fields.removeValue(forKey: "error_code")
+            case 7: fields["error_family"] = "PRIVATE-ERROR-TEXT"
+            default: fields["keyword"] = "PRIVATE-LINK-CODE"
+            }
+            object["fields"] = fields
+            var data = try JSONSerialization.data(withJSONObject: object)
+            data.append(0x0A)
+            let injected = SnippetStorageLocations.diagnosticsLogsFolderURL
+                .appendingPathComponent("snippets-injected.jsonl")
+            try data.write(to: injected)
+            let destination = rootURL.appendingPathComponent("rejected-phone-link-\(variant).jsonl")
+            do {
+                _ = try await service.export(to: destination)
+                XCTFail("Unsafe phone-link diagnostics must be rejected (variant \(variant))")
             } catch DiagnosticsExportError.corruptLog {
                 XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
             }

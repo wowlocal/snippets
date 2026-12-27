@@ -286,6 +286,47 @@ nonisolated enum DiagnosticGitKeyRotationReason: String, Codable, Sendable, Case
     case other
 }
 
+/// How an attempt to link an Android phone ended (`ICloudPhoneLink`).
+nonisolated enum DiagnosticPhoneLinkOutcome: String, Codable, Sendable, CaseIterable {
+    case linked
+    case expired
+    /// The user closed the sheet or the app quit first.
+    case withdrawn
+    case ownerDeclined = "owner_declined"
+    case failed
+    /// The sealed file could not be removed from iCloud yet. Tried again later.
+    case notRemoved = "not_removed"
+    /// A file that an earlier attempt left behind was removed.
+    case cleanedUp = "cleaned_up"
+}
+
+/// Why an attempt to link an Android phone failed. Closed: never error text.
+nonisolated enum DiagnosticPhoneLinkReason: String, Codable, Sendable, CaseIterable {
+    case syncUnfinished = "sync_unfinished"
+    case vaultKeyMissing = "vault_key_missing"
+    case vaultUnreadable = "vault_unreadable"
+    case offline
+    case account
+    case storageFull = "storage_full"
+    case refused
+    case keys
+    case ownerCheckUnavailable = "owner_check_unavailable"
+    /// Another device made a newer code, or removed this one.
+    case replaced
+    case syncChanged = "sync_changed"
+}
+
+nonisolated struct DiagnosticPhoneLink: Equatable, Sendable {
+    let outcome: DiagnosticPhoneLinkOutcome
+    var reason: DiagnosticPhoneLinkReason?
+    /// Whether the attempt got as far as a code on screen.
+    var codeShown = false
+    /// Nil when the attempt ended before it was known.
+    var hasVault: Bool?
+    var durationMilliseconds: Int64 = 0
+    var failure: DiagnosticFailure?
+}
+
 nonisolated enum DiagnosticCloudOperation: String, Codable, Sendable {
     case accountStatus = "account_status"
     case ensureZone = "ensure_zone"
@@ -306,6 +347,8 @@ nonisolated enum DiagnosticCloudSyncEventKind: String, Codable, Sendable {
     case didFetch = "did_fetch"
     case sentRecords = "sent_records"
     case didSend = "did_send"
+    /// The app asked the zone itself. Its record count is what CKSyncEngine had missed.
+    case zoneRequest = "zone_request"
 }
 
 nonisolated enum DiagnosticCloudSchedulerAction: String, Codable, Sendable {
@@ -870,6 +913,9 @@ nonisolated enum DiagnosticEvent: Equatable, Sendable {
         attempts: Int,
         durationMilliseconds: Int64
     )
+    /// One record per attempt to link an Android phone, when it ends, and one when a file
+    /// left in iCloud could not be, or was, removed.
+    case phoneLink(DiagnosticPhoneLink)
     case cloudKitFailure(operation: DiagnosticCloudOperation, failure: DiagnosticFailure)
     case cloudKitBatchSplit(recordCount: Int)
     case cloudKitRecordsIgnored(count: Int)
@@ -948,7 +994,7 @@ nonisolated enum DiagnosticEvent: Equatable, Sendable {
         case .storageFailure, .storageState, .libraryMerge: .persistence
         case .syncTriggered, .syncState, .syncRound,
              .cloudSignIn, .cloudSignInRequest, .cloudSignInPresentationAnchor,
-             .gitKeyRotation: .sync
+             .gitKeyRotation, .phoneLink: .sync
         case .cloudKitFailure, .cloudKitBatchSplit, .cloudKitRecordsIgnored,
              .cloudKitSyncEvent, .cloudKitSchedulerTransition: .cloudKit
         case .vaultAction, .secureReveal, .secureEditorTransition: .vault
@@ -974,6 +1020,7 @@ nonisolated enum DiagnosticEvent: Equatable, Sendable {
         case .cloudSignInRequest: "cloud_sign_in_request"
         case .cloudSignInPresentationAnchor: "cloud_sign_in_presentation_anchor"
         case .gitKeyRotation: "git_key_rotation"
+        case .phoneLink: "phone_link"
         case .cloudKitFailure: "cloudkit_failure"
         case .cloudKitBatchSplit: "cloudkit_batch_split"
         case .cloudKitRecordsIgnored: "cloudkit_records_ignored"
@@ -1009,6 +1056,8 @@ nonisolated enum DiagnosticEvent: Equatable, Sendable {
         case .gitKeyRotation(.replacedNotSaved, _, _, _), .gitKeyRotation(.uncertain, _, _, _):
             .error
         case .gitKeyRotation(.notReplaced, _, _, _):
+            .warning
+        case .phoneLink(let link) where link.outcome == .failed || link.outcome == .notRemoved:
             .warning
         case .expansionAccessibility:
             .debug
@@ -1046,6 +1095,9 @@ nonisolated enum DiagnosticEvent: Equatable, Sendable {
              .metricKit:
             true
         case .gitKeyRotation(.replacedNotSaved, _, _, _), .gitKeyRotation(.uncertain, _, _, _):
+            true
+        // Often written while the app quits, and it says that sealed keys are in iCloud.
+        case .phoneLink(let link) where link.outcome == .notRemoved:
             true
         case .pasteDelivery(_, .pending, _, _, _), .pasteboardRecovery(.pending):
             true
@@ -1137,6 +1189,16 @@ nonisolated enum DiagnosticEvent: Equatable, Sendable {
                 "duration_ms": .integer(min(max(0, duration), 86_400_000)),
             ]
             if let reason { fields["reason"] = .string(reason.rawValue) }
+            return fields
+        case .phoneLink(let link):
+            var fields: [String: DiagnosticJSONValue] = [
+                "outcome": .string(link.outcome.rawValue),
+                "code_shown": .boolean(link.codeShown),
+                "duration_ms": .integer(min(max(0, link.durationMilliseconds), 86_400_000)),
+            ]
+            if let reason = link.reason { fields["reason"] = .string(reason.rawValue) }
+            if let hasVault = link.hasVault { fields["has_vault"] = .boolean(hasVault) }
+            if let failure = link.failure { fields.merge(failure.fields) { current, _ in current } }
             return fields
         case .cloudKitFailure(let operation, let failure):
             var fields = failure.fields

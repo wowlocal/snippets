@@ -1290,7 +1290,7 @@ final class CloudKitSyncOrchestrationTests: XCTestCase {
         XCTAssertNotNil(CloudKitSyncCursor.decode(syntheticCursor))
 
         // The inbox stays durable, so the real domain round consumes exactly that first
-        // snapshot without making a second CloudKit request.
+        // snapshot. It was returned once before, so this round also asks for newer changes.
         let engine = makeEngine(
             transport: fixture.adapter,
             library: AdapterLibrary(),
@@ -1299,7 +1299,9 @@ final class CloudKitSyncOrchestrationTests: XCTestCase {
         guard case .idle = await engine.sync() else {
             return XCTFail("legacy cursor migration should complete its full-resync round")
         }
-        XCTAssertEqual(fixture.driver.manualCalls, [.fetchChanges])
+        XCTAssertEqual(fixture.driver.manualCalls, [.fetchChanges, .fetchChanges])
+        XCTAssertTrue(fixture.driver.restartSerializations.isEmpty,
+                      "the full scan itself must not be repeated")
 
         let migratedBytes = try Data(contentsOf: paths.baseURL)
         let migratedObject = try XCTUnwrap(
@@ -2894,6 +2896,10 @@ private nonisolated final class FakeCloudKitSyncDriver: CloudKitSyncDriving, @un
 
     var onSend: (@Sendable () async throws -> Void)?
     var onFetch: (@Sendable () async throws -> Void)?
+    /// Answers a direct request. Without it the zone has no changes at all.
+    var onZoneRequest: (@Sendable (Data?) async throws -> CloudKitZoneChangesReply)?
+    private var zoneRequestsStorage: [Data?] = []
+    var zoneRequests: [Data?] { lock.withLock { zoneRequestsStorage } }
     var onFetchReplySnapshotValidated: (@Sendable () async -> Void)?
     var onCancel: (@Sendable () async -> Void)?
     var onRestart: (@Sendable () -> Void)?
@@ -2998,6 +3004,18 @@ private nonisolated final class FakeCloudKitSyncDriver: CloudKitSyncDriving, @un
             if callbackDepth > 0 { reentrantOperationsStorage.append(.fetchChanges) }
         }
         try await onFetch?()
+    }
+
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
+        lock.withLock {
+            zoneRequestsStorage.append(token)
+            if callbackDepth > 0 { reentrantOperationsStorage.append(.fetchChanges) }
+        }
+        guard let onZoneRequest else {
+            return .page(CloudKitZoneChangesPage(
+                records: [], token: token ?? Data("empty-zone".utf8), moreComing: false))
+        }
+        return try await onZoneRequest(token)
     }
 
     func fetchReplySnapshotValidated() async {
@@ -3184,6 +3202,10 @@ private nonisolated final class TransportReplacementDriver:
 
     func sendChanges() async throws {}
     func fetchChanges() async throws {}
+    func requestZoneChanges(since token: Data?) async throws -> CloudKitZoneChangesReply {
+        .page(CloudKitZoneChangesPage(
+            records: [], token: token ?? Data("empty-zone".utf8), moreComing: false))
+    }
 
     func cancelOperations() async {
         if suspendsCancellation {
