@@ -1,6 +1,5 @@
 package com.khm.snippets.android.live
 
-import android.content.pm.ActivityInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -200,7 +199,7 @@ class LiveGitTest {
             app.press(TestTags.DIALOG_CONFIRM)
             app.waitFor(TestTags.progressStep(2))
             rule.onNode(hasTestTag(TestTags.TOPBAR_BACK)).assertIsNotEnabled()
-            app.activity.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            app.turnToLandscape()
             app.waitFor(GitTags.SCREEN)
             app.activity.recreate()
             app.waitFor(GitTags.SCREEN)
