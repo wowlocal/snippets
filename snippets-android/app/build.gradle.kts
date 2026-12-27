@@ -92,7 +92,10 @@ androidComponents {
     onVariants { variant ->
         val hasScanner = hasCodeScanner(if (variant.buildType == "debug") "development" else "production")
         variant.sources.kotlin?.addStaticSourceDirectory("src/scanner/${if (hasScanner) "google" else "none"}/kotlin")
-        if (hasScanner) variant.sources.manifests.addStaticManifestFile("src/scanner/google/AndroidManifest.xml")
+        if (hasScanner) {
+            variant.sources.manifests.addStaticManifestFile("src/scanner/google/AndroidManifest.xml")
+            variant.proguardFiles.add(layout.projectDirectory.file("src/scanner/google/proguard-rules.pro"))
+        }
     }
 }
 
