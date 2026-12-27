@@ -336,7 +336,7 @@ struct TerminalRevealKeychainStore: TerminalRevealRecordStoring {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = KeychainItemOperations.live.copyMatching(query as CFDictionary, &result)
         switch status {
         case errSecSuccess: return result as? Data
         case errSecItemNotFound: return nil
@@ -351,14 +351,14 @@ struct TerminalRevealKeychainStore: TerminalRevealRecordStoring {
         attributes[kSecUseAuthenticationContext as String] = nil
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        let status = KeychainItemOperations.live.add(attributes as CFDictionary, nil)
         // errSecDuplicateItem means something re-created the item between the delete
         // and the add. Refuse rather than adopt an item this app did not create.
         guard status == errSecSuccess else { throw KeychainFailure(status: status) }
     }
 
     func remove(account: String) throws {
-        let status = SecItemDelete(query(account) as CFDictionary)
+        let status = KeychainItemOperations.live.delete(query(account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainFailure(status: status)
         }
@@ -367,7 +367,7 @@ struct TerminalRevealKeychainStore: TerminalRevealRecordStoring {
         var probe = query(account)
         probe[kSecReturnAttributes as String] = true
         probe[kSecMatchLimit as String] = kSecMatchLimitOne
-        let remaining = SecItemCopyMatching(probe as CFDictionary, nil)
+        let remaining = KeychainItemOperations.live.copyMatching(probe as CFDictionary, nil)
         guard remaining == errSecItemNotFound else { throw KeychainFailure(status: remaining) }
     }
 }

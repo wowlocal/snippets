@@ -80,6 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         }
     }
 
+    #if DEBUG
+    // First of all stored properties: the next ones already open files.
+    private let hostedTestIsolation: Void = HostedTestProcess.isolate()
+    #endif
     // Declaration order is load-bearing: diagnostics creates `Diagnostics/` and
     // `Tmp/` first, then the usage store creates `Usage/`, and only then does
     // `SnippetStore.init()` install its support-folder DispatchSource. Creating
@@ -89,10 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     // An already-enabled history creates its directory before the library watcher starts.
     let clipboardHistory: ClipboardHistoryService = {
         #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        if environment["XCTestConfigurationFilePath"] != nil
-            || environment["XCTestBundlePath"] != nil
-            || NSClassFromString("XCTestCase") != nil {
+        if HostedTestProcess.isActive {
             // A hosted test must not inherit the user's recording consent or watch real copies.
             let defaults = UserDefaults(suiteName: "com.khm.snippets.clipboard-history.test-host")!
             defaults.set(false, forKey: ClipboardHistoryService.enabledPreferenceKey)
@@ -171,7 +172,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             }
         })
     lazy var backendSelection = SyncBackendSelectionStore(
+        defaults: Self.syncDefaults,
         gitAllowsInsecureLoopback: Self.gitAllowsInsecureLoopback)
+
+    private static var syncDefaults: UserDefaults {
+        #if DEBUG
+        HostedTestProcess.syncDefaults
+        #else
+        .standard
+        #endif
+    }
 
     /// Debug builds may be pointed at a disposable loopback git server for integration
     /// testing. Release builds accept HTTPS repositories only.

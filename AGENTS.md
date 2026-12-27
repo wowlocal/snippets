@@ -36,6 +36,10 @@ These instructions apply to the whole repository.
   `~/Library/Application Support/SnippetsClone`; on iOS it is the same relative path
   inside the app data container. `SNIPPETS_SUPPORT_DIR` is a test-only override. Never
   point tests at the user's live support directory.
+- macOS tests run inside the whole app, on somebody's Mac. `HostedTestProcess` (DEBUG)
+  gives that process an in-memory keychain, a scratch library and no sync, and forbids
+  macOS to show a keychain window. Every `SecItem` call must therefore go through
+  `KeychainItemOperations.live`; `HostedTestIsolationTests` fails on any other.
 
 `docs/cloud-sync.md` still contains valuable protocol and safety rationale, but its
 phase/status table predates the CloudKit transport and iOS target. The code is now the

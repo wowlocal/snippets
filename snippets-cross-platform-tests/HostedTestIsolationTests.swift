@@ -1,0 +1,92 @@
+#if os(macOS)
+import Security
+import XCTest
+
+@testable import Snippets_Debug
+
+/// These tests run inside the real app on somebody's Mac. Nothing here may read, change
+/// or ask for what that person keeps in the login keychain.
+@MainActor
+final class HostedTestIsolationTests: XCTestCase {
+    func testMacOSMayNotShowAKeychainWindow() {
+        var allowed: DarwinBoolean = true
+        XCTAssertEqual(SecKeychainGetUserInteractionAllowed(&allowed), errSecSuccess)
+        XCTAssertFalse(allowed.boolValue)
+    }
+
+    func testTheDefaultStoreDoesNotReachTheLoginKeychain() throws {
+        var allowed: DarwinBoolean = true
+        guard SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess,
+              !allowed.boolValue else { return XCTFail("a window would be possible") }
+
+        let service = "com.khm.snippets.hosted-test.\(UUID().uuidString)"
+        let store = KeychainSecretStore(tier: .deviceOnly, service: service)
+        try store.storeItem(Data("first".utf8), account: "item")
+        try store.storeItem(Data("second".utf8), account: "item")
+        XCTAssertEqual(
+            try KeychainSecretStore(tier: .deviceOnly, service: service)
+                .loadItem(account: "item", expectedByteCount: 6),
+            Data("second".utf8))
+
+        // The only direct call: names and dates of a service that exists nowhere else.
+        let inLoginKeychain = SecItemCopyMatching([
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecReturnAttributes: true,
+        ] as CFDictionary, nil)
+        XCTAssertEqual(inLoginKeychain, errSecItemNotFound)
+
+        try store.deleteItem(account: "item")
+        XCTAssertFalse(store.hasItem(account: "item"))
+    }
+
+    func testTheOtherDefaultStoresUseTheSameMemory() throws {
+        let sealed = try LocalCloudKitSyncCheckpointCryptor().seal(Data("state".utf8))
+        XCTAssertEqual(
+            try LocalCloudKitSyncCheckpointCryptor().open(sealed), Data("state".utf8))
+        XCTAssertEqual(status(service: "com.khm.snippets.cksync-checkpoint"), errSecSuccess)
+
+        let reveal = TerminalRevealKeychainStore(location: .loginKeychain)
+        try reveal.replace(Data("record".utf8), account: "hosted-test")
+        XCTAssertEqual(try reveal.load(account: "hosted-test"), Data("record".utf8))
+        try reveal.remove(account: "hosted-test")
+        XCTAssertNil(try reveal.load(account: "hosted-test"))
+    }
+
+    /// Any other direct call would bypass the memory store.
+    func testOnlyOneFileCallsTheKeychain() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("snippets", isDirectory: true)
+        let files = try XCTUnwrap(FileManager.default.enumerator(
+            at: sources, includingPropertiesForKeys: nil))
+        var callers: Set<String> = []
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            if text.range(of: "SecItem(CopyMatching|Add|Update|Delete)\\(",
+                          options: .regularExpression) != nil {
+                callers.insert(file.lastPathComponent)
+            }
+        }
+        XCTAssertEqual(callers, ["KeychainSecretStore.swift"])
+    }
+
+    func testTheHostUsesNeitherTheRealLibraryNorSync() throws {
+        let real = try XCTUnwrap(FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask).first)
+            .appendingPathComponent("SnippetsClone").standardizedFileURL.path
+        let used = SnippetStorageLocations.supportFolderURL.standardizedFileURL.path
+        XCTAssertFalse((used + "/").hasPrefix(real + "/"))
+        XCTAssertFalse(SyncCoordinator.isEnabled)
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        XCTAssertNil(app.syncEngine)
+        XCTAssertFalse(HostedTestProcess.syncDefaults === UserDefaults.standard)
+    }
+
+    private func status(service: String) -> OSStatus {
+        KeychainItemOperations.live.copyMatching([
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service,
+        ] as CFDictionary, nil)
+    }
+}
+#endif
