@@ -900,9 +900,8 @@ final class MacGitSyncViewController: NSViewController, NSTextFieldDelegate {
     }
 
     /// Marked for clipboard managers (including this app's own history) to skip, and
-    /// kept off Universal Clipboard.
-    fileprivate static func copyConcealed(_ text: String) {
-        let pasteboard = NSPasteboard.general
+    /// kept off Universal Clipboard. The Android link code is copied the same way.
+    static func copyConcealed(_ text: String, to pasteboard: NSPasteboard = .general) {
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
@@ -913,7 +912,7 @@ final class MacGitSyncViewController: NSViewController, NSTextFieldDelegate {
         // replaced it in the meantime.
         let changeCount = pasteboard.changeCount
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
-            if NSPasteboard.general.changeCount == changeCount { NSPasteboard.general.clearContents() }
+            if pasteboard.changeCount == changeCount { pasteboard.clearContents() }
         }
     }
 

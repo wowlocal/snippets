@@ -514,6 +514,8 @@ private struct MacSettingsSearchEntry {
     let pane: SettingsPane
     let terms: [String]
     let needles: [String]
+    /// Whether the setting is there to be found.
+    var isOffered: () -> Bool = { true }
 
     static let all: [MacSettingsSearchEntry] = [
         .init(title: "Cmd+Q Behavior", pane: .general,
@@ -567,6 +569,10 @@ private struct MacSettingsSearchEntry {
         .init(title: "Sync Now", pane: .sync,
               terms: ["refresh", "download", "upload", "cloud"],
               needles: ["Sync Now"]),
+        .init(title: ICloudPhoneLinkText.title, pane: .sync,
+              terms: ["android", "link", "phone", "code"],
+              needles: [ICloudPhoneLinkText.rowTitle],
+              isOffered: { (NSApp.delegate as? AppDelegate)?.androidPhoneLink.isOffered == true }),
         .init(title: "Sync Account Recovery", pane: .sync,
               terms: ["account review", "resume", "reset cloud", "binding mismatch"],
               needles: ["Cloud Sync"]),
@@ -622,7 +628,7 @@ private struct MacSettingsSearchEntry {
 
     static func results(for query: String) -> [MacSettingsSearchEntry] {
         all.compactMap { entry -> (entry: MacSettingsSearchEntry, score: Int)? in
-            guard let score = entry.score(for: query) else { return nil }
+            guard let score = entry.score(for: query), entry.isOffered() else { return nil }
             return (entry, score)
         }
         .sorted { lhs, rhs in
@@ -2283,6 +2289,7 @@ private final class SyncSettingsViewController: NSViewController {
     private let configureCloudButton = NSButton(title: "Configure…", target: nil, action: nil)
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let syncNowButton = NSButton(title: "Sync Now", target: nil, action: nil)
+    private let androidPhoneButton = NSButton(title: ICloudPhoneLinkText.rowTitle, target: nil, action: nil)
     private let recoveryButton = NSButton(title: "", target: nil, action: nil)
     private let secondMacLabel = NSTextField(wrappingLabelWithString: "")
     /// The pane's privacy sentence: it changes when sync goes to a plain-text Git library.
@@ -2290,10 +2297,12 @@ private final class SyncSettingsViewController: NSViewController {
     private var introText: (encrypted: String, plainText: String) = ("", "")
     private lazy var actionRow = NSStackView(views: [
         syncNowButton,
+        androidPhoneButton,
         recoveryButton,
         NSView(),
     ])
     private weak var cloudAccountSheet: NSWindow?
+    private weak var androidPhoneSheet: NSWindow?
     private var backendSelection: SyncBackendSelectionStore {
         (NSApp.delegate as? AppDelegate)?.backendSelection ?? SyncBackendSelectionStore()
     }
@@ -2360,6 +2369,11 @@ private final class SyncSettingsViewController: NSViewController {
         syncNowButton.action = #selector(syncNow)
         LiquidGlassDesign.configureActionButton(syncNowButton, symbolName: "arrow.triangle.2.circlepath")
 
+        androidPhoneButton.target = self
+        androidPhoneButton.action = #selector(addAndroidPhone)
+        LiquidGlassDesign.configureActionButton(androidPhoneButton, symbolName: "plus.circle")
+        androidPhoneButton.setAccessibilityIdentifier("androidLink.add")
+
         recoveryButton.target = self
         recoveryButton.action = #selector(performRecovery)
         recoveryButton.bezelStyle = .rounded
@@ -2411,6 +2425,10 @@ private final class SyncSettingsViewController: NSViewController {
         (NSApp.delegate as? AppDelegate)?.syncCoordinator
     }
 
+    private static var androidPhoneLink: (any ICloudPhoneLinking)? {
+        (NSApp.delegate as? AppDelegate)?.androidPhoneLink
+    }
+
     private static var iCloudOffered: Bool { SyncBackendSelectionStore.iCloudSyncAvailable }
 
     /// macOS 14 with nothing chosen yet: iCloud is the stored default but cannot run, so
@@ -2459,7 +2477,8 @@ private final class SyncSettingsViewController: NSViewController {
             syncNowButton.isHidden = !coordinator.canRequestManualSync
             recoveryButton.isHidden = true
         }
-        actionRow.isHidden = syncNowButton.isHidden && recoveryButton.isHidden
+        androidPhoneButton.isHidden = Self.androidPhoneLink?.isOffered != true
+        actionRow.isHidden = syncNowButton.isHidden && androidPhoneButton.isHidden && recoveryButton.isHidden
 
         let advice = secondMacAdvice()
         secondMacLabel.stringValue = advice
@@ -3321,6 +3340,12 @@ private final class SyncSettingsViewController: NSViewController {
     @objc private func syncNow() {
         Self.coordinator?.syncNow()
         reloadFromStorage()
+    }
+
+    @objc private func addAndroidPhone() {
+        guard androidPhoneSheet == nil, let parent = view.window, parent.attachedSheet == nil,
+              let link = Self.androidPhoneLink else { return }
+        androidPhoneSheet = AndroidPhoneLinkViewController.present(on: parent, link: link)
     }
 
     @objc private func performRecovery() {
