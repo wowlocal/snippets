@@ -1,7 +1,11 @@
 package com.khm.snippets.android.live
 
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.StrictMode
+import android.os.SystemClock
 import android.os.strictmode.Violation
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -15,12 +19,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import com.khm.snippets.android.platform.security.KeystoreKeys
-import com.khm.snippets.android.platform.security.KeystoreSecretStore
-import com.khm.snippets.android.platform.security.KeystoreSshSigner
-import com.khm.snippets.android.platform.sync.GitServices
-import com.khm.snippets.android.platform.sync.SyncSchedule
-import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.khm.snippets.android.MainActivity
 import com.khm.snippets.android.SnippetsApplication
 import com.khm.snippets.android.app.AppContainer
@@ -31,16 +31,22 @@ import com.khm.snippets.android.data.fake.FakeAppSettings
 import com.khm.snippets.android.data.fake.FakeDiagnosticsArchive
 import com.khm.snippets.android.feature.editor.EditorTags
 import com.khm.snippets.android.platform.FakeDeviceAuthenticator
+import com.khm.snippets.android.platform.security.KeystoreKeys
+import com.khm.snippets.android.platform.security.KeystoreSecretStore
+import com.khm.snippets.android.platform.security.KeystoreSshSigner
+import com.khm.snippets.android.platform.sync.GitServices
+import com.khm.snippets.android.platform.sync.SyncSchedule
+import com.khm.snippets.android.platform.sync.WorkManagerSyncSchedule
 import com.khm.snippets.core.codec.SnippetLibraryCodec
 import com.khm.snippets.core.io.FileRead
 import com.khm.snippets.core.model.Snippet
 import com.khm.snippets.core.state.DurableFileIo
 import com.khm.snippets.core.vault.InMemoryVaultKeyStore
 import com.khm.snippets.core.vault.VaultKeyStore
-import kotlinx.coroutines.cancel
 import java.io.File
 import java.io.IOException
 import java.util.Collections
+import kotlinx.coroutines.cancel
 
 /** A disk that can be full, for `snippets.json` only. While it [isLocked] the library does not open. */
 internal class FullDisk(@Volatile var isLocked: Boolean = false) : DurableFileIo by DurableFileIo.Default {
@@ -119,6 +125,32 @@ internal class LiveApp(
         prepare(systemPrompt)
         scenario = ActivityScenario.launch(intent.setClass(application, MainActivity::class.java))
         rule.waitUntil(TIMEOUT) { container.library.snapshot.value.availability != LibraryAvailability.Loading }
+    }
+
+    /**
+     * Turns the screen and returns when the new activity is there. The rule must not be used in
+     * between: it waits, without a limit, for a frame of the window it saw first, and the frame
+     * never comes when the turn has just closed that window (`waitForNextChoreographerFrame`).
+     */
+    fun turnToLandscape() {
+        var before: Activity? = null
+        activity.onActivity {
+            before = it
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT
+        while (true) {
+            var turned = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                turned = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).any {
+                    it !== before && it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                        it.window.decorView.isAttachedToWindow
+                }
+            }
+            if (turned) return
+            if (SystemClock.uptimeMillis() > deadline) throw AssertionError("The screen did not turn.")
+            Thread.sleep(20)
+        }
     }
 
     /** Its window goes, so that another installation can have the screen. */
