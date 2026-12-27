@@ -190,8 +190,10 @@ Orchestrator's running plan. Updated as waves finish.
   version still attached, when the pair is ordered again after the online library was replaced
   (`twoDevicesThroughResets` seed 406053, always; `threeDevicesWithAVault` seed 408689, about half the time,
   only through an undo that neither app offers). `assertSwiftTakes` fails on it. Older than the journal fixes.
-  With that one shape let through, both histories end with every text on every device, and so do 60,000
-  others. How the Swift engine handles it is being checked; no fix before that.
+  With that one shape let through, both histories end with every text on every Kotlin device, and so do
+  60,000 others. With real Swift receivers, 2 of 44 cases ended with two devices at rest holding different
+  texts of the copy, and 2 did not settle in 30 rounds, all with a locked vault; whether this record is the
+  cause is being checked. Swift orders the pair again when the user edits the copy, and does not send it there.
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
