@@ -93,7 +93,7 @@ class LibraryPicturesTest {
     private fun startStopped() = app.start {
         fakes.sync.setStatus(
             SyncStatus(
-                isEnabled = true, provider = SyncProvider.Git("github.com/example/snippets"),
+                isEnabled = true, provider = SyncProvider.Git("github.com/example/snippets", "main"),
                 state = SyncState.Halted(SyncHaltReason.MassDeletion, DeletionReview(8, 12, 4, 5)), hasFetchedLibrary = true,
                 recoveryAction = SyncRecoveryAction.ApplyRemoteDeletions,
             ),

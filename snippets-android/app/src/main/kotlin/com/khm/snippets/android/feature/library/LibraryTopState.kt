@@ -35,9 +35,9 @@ import kotlin.math.roundToInt
  * and the area covers or uncovers them. At its start the rows follow, or the first would be hidden.
  */
 @Stable
-internal class LibraryTopState(private val list: LazyListState, title: Float = 1f) {
+internal class LibraryTopState(private val list: LazyListState, startTitle: Float = 1f) {
     /** The part of the title row that shows, 0 to 1. */
-    var title by mutableFloatStateOf(title)
+    var title by mutableFloatStateOf(startTitle)
         private set
 
     /** The part of the tag row that shows, 0 to 1. */
@@ -51,7 +51,7 @@ internal class LibraryTopState(private val list: LazyListState, title: Float = 1
     private var staysAway = false
 
     /** Where the title row is going, for a move that takes over from an unfinished one. */
-    private var goal = title
+    private var goal = startTitle
     private var titleHeight = 0
     private var tagsHeight = 0
 

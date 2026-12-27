@@ -36,7 +36,7 @@ private fun TagsPreviewContent() {
         ) {
             PreviewTags.forEach { TagPill(it.tag) }
         }
-        TagFilterRow(tags = PreviewTags, onToggleTag = {}, onOpenFilters = {})
+        TagFilterRow(tags = PreviewTags, onToggleTag = {}, onClear = {})
         TagFilterSheetContent(
             tags = PreviewTags,
             libraryTagCount = PreviewTags.size,
