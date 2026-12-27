@@ -62,6 +62,7 @@ import com.khm.snippets.android.ui.components.SettingsRow
 import com.khm.snippets.android.ui.components.SettingsRowKind
 import com.khm.snippets.android.ui.components.SnippetsButton
 import com.khm.snippets.android.ui.components.SnippetsHaptic
+import com.khm.snippets.android.ui.components.SnippetsIconButton
 import com.khm.snippets.android.ui.components.bringIntoViewWhen
 import com.khm.snippets.android.ui.components.rememberClipboardPaste
 import com.khm.snippets.android.ui.components.rememberSnippetsHaptics
@@ -335,6 +336,8 @@ private fun ICloudDecisions(state: ICloudUiState, actions: ICloudViewModel) {
 /**
  * ICLOUD-LINK-CODE (§5). With a scanner, scanning comes first and typing second. What is in the field
  * ([symbols]) lives in [ICloudFlow] and is never saved.
+ *
+ * @param hasLargeButton The button above the field besides the one in it. For `LinkCodePicturesTest`.
  */
 @Composable
 internal fun LinkCodeDialog(
@@ -342,6 +345,7 @@ internal fun LinkCodeDialog(
     canChangeAccount: Boolean,
     canScan: Boolean,
     symbols: String,
+    hasLargeButton: Boolean = true,
     onChange: (String) -> Unit,
     onAnswer: (ICloudAnswer) -> Unit,
 ) {
@@ -353,6 +357,7 @@ internal fun LinkCodeDialog(
         problem = null
     }
     val submit = { if (hasInput && !decision.isChecking) onAnswer(ICloudAnswer.Code(CodeFormat.grouped(symbols))) }
+    val scan = { onAnswer(ICloudAnswer.Scan) }
     val dismiss = { if (!decision.isChecking) onAnswer(ICloudAnswer.Dismiss) }
     LaunchedEffect(decision) { if (decision.problem != null) haptics.perform(SnippetsHaptic.ValidationFailed) }
     SecureWindowEffect(active = hasInput)
@@ -373,10 +378,10 @@ internal fun LinkCodeDialog(
             Spacer(Modifier.height(Spacing.s))
             Text(stringResource(if (canScan) R.string.icloud_code_body_scan else R.string.icloud_code_body), style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(Spacing.xl))
-            if (canScan) {
+            if (canScan && hasLargeButton) {
                 SnippetsButton(
                     label = stringResource(R.string.icloud_code_scan),
-                    onClick = { onAnswer(ICloudAnswer.Scan) },
+                    onClick = scan,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag(ICloudTags.CODE_SCAN),
@@ -399,6 +404,20 @@ internal fun LinkCodeDialog(
                 errorText = problem?.let { ICloudText.codeProblem(it).resolve() },
                 enabled = !decision.isChecking,
                 keyboardActions = KeyboardActions(onDone = { submit() }),
+                leadingAction = if (canScan) {
+                    {
+                        SnippetsIconButton(
+                            icon = SnippetsIcon.QrCodeScanner,
+                            contentDescription = stringResource(R.string.icloud_code_scan),
+                            onClick = scan,
+                            tag = ICloudTags.CODE_FIELD_SCAN,
+                            enabled = !decision.isChecking,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    null
+                },
             )
             if (canChangeAccount && (problem == ICloudError.CodeOtherAccount || problem == ICloudError.CodeMissing)) {
                 SnippetsButton(
