@@ -205,8 +205,8 @@ Orchestrator's running plan. Updated as waves finish.
   snippet comes back; nothing is lost (`LettingGoReviewTest.anArrivalUnderAnotherKeyCostsNoText`).
 - Engine: a conflict that waits for a losing version the backend refuses for good waits as long as that
   lasts, also when the user deletes that version. Only this conflict waits; its texts are here, the
-  other records go on, and the state names the reason. The same holds for every conflict (Swift too).
-- Engine: an unfinished conflict sent with a losing version inside by a build from before the change below, and
+  other records go on, and the state names the reason. The same holds for every conflict (Swift too, read).
+- Engine: an unfinished conflict sent with a losing version inside by a build from before `NestedCopyTest`, and
   without an answer, is sent again exactly as it was. Only then can this app still send that shape.
 - Engine, long simulations: `twoDevicesThroughResets` seed 713788 loses a text. The user undoes a deletion after
   the library was recovered without that snippet, and the old text goes over the newer one of another
