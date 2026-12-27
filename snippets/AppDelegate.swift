@@ -202,21 +202,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     /// base file, and report states — all describing a synchronisation that is not
     /// happening. Absent is the honest representation of "sync is off", and it is what
     /// `SyncState.Backend.none` means.
-    lazy var syncCoordinator = SyncCoordinator(
-        library: syncLibrary,
-        keys: SyncKeyStore(
-            keychain: KeychainSecretStore(),
-            cloudKeys: backendSelection.cloudKeys,
-            usesSnippetsCloud: { [unowned self] in
-                self.backendSelection.provider == .snippetsCloud
-            },
-            gitKeys: backendSelection.gitKeys,
-            gitScope: { [unowned self] in
-                self.backendSelection.provider == .git
-                    ? .some(self.backendSelection.gitCoordinates?.keyScope) : nil
-            }),
-        device: store.deviceID,
-        backendSelection: backendSelection)
+    lazy var syncCoordinator: SyncCoordinator = {
+        let coordinator = SyncCoordinator(
+            library: syncLibrary,
+            keys: SyncKeyStore(
+                keychain: KeychainSecretStore(),
+                cloudKeys: backendSelection.cloudKeys,
+                usesSnippetsCloud: { [unowned self] in
+                    self.backendSelection.provider == .snippetsCloud
+                },
+                gitKeys: backendSelection.gitKeys,
+                gitScope: { [unowned self] in
+                    self.backendSelection.provider == .git
+                        ? .some(self.backendSelection.gitCoordinates?.keyScope) : nil
+                }),
+            device: store.deviceID,
+            backendSelection: backendSelection)
+        #if DEBUG
+        coordinator.isBarredFromStarting = HostedTestProcess.isActive
+        #endif
+        return coordinator
+    }()
 
     /// The engine, when one is running. Read by the settings pane; `nil` whenever the
     /// user has not opted in, or the keychain would not supply a wire key.

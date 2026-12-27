@@ -30,7 +30,8 @@ nonisolated enum HostedTestProcess {
             setenv(key, FileManager.default.temporaryDirectory
                 .appendingPathComponent("SnippetsHostedTests-\(getpid())").path, 1)
         }
-        // The app's own coordinator stays off. Tests that need sync build their own.
+        // Tests that need sync build their own coordinator and switch this on. The app's
+        // own one stays off even then (`isBarredFromStarting`).
         SyncCoordinator.runtimeEnabledOverride = false
     }
 

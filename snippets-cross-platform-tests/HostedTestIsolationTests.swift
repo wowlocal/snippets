@@ -54,6 +54,19 @@ final class HostedTestIsolationTests: XCTestCase {
         XCTAssertNil(try reveal.load(account: "hosted-test"))
     }
 
+    /// Other tests switch sync on for the whole process, and macOS may activate the app
+    /// meanwhile.
+    func testTheAppItselfNeverSyncsWhileATestDoes() throws {
+        let app = try XCTUnwrap(NSApp.delegate as? AppDelegate)
+        let previous = SyncCoordinator.runtimeEnabledOverride
+        SyncCoordinator.runtimeEnabledOverride = true
+        defer { SyncCoordinator.runtimeEnabledOverride = previous }
+        app.syncCoordinator.startIfEnabled()
+        app.syncCoordinator.syncAfterActivation()
+        XCTAssertNil(app.syncEngine)
+        XCTAssertTrue(app.syncCoordinator.isQuiescent)
+    }
+
     /// The app's own observers, not only the coordinator's two methods.
     func testTheMacAsksICloudNothingWhileItSleeps() throws {
         let coordinator = try XCTUnwrap(NSApp.delegate as? AppDelegate).syncCoordinator
