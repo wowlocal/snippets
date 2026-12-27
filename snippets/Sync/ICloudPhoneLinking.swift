@@ -131,7 +131,7 @@ enum ICloudPhoneLinkText {
     static let ownerReason = "create a link code that opens your library on an Android phone"
 
     static let publishing = "Creating a code…"
-    static let enterCode = "Enter this code in Snippets on the phone."
+    static let enterCode = "In Snippets on the phone, scan this QR code or enter the code."
     static let copyCode = "Copy Code"
     static let warning = "Anyone who has this code and can open your iCloud account can read your library, "
         + "secure snippets included. Don’t send it to anyone."
