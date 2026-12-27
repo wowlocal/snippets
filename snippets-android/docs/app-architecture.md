@@ -124,10 +124,13 @@ says that it could not be shown.
   and goes on. `CloudEndToEndTest` drives both against a server on this machine, and moves a device
   between Cloud and a Git library. An answer names the overlay it was given in (`CloudFlow.answer`), so
   a second tap never answers the next question.
-- `QrScanner` is Google's code scanner in builds with Snippets Cloud (`src/scanner/google`) and null in
-  all others (`src/scanner/none`). `hasCodeScanner` in `app/build.gradle.kts` alone decides that: set to
-  `false`, the library is not in the app and no screen offers to scan, while everything can be pasted or
-  typed. The scanner has a screen of its own, so the app has no camera permission. `ui.model.QrCode` draws the codes.
+- `QrScanner` is Google's code scanner in build types with iCloud or Snippets Cloud (`src/scanner/google`)
+  and null in all others (`src/scanner/none`). `hasCodeScanner` in `app/build.gradle.kts` alone decides
+  that, per build type, because the iCloud token is one per build type. With `snippets.scanner=false` in
+  `local.properties` the library is not in the app and no screen offers to scan, while everything can be
+  pasted or typed. The scanner has a screen of its own, so the app has no camera permission. Its
+  manifest takes ML Kit's initializer out: ML Kit starts with the first scan, not with the app. A scan may
+  never return (the user leaves the scanner through the app's icon), so no flow may only wait for it. `ui.model.QrCode` draws the codes.
 - `ProviderBuild` decides what a build offers, `SyncOffer` tells the screens.
 
 ### The coordinator behind the screens

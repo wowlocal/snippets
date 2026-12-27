@@ -640,7 +640,7 @@ present with its key. "Vault here, key not here yet" is refused with an explanat
 | `signed-out` | | `signing-in` |
 | `signing-in` | §3.3 | `checking`, or back with the checklist |
 | `checking` | `zones/list` | `no-library`, or `needs-code` |
-| `needs-code` | the user enters the code; read `SnippetLink`/`link` | no file: "create a code on your Apple device"; too old: expired; wrong code: field error, file untouched |
+| `needs-code` | the user scans or enters the code; read `SnippetLink`/`link` | no file: "create a code on your Apple device"; too old: expired; wrong code: field error, file untouched |
 | `verifying` | open the file (§7.3); `proveKeyAfterLinking` on a transport with the new key: reads `SnippetLibrary` once and requires that at least one record opens if there are any | `icloud_key_mismatch`: nothing stored |
 | `vault-check` | §7.7 | `different-vault`, or go on |
 | `saving` | in this order: `K_sync`, `K_lib`, `vault.json`, provider record | crash at any point: repeat from `needs-code` with a new code, every step replaces its own result (`ICloudLinkCrashTest`). A crash between `K_lib` and `vault.json` leaves a `K_lib` that nothing names; it opens nothing on the phone, and the next link replaces it. An error or a cancelled prompt after `K_sync` puts back what was there before |
@@ -723,13 +723,33 @@ Gaps:
 | Web auth token, account identity | one file in `noBackupFilesDir` | AES-256-GCM with a Keystore key, no user presence (background rounds need it); replaced atomically |
 | `K_sync` | the wire-key store the Git provider uses, under scope `icloud-v1-<environment>` | same class as a Git library key |
 | `K_lib` | `VaultKeyStore`, by `kid` | user authentication, as today |
-| Link code, link file | memory only | arrays wiped after use |
+| Link code, link file | memory only, the typed or scanned code until its screen closes | arrays wiped after use; never in saved state or a log |
 | User record name | memory only | never stored, logged or shown |
 | API token | in the APK | not a secret (§3.2) |
 
 - **Apple learns** the phone's address and the times it syncs, as for any iCloud client. Record contents are
   sealed before they leave the phone. Unlike an Apple device, the phone reaches Apple as a web session.
 - **Snippets' developer learns nothing**: no server of ours is involved.
+- **Google learns that the scanner is used**, in builds that contain it (`hasCodeScanner`), but not what was
+  scanned. In Google's words:
+  - "All image processing occurs on the device and Google doesn't store the results or image data"
+    ([code scanner][gscan]); ML Kit "does not send that data and the resultant outputs to Google servers"
+    ([terms][gterms]).
+  - ML Kit does send "metrics about the performance and utilization of the APIs in your app" (terms). The
+    [data disclosure][gdata] names `play-services-code-scanner` and lists for all features: manufacturer,
+    model, OS version and build; the app's package name and version; per-installation identifiers, and for
+    "thin" features also a "device identifier"; latency, API configuration, input and output size, event
+    types and error codes. All "for diagnostics and usage analytics", over HTTPS, not passed to third
+    parties. The page does not say which features are "thin"; the scanner is delivered through Play
+    services, so assume that it is one. It names no way to turn this off.
+  - With auto zoom it would also send a session id, zoom changes and the place of the code in the picture. The
+    app leaves auto zoom off, which is the default.
+  - "You are responsible for informing users of your app about Google's processing of ML Kit metrics data as
+    required by applicable law" (terms): the privacy policy and the Data safety form have to name it.
+
+  Nothing of it runs before the first scan: the app removes ML Kit's initializer from the manifest and calls
+  `MlKit.initialize` itself, as [Google documents][gmlkit]. An install from Google Play fetches the
+  scanner module with the app (`com.google.mlkit.vision.DEPENDENCIES`); otherwise the first scan does.
 - **The web session is limited** to this container: it is issued for the container's API token, so it should not
   reach mail or photos **[A]**. It does let its holder read the sealed records and delete them.
 
@@ -747,7 +767,13 @@ should end web sessions **[A]**. The Keystore and the screen lock protect what i
 must not promise a "remove this phone" button. Key replacement for iCloud libraries is a separate project.
 
 `docs/privacy-policy.md` ("Optional iCloud sync") needs one paragraph: on Android the user signs in on Apple's
-page, the app stores the resulting token on the phone, and keys move from an Apple device by a one-time code.
+page, the app stores the resulting token on the phone, and keys move from an Apple device by a one-time code. In a
+build with the scanner it also needs the sentence about Google's metrics above.
+
+[gscan]: https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner
+[gterms]: https://developers.google.com/ml-kit/terms
+[gdata]: https://developers.google.com/ml-kit/android-data-disclosure
+[gmlkit]: https://developers.google.com/android/reference/com/google/mlkit/common/MlKit
 
 ---
 

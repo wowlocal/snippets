@@ -260,7 +260,7 @@ Tags: `cloud.kit-entry` (root), `.field`, `.progress`, `.paste`, `.visibility`, 
 
 ## 7. CLOUD-SCAN — `cloud/scan?purpose=device|kit`
 
-A build without the scanner (`hasCodeScanner` in `app/build.gradle.kts`) has none of this and no row or button that leads here: requests are pasted and codes typed. The rest of this table is about builds that have one.
+A build without the scanner (`snippets.scanner=false`, `hasCodeScanner` in `app/build.gradle.kts`) has none of this and no row or button that leads here: requests are pasted and codes typed. The rest of this table is about builds that have one.
 
 | Case | Behaviour |
 |---|---|

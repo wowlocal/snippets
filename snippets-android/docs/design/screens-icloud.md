@@ -117,15 +117,16 @@ Full-screen dialog. Opens after step 2 when the library exists. `FLAG_SECURE` wh
 │ [X]  Link This Device                        │
 │ On your Mac, iPhone or iPad, open Snippets   │  bodyLarge
 │ and go to Settings › Sync › Add an Android   │
-│ Phone. It shows a code that works for 10     │
-│ minutes.                                     │
-│ Link code                                    │
+│ Phone. Scan the QR code it shows. It works   │
+│ for 10 minutes.                              │
 │ ┌──────────────────────────────────────────┐ │
-│ │ 3HVN-T7QC-9KXA-M2PD-W6RF-8Y       [paste]│ │  icloud.link-code.field (C§11.4 code field)
+│ │            [qr] Scan QR Code             │ │  icloud.link-code.scan
 │ └──────────────────────────────────────────┘ │
-│ 22 of 27 characters                          │  icloud.link-code.counter
-│ You can also scan the QR code there with     │  bodySmall
-│ your camera app.                             │
+│ Or type the link code                        │
+│ ┌──────────────────────────────────────────┐ │
+│ │ 3HVN-T7QC-9KXA-M2PD-W6RF-8   [scan][paste]│ │  icloud.link-code.field (C§11.4 code field), .field.scan
+│ └──────────────────────────────────────────┘ │
+│ 22 of 27 characters                          │  icloud.link-code.field.counter
 │ ┌──────────────────────────────────────────┐ │
 │ │                   Link                   │ │  icloud.link-code.submit
 │ └──────────────────────────────────────────┘ │
@@ -135,7 +136,11 @@ Full-screen dialog. Opens after step 2 when the library exists. `FLAG_SECURE` wh
 | Element | Behaviour |
 |---|---|
 | Field | As the Git recovery code: upper-cased and grouped as typed, no learning, accepts lower case, spaces and stray hyphens |
-| QR | Opens `snippets://icloud-link?code=…`, which fills the field. It never submits by itself. No camera permission, no bundled scanner (D44). Any app or page can open that link, but in the user’s own account a stranger’s code opens nothing. It is dropped while Apple’s page is open (S§3.4). |
+| Scan icon in the field | `qr_code_scanner` in `primary`, 48 dp, `Scan QR Code`, before Paste. Always there: empty, while typing, with an error. Off only while a code is checked |
+| `Scan QR Code` | The same, as a full-width button. Filled while the field is empty, tonal once it has input, because `Link` is the filled one then (C§18). *Provisional*: it stays only if the page is clear with both (pictures: `LinkCodePicturesTest`) |
+| A scan | Opens Google’s scanner (D44). The code of an Apple device fills the field **and is submitted**: the user asked for it here. Anything else is a field error and links nothing. Cancelled: back, silent. The page can be used while the scanner is open, so one that never answers blocks nothing; what was typed stays, also when the activity is made again. The code is in memory only |
+| Build without a scanner | No icon and no button. Text `… It shows a code that works for 10 minutes.`, caption `Link code`, and under the field `You can also scan the QR code there with your camera app.` |
+| Link from another app | `snippets://icloud-link?code=…`, for example from the camera app, fills the field. It never submits by itself. The scanner’s reader (`ICloudLinkAddress`) reads it too: one whole code with a right check symbol and nothing else, or it is a plain launch. Any app or page can open that link, but in the user’s own account a stranger’s code opens nothing. It is dropped while Apple’s page is open (S§3.4). |
 | `Link` | Enabled when the field is not empty; spinner while it runs |
 | `X`, back | Closes; status line `Not linked. You are still signed in to iCloud.` |
 
@@ -148,6 +153,9 @@ Field errors (text kept, haptic `Reject`):
 | No link file | `No link is waiting in the iCloud you signed in to here. Choose Add an Android Phone on your Apple device, then enter the new code. If that device uses another Apple Account, sign in with that one.` + `Use Another Apple Account` (`icloud.link-code.other-account`; not on a linked phone) |
 | Too old | `That code has expired. Create a new one on your Apple device.` |
 | Newer format | `Update Snippets on this device to use this code.` |
+| Scanned something else, or a damaged code | `That isn’t the QR code of a link code. Scan the one your Apple device shows under Add an Android Phone.` |
+| Scanner still being downloaded | `The scanner is still being downloaded. Try again in a minute, or type the code.` |
+| Scanner not usable, for example without Play services | `The scanner can’t be used right now. Type the code instead.` |
 | Written under another account | `Your Apple device uses a different Apple Account than the one you signed in with here.` + the same button |
 
 A link opened while the phone is not signed in keeps the code in memory for ten minutes and starts at §3 with the line `Sign in first. Your code is ready.`
@@ -307,7 +315,7 @@ Reasons that keep `Create Code…` disabled, shown in its place:
 - The three “Before you start” lines are one group each: icon hidden, text read whole.
 - Coming back from the browser puts focus on the status area.
 
-Tags: `icloud.screen`, `icloud.intro`, `icloud.need.device`, `.sign-in`, `.adp`, `icloud.sign-in`, `icloud.other-account`, `icloud.use-git`, `icloud.status`, `progress.step.<n>`, `icloud.error.<code>` (+ C§7.4 parts), `icloud.link-code` (root), `.field`, `.counter`, `.paste`, `.how`, `.source`, `.other-account`, `.submit`, `icloud.summary` (+ `.state`, `.sync`, `.vault`), `icloud.sync-now`, `icloud.switch`, `icloud.sign-in-again`, `icloud.relink`, `icloud.unlink`, `dialog.icloud-move-vault`, `dialog.icloud-unlink` (+ shared dialog tags), `provider.option.icloud`.
+Tags: `icloud.screen`, `icloud.intro`, `icloud.need.device`, `.sign-in`, `.adp`, `icloud.sign-in`, `icloud.other-account`, `icloud.use-git`, `icloud.status`, `progress.step.<n>`, `icloud.error.<code>` (+ C§7.4 parts), `icloud.link-code` (root), `.scan`, `.field` (+ `.scan`, `.counter`, `.paste`), `.how`, `.source`, `.other-account`, `.submit`, `icloud.summary` (+ `.state`, `.sync`, `.vault`), `icloud.sync-now`, `icloud.switch`, `icloud.sign-in-again`, `icloud.relink`, `icloud.unlink`, `dialog.icloud-move-vault`, `dialog.icloud-unlink` (+ shared dialog tags), `provider.option.icloud`.
 
 UI tests replace the browser with a fake that returns a callback address, returns nothing, or never returns, and CloudKit with the fake server of S§13 K2. No test opens Apple’s page.
 

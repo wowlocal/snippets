@@ -40,8 +40,10 @@ For iCloud sync a build needs an API token of the CloudKit container, one per en
 
 Snippets Cloud is off. `snippets.cloud=true` puts it into a build, and
 `snippets.cloud.url=https://host[:port]` names the one server that build may ever talk to. Without
-both, no account, no server and no screen of it exists. Such a build contains Google's code scanner;
-`val hasCodeScanner = false` in `app/build.gradle.kts` leaves it out, and codes are then pasted or typed.
+both, no account, no server and no screen of it exists.
+
+A build type with iCloud or Snippets Cloud contains Google's code scanner (what it sends:
+`docs/spec/05-icloud.md` §9). `snippets.scanner=false` leaves it out; codes are then pasted or typed.
 
 ## Devices
 

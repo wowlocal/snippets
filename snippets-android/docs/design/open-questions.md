@@ -27,7 +27,7 @@ Points this specification could not settle from the inventory, the research or t
 | 14 | **Opening JSON files from other apps.** Claiming `application/json` puts Snippets in every "Open with" list for JSON | Claim it (with the confirmation dialog). If it proves noisy, keep only the `.snippetsbackup` filter | `screens-system.md` §4 |
 | 15 | **Print the Cloud recovery kit** (parity item 186, P2) | Not in v1 | `screens-cloud.md` §9 |
 | 16 | **"Save as file" for recovery keys and codes** | Not offered: a file picker invites saving a key into a synced folder | `components.md` §14 |
-| 17 | **QR scanning without Google Play services** | Paste and typed entry only; no bundled scanner, no camera permission | `screens-cloud.md` §7 |
+| 17 | **QR scanning without Google Play services** | Paste and typed entry only; no bundled scanner, no camera permission | `screens-cloud.md` §7, `screens-icloud.md` §5 |
 | 18 | **Two panes at medium width (600–839 dp)** | Single pane | `DESIGN.md` §4 |
 | 19 | **Multi-select in the library** (research recommendation) | Not in v1; long-press opens the row menu | `screens-library-editor.md` §4 |
 | 20 | **Notification when sync stops** | None; the Review card shows on next open | `screens-system.md` §7 |
