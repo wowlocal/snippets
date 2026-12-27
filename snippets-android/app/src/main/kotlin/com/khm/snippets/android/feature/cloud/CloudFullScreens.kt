@@ -613,7 +613,7 @@ internal fun ShowKit(step: CloudOverlay.ShowKit, onCopy: (String) -> Unit, onSha
 @Composable
 internal fun CheckKit(step: CloudOverlay.CheckKit, isWorking: Boolean, onAnswer: (CloudAnswer) -> Unit) {
     var symbols by remember { mutableStateOf("") }
-    var hasMismatch by remember(step) { mutableStateOf(step.hasMismatch) }
+    var hasMismatch by remember(step) { mutableStateOf(step.mismatches > 0) }
     val showAgain = { if (!isWorking) onAnswer(CloudAnswer.Back) }
     val canSubmit = symbols.length == KIT_CHECK_SYMBOLS && !isWorking
     val submit = { if (canSubmit) onAnswer(CloudAnswer.Text(symbols)) }

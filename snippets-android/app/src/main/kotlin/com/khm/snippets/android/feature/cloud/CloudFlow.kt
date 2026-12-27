@@ -322,7 +322,7 @@ class CloudFlow(
                     return null
                 } catch (failure: CloudAccountFailure) {
                     if (!failure.belongsToTheForm) return end(failure)
-                    overlay = CloudOverlay.EnterKey(failure.problem, failure.retryAfterSeconds?.let { epochSeconds() + it })
+                    overlay = CloudOverlay.EnterKey(failure.problem, failure.retryAfterSeconds?.let { epochSeconds() + it }, overlay.refusals + 1)
                 }
                 CloudAnswer.Back -> return Step.Choose
                 else -> return null
@@ -623,7 +623,7 @@ class CloudFlow(
                         report(failure)
                         return true
                     }
-                    CloudOverlay.CheckKit(hasMismatch = true)
+                    CloudOverlay.CheckKit(((overlay as? CloudOverlay.CheckKit)?.mismatches ?: 0) + 1)
                 }
                 else -> CloudOverlay.ShowKit(kit)
             }
