@@ -11,10 +11,12 @@ import UIKit
 final class AndroidPhoneLinkViewController: UIViewController {
     private enum Layout {
         static let margin: CGFloat = 24
+        static let topSpace: CGFloat = 8
         static let columnWidth: CGFloat = 560
         /// Beside the QR code, in landscape on an iPhone.
         static let wideColumnWidth: CGFloat = 760
-        static let sheetWidth: CGFloat = 540
+        /// On iPad. Holds the code in one line.
+        static let sheetWidth: CGFloat = 580
         static let qrSide: CGFloat = 220
     }
 
@@ -36,8 +38,10 @@ final class AndroidPhoneLinkViewController: UIViewController {
     private weak var countdownLabel: UILabel?
     private weak var copiedLabel: UILabel?
     private weak var recordingLabel: UILabel?
-    private weak var codeRow: UIStackView?
+    /// Where VoiceOver goes when the state appears.
+    private weak var firstSpoken: UIView?
     private var secretViews: [UIView] = []
+    private var isWide = false
 
     init(
         link: any ICloudPhoneLinking,
@@ -72,7 +76,8 @@ final class AndroidPhoneLinkViewController: UIViewController {
         scroll.addSubview(content)
         let fill = content.widthAnchor.constraint(
             equalTo: view.safeAreaLayoutGuide.widthAnchor, constant: -2 * Layout.margin)
-        fill.priority = .defaultHigh
+        // Above what any text asks for: the column is as wide as the sheet allows, never wider.
+        fill.priority = .required - 1
         let columnWidth = content.widthAnchor.constraint(lessThanOrEqualToConstant: Layout.columnWidth)
         self.columnWidth = columnWidth
         NSLayoutConstraint.activate([
@@ -83,8 +88,10 @@ final class AndroidPhoneLinkViewController: UIViewController {
             scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
             content.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
             fill,
+            content.widthAnchor.constraint(
+                lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -2 * Layout.margin),
             columnWidth,
-            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
+            content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: Layout.topSpace),
             content.bottomAnchor.constraint(
                 equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -Layout.margin),
         ])
@@ -92,12 +99,13 @@ final class AndroidPhoneLinkViewController: UIViewController {
         registerForTraitChanges(
             [UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self]
         ) { (controller: AndroidPhoneLinkViewController, _: UITraitCollection) in
-            controller.arrangeCodeRow()
+            controller.updateArrangement()
         }
         registerForTraitChanges([UITraitSceneCaptureState.self]) {
             (controller: AndroidPhoneLinkViewController, _: UITraitCollection) in
             controller.updateConcealment()
         }
+        updateArrangement()
         render(link.state)
     }
 
@@ -127,13 +135,28 @@ final class AndroidPhoneLinkViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // On iPad the sheet is as tall as its content.
-        guard traitCollection.horizontalSizeClass == .regular,
-              traitCollection.verticalSizeClass == .regular else { return }
-        let height = ceil(scroll.contentSize.height + view.safeAreaInsets.top + view.safeAreaInsets.bottom)
-        guard scroll.contentSize.height > 0, abs(preferredContentSize.height - height) > 1 else { return }
-        preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
-        navigationController?.preferredContentSize = preferredContentSize
+        updateSheetHeight()
+    }
+
+    /// On iPad the sheet is as tall as its content. Its size class is compact, like an
+    /// iPhone's; there the preferred size changes nothing.
+    private func updateSheetHeight() {
+        guard traitCollection.userInterfaceIdiom == .pad, let navigationController,
+              !content.arrangedSubviews.isEmpty else { return }
+        // Two short lines on the way to the code: the sheet would shrink and grow again.
+        if case .publishing = link.state { return }
+        // Measured, because the scroll view learns its content's size only after this.
+        let column = CGSize(
+            width: min(Layout.sheetWidth - 2 * Layout.margin, Layout.columnWidth),
+            height: UIView.layoutFittingCompressedSize.height)
+        let measured = content.systemLayoutSizeFitting(
+            column, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let height = ceil(
+            view.safeAreaInsets.top + Layout.topSpace + measured.height + Layout.margin
+                + view.safeAreaInsets.bottom)
+        guard abs(navigationController.preferredContentSize.height - height) > 1 else { return }
+        // Not this controller's own: the navigation controller would add its bar to that.
+        navigationController.preferredContentSize = CGSize(width: Layout.sheetWidth, height: height)
     }
 
     private func finish() {
@@ -181,6 +204,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
         let isRecorded = traitCollection.sceneCaptureState == .active
         for view in secretViews { view.isHidden = isRecorded || !isActive }
         recordingLabel?.isHidden = !isRecorded
+        view.setNeedsLayout()
     }
 
     private func keepDisplayAwake(_ awake: Bool) {
@@ -280,6 +304,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
     private func renderPublishing() {
         let status = label(ICloudPhoneLinkText.publishing, style: .body, color: .secondaryLabel, centered: true)
         status.accessibilityIdentifier = "androidLink.status"
+        firstSpoken = status
         let spinner = UIActivityIndicatorView(style: .large)
         spinner.startAnimating()
         insetTop()
@@ -289,16 +314,21 @@ final class AndroidPhoneLinkViewController: UIViewController {
     private func renderCode(_ code: ICloudPhoneLinkCode) {
         let instruction = label(ICloudPhoneLinkText.enterCode, style: .body, color: .secondaryLabel)
         instruction.accessibilityIdentifier = "androidLink.instruction"
+        firstSpoken = instruction
+        let intro = UIStackView(arrangedSubviews: [heading(ICloudPhoneLinkText.title), instruction])
+        intro.axis = .vertical
+        intro.spacing = content.spacing
 
         let details = UIStackView(arrangedSubviews: [
             codeBox(code), copyButton(), copiedNotice(), countdown(),
         ])
         details.axis = .vertical
         details.spacing = 12
+        if isWide { details.insertArrangedSubview(intro, at: 0) } else { add(intro) }
         let row = UIStackView(arrangedSubviews: [qrCard(code), details])
-        row.spacing = 20
-        codeRow = row
-        arrangeCodeRow()
+        row.axis = isWide ? .horizontal : .vertical
+        row.alignment = isWide ? .top : .fill
+        row.spacing = isWide ? 28 : 20
 
         let recording = label(
             "Screen recording detected. The code stays hidden.", style: .footnote, color: .secondaryLabel,
@@ -318,7 +348,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
         waiting.alignment = .center
 
         add(
-            heading(ICloudPhoneLinkText.title), instruction, recording, row,
+            recording, row,
             label(ICloudPhoneLinkText.warning, style: .footnote, color: .secondaryLabel), waiting)
         updateConcealment()
         updateCountdown(link.remainingSeconds)
@@ -334,8 +364,10 @@ final class AndroidPhoneLinkViewController: UIViewController {
         icon.isAccessibilityElement = false
         let messageLabel = label(message, style: .body, color: .secondaryLabel, centered: true)
         messageLabel.accessibilityIdentifier = "androidLink.message"
+        let heading = heading(title, centered: true)
+        firstSpoken = heading
         insetTop()
-        add(icon, heading(title, centered: true), messageLabel)
+        add(icon, heading, messageLabel)
         if let footer { add(label(footer, style: .footnote, color: .secondaryLabel, centered: true)) }
         separateLast()
         add(button)
@@ -412,6 +444,7 @@ final class AndroidPhoneLinkViewController: UIViewController {
         guard case .showing(let code) = link.state else { return }
         copyCode(code.text)
         copiedLabel?.isHidden = false
+        view.setNeedsLayout()
         UIAccessibility.post(notification: .announcement, argument: copiedLabel?.text)
     }
 
@@ -426,10 +459,8 @@ final class AndroidPhoneLinkViewController: UIViewController {
 
     private func countdown() -> UILabel {
         let countdown = label("", style: .headline, centered: true)
-        let size = UIFont.preferredFont(
-            forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
         countdown.font = UIFontMetrics(forTextStyle: .headline).scaledFont(
-            for: .monospacedDigitSystemFont(ofSize: size, weight: .semibold))
+            for: .monospacedDigitSystemFont(ofSize: 17, weight: .semibold))
         countdown.accessibilityTraits = .updatesFrequently
         countdown.accessibilityIdentifier = "androidLink.countdown"
         countdownLabel = countdown
@@ -456,13 +487,18 @@ final class AndroidPhoneLinkViewController: UIViewController {
         return "Expires in " + parts.compactMap(\.self).joined(separator: ", ")
     }
 
-    /// The code goes beside the QR code where a sheet is wide and low, and under it elsewhere.
-    private func arrangeCodeRow() {
+    /// Where a sheet is wide and low, everything goes beside the QR code, so that it fits
+    /// without scrolling. Elsewhere the QR code stands between the words and the code.
+    private func updateArrangement() {
         let isWide = traitCollection.verticalSizeClass == .compact
             && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
         columnWidth?.constant = isWide ? Layout.wideColumnWidth : Layout.columnWidth
-        codeRow?.axis = isWide ? .horizontal : .vertical
-        codeRow?.alignment = isWide ? .center : .fill
+        guard isWide != self.isWide else { return }
+        self.isWide = isWide
+        guard case .showing = link.state else { return }
+        let wasCopied = copiedLabel?.isHidden == false
+        render(link.state)
+        copiedLabel?.isHidden = !wasCopied
     }
 
     // MARK: - VoiceOver
@@ -472,15 +508,9 @@ final class AndroidPhoneLinkViewController: UIViewController {
         if case .authenticating = state { return }
         if case .explain = state {
             UIAccessibility.post(notification: .layoutChanged, argument: content.arrangedSubviews.last)
-            return
+        } else {
+            UIAccessibility.post(notification: .screenChanged, argument: firstSpoken)
         }
-        let first = switch state {
-        case .publishing: "androidLink.status"
-        case .showing: "androidLink.instruction"
-        default: "androidLink.title"
-        }
-        let target = content.arrangedSubviews.first { $0.accessibilityIdentifier == first }
-        UIAccessibility.post(notification: .screenChanged, argument: target)
     }
 
     // MARK: - Pieces
@@ -534,6 +564,9 @@ final class AndroidPhoneLinkViewController: UIViewController {
 
     private func step(_ number: Int, _ text: String) -> UIView {
         let numberLabel = label("\(number).", style: .body)
+        // Digits of one width, so the texts start in line.
+        numberLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: .monospacedDigitSystemFont(ofSize: 17, weight: .regular))
         numberLabel.isAccessibilityElement = false
         numberLabel.setContentHuggingPriority(.required, for: .horizontal)
         numberLabel.setContentCompressionResistancePriority(.required, for: .horizontal)

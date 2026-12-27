@@ -52,6 +52,29 @@ final class AndroidPhoneLinkUITests: XCTestCase {
     }
 
     @MainActor
+    func testTheCodeComesBackAfterRotatingAndLeavingTheApp() throws {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = launch("waiting")
+        openSheet(in: app)
+        app.buttons["androidLink.create"].tap()
+        let code = app.staticTexts["androidLink.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 20))
+        let payload = "snippets://icloud-link?code=\(code.label)"
+
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(screenShows(payload), "all of the QR code is on screen")
+            XCTAssertTrue(code.exists)
+        }
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(screenShows(payload))
+        XCTAssertTrue(code.exists)
+    }
+
+    @MainActor
     func testTheRowIsAbsentWhenLinkingIsNotOffered() throws {
         let app = launch("not-offered")
         openSyncSettings(in: app)
@@ -59,76 +82,75 @@ final class AndroidPhoneLinkUITests: XCTestCase {
         XCTAssertFalse(app.cells["androidLink.row"].exists)
     }
 
-    /// Pictures of every state for a review of the design. Runs only when asked:
-    /// `TEST_RUNNER_SNIPPETS_ANDROID_LINK_SHOTS=1`. The pictures are in the result bundle.
+    /// Pictures of every state for a review of the design. Runs only when asked, for the
+    /// look the simulator already has: `TEST_RUNNER_SNIPPETS_ANDROID_LINK_SHOTS=light`,
+    /// `dark` (after `simctl ui <device> appearance dark`) or `largest` (text size). The
+    /// pictures are in the result bundle.
     @MainActor
     func testCaptureEveryState() throws {
-        guard ProcessInfo.processInfo.environment["SNIPPETS_ANDROID_LINK_SHOTS"] == "1" else {
+        guard let look = ProcessInfo.processInfo.environment["SNIPPETS_ANDROID_LINK_SHOTS"] else {
             throw XCTSkip("capture only")
         }
         continueAfterFailure = true
-        addTeardownBlock { @MainActor in
-            XCUIDevice.shared.appearance = .light
-            XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let arguments = look == "largest"
+            ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+
+        var app = launch("success", arguments)
+        openSyncSettings(in: app)
+        _ = app.cells["androidLink.row"].waitForExistence(timeout: 10)
+        shoot("\(look)-00-row")
+        app.cells["androidLink.row"].tap()
+        _ = app.buttons["androidLink.close"].waitForExistence(timeout: 10)
+        shoot("\(look)-01-explain")
+        reach(app.buttons["androidLink.create"], in: app)
+        shoot("\(look)-01-explain-end")
+        app.buttons["androidLink.create"].tap()
+        _ = app.staticTexts["androidLink.status"].waitForExistence(timeout: 5)
+        shoot("\(look)-04-publishing")
+        _ = app.buttons["androidLink.done"].waitForExistence(timeout: 30)
+        shoot("\(look)-06-linked")
+        reach(app.buttons["androidLink.done"], in: app)
+        shoot("\(look)-06-linked-end")
+
+        app = launch("waiting", arguments)
+        openSheet(in: app)
+        create(in: app)
+        _ = app.buttons["androidLink.copy"].waitForExistence(timeout: 20)
+        shoot("\(look)-05-showing")
+        reach(app.buttons["androidLink.copy"], in: app)
+        app.buttons["androidLink.copy"].tap()
+        _ = app.staticTexts["androidLink.copied"].waitForExistence(timeout: 5)
+        shoot("\(look)-05-showing-copied")
+        reach(app.staticTexts["androidLink.status"], in: app)
+        shoot("\(look)-05-showing-copied-end")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        for _ in 0..<4 where !app.staticTexts["androidLink.title"].isHittable { app.swipeDown() }
+        if look != "largest" { _ = screenShows("snippets://icloud-link?code=\(app.staticTexts["androidLink.code"].label)") }
+        shoot("\(look)-05-showing-landscape")
+        XCUIDevice.shared.orientation = .portrait
+
+        for scenario in ["no-vault", "sync-unfinished", "vault-key-missing", "vault-unreadable"] {
+            app = launch(scenario, arguments)
+            openSheet(in: app)
+            reach(
+                scenario == "no-vault" ? app.buttons["androidLink.create"] : app.staticTexts["androidLink.blocked"],
+                in: app)
+            shoot("\(look)-02-\(scenario)")
         }
-        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        for (look, appearance, arguments) in [
-            ("light", XCUIDevice.Appearance.light, []), ("dark", .dark, []), ("largest", .light, largest),
-        ] {
-            XCUIDevice.shared.appearance = appearance
-            XCUIDevice.shared.orientation = .portrait
 
-            var app = launch("success", arguments)
-            openSyncSettings(in: app)
-            _ = app.cells["androidLink.row"].waitForExistence(timeout: 10)
-            shoot("\(look)-00-row")
-            app.cells["androidLink.row"].tap()
-            _ = app.buttons["androidLink.close"].waitForExistence(timeout: 10)
-            shoot("\(look)-01-explain")
-            reach(app.buttons["androidLink.create"], in: app)
-            shoot("\(look)-01-explain-end")
-            app.buttons["androidLink.create"].tap()
-            _ = app.buttons["androidLink.done"].waitForExistence(timeout: 30)
-            shoot("\(look)-06-linked")
-            app.swipeUp()
-            shoot("\(look)-06-linked-end")
+        app = launch("manual", arguments)
+        openSheet(in: app)
+        create(in: app)
+        shoot("\(look)-03-authenticating")
 
-            app = launch("waiting", arguments)
+        for scenario in ["expiring", "storage-full", "replaced"] {
+            app = launch(scenario, arguments)
             openSheet(in: app)
-            reach(app.buttons["androidLink.create"], in: app)
-            app.buttons["androidLink.create"].tap()
-            _ = app.buttons["androidLink.copy"].waitForExistence(timeout: 20)
-            shoot("\(look)-05-showing")
-            reach(app.buttons["androidLink.copy"], in: app)
-            app.buttons["androidLink.copy"].tap()
-            app.swipeUp()
-            shoot("\(look)-05-showing-copied-end")
-            XCUIDevice.shared.orientation = .landscapeLeft
-            app.swipeDown()
-            shoot("\(look)-05-showing-landscape")
-            XCUIDevice.shared.orientation = .portrait
-
-            for scenario in ["no-vault", "sync-unfinished", "vault-key-missing", "vault-unreadable"] {
-                app = launch(scenario, arguments)
-                openSheet(in: app)
-                app.swipeUp()
-                shoot("\(look)-02-\(scenario)")
-            }
-
-            app = launch("manual", arguments)
-            openSheet(in: app)
-            reach(app.buttons["androidLink.create"], in: app)
-            app.buttons["androidLink.create"].tap()
-            shoot("\(look)-03-authenticating")
-
-            for scenario in ["expiring", "storage-full", "replaced"] {
-                app = launch(scenario, arguments)
-                openSheet(in: app)
-                reach(app.buttons["androidLink.create"], in: app)
-                app.buttons["androidLink.create"].tap()
-                _ = app.buttons["androidLink.retry"].waitForExistence(timeout: 40)
-                shoot("\(look)-07-\(scenario)")
-            }
+            create(in: app)
+            _ = app.buttons["androidLink.retry"].waitForExistence(timeout: 40)
+            shoot("\(look)-07-\(scenario)")
         }
     }
 
@@ -170,6 +192,12 @@ final class AndroidPhoneLinkUITests: XCTestCase {
     }
 
     @MainActor
+    private func create(in app: XCUIApplication) {
+        reach(app.buttons["androidLink.create"], in: app)
+        app.buttons["androidLink.create"].tap()
+    }
+
+    @MainActor
     private func reach(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
     }
@@ -180,6 +208,17 @@ final class AndroidPhoneLinkUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Waits, because the code hides while the app is not active, as it is for a moment
+    /// after a rotation or a return.
+    @MainActor
+    private func screenShows(_ payload: String) -> Bool {
+        for _ in 0..<20 {
+            if decode(XCUIScreen.main.screenshot()) == [payload] { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
     }
 
     private func decode(_ screenshot: XCUIScreenshot) -> [String] {

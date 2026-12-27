@@ -198,6 +198,85 @@ final class AndroidPhoneLinkViewControllerTests: XCTestCase {
         XCTAssertFalse(try sheet.button("androidLink.retry").isEnabled)
     }
 
+    func testEveryStateFillsTheColumnAtEveryTextSize() async throws {
+        let states: [ICloudPhoneLinkState] = [
+            .explain(.ready(hasSecureSnippets: false)), .explain(.blocked(.vaultKeyMissing)), .publishing,
+            .showing(code), .linked, .expired, .failed(.account),
+        ]
+        let link = ICloudPhoneLinkFake(.manual)
+        let sheet = try await present(link)
+        let view = try XCTUnwrap(sheet.controller.view)
+        for size in [UIContentSizeCategory.extraSmall, .large, .accessibilityExtraExtraExtraLarge] {
+            sheet.controller.traitOverrides.preferredContentSizeCategory = size
+            sheet.controller.updateTraitsIfNeeded()
+            for state in states {
+                link.set(state)
+                view.layoutIfNeeded()
+                let room = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 24, dy: 0)
+                let column = min(room.width, 560)
+                let title = sheet.find("androidLink.title") ?? sheet.find("androidLink.status")
+                let content = try XCTUnwrap(title?.superview)
+                XCTAssertEqual(content.frame.width, column, accuracy: 1, "\(size.rawValue) \(state)")
+                for label in sheet.all.compactMap({ $0 as? UILabel }) where !label.isHidden {
+                    let frame = label.convert(label.bounds, to: view)
+                    XCTAssertGreaterThanOrEqual(frame.minX, room.minX - 1, label.text ?? "")
+                    XCTAssertLessThanOrEqual(frame.maxX, room.maxX + 1, label.text ?? "")
+                    let needed = label.sizeThatFits(CGSize(width: label.bounds.width, height: .infinity))
+                    XCTAssertLessThanOrEqual(needed.height, label.bounds.height + 1, "cut off: \(label.text ?? "")")
+                }
+            }
+        }
+    }
+
+    func testTurningThePhoneRearrangesTheCodeAndTurnsBack() async throws {
+        let link = ICloudPhoneLinkFake(.manual)
+        let sheet = try await present(link)
+        link.set(.showing(code))
+        link.setRemaining(300)
+        try sheet.press("androidLink.copy")
+        for sizeClass in [UIUserInterfaceSizeClass.regular, .compact, .regular] {
+            sheet.controller.traitOverrides.verticalSizeClass = sizeClass
+            sheet.controller.updateTraitsIfNeeded()
+            sheet.controller.view.layoutIfNeeded()
+            let frames = try ["title", "instruction", "qr", "code", "copy", "copied", "countdown", "status"].map {
+                let view = try XCTUnwrap(sheet.find("androidLink.\($0)"), $0)
+                XCTAssertGreaterThan(view.bounds.height, 10, $0)
+                return view.convert(view.bounds, to: sheet.controller.view)
+            }
+            for (index, frame) in frames.enumerated() {
+                for other in frames[(index + 1)...] { XCTAssertFalse(frame.intersects(other)) }
+            }
+            let (qr, code) = (frames[2], frames[3])
+            if sizeClass == .compact {
+                XCTAssertLessThan(qr.maxX, code.minX, "beside each other")
+            } else {
+                XCTAssertLessThan(qr.maxY, code.minY, "under each other")
+            }
+            XCTAssertEqual((sheet.find("androidLink.countdown") as? UILabel)?.text, "Expires in 5:00")
+            XCTAssertEqual(sheet.find("androidLink.copied")?.isHidden, false)
+        }
+    }
+
+    func testTheSheetIsAsTallAsItsContentOnIPad() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPhone sheets have one height")
+        let link = ICloudPhoneLinkFake(.manual)
+        let sheet = try await present(link)
+        let view = try XCTUnwrap(sheet.controller.view)
+        let scroll = try XCTUnwrap(sheet.all.compactMap { $0 as? UIScrollView }.first)
+        var heights: [CGFloat] = []
+        for state in [ICloudPhoneLinkState.explain(.ready(hasSecureSnippets: true)), .showing(code), .linked] {
+            link.set(state)
+            await settle {
+                view.layoutIfNeeded()
+                return abs(scroll.adjustedContentInset.top + scroll.contentSize.height
+                    + scroll.adjustedContentInset.bottom - view.bounds.height) < 2
+            }
+            heights.append(view.bounds.height)
+        }
+        XCTAssertGreaterThan(heights[1], heights[0])
+        XCTAssertGreaterThan(heights[1], heights[2])
+    }
+
     // MARK: - Protection
 
     func testCopyHandsOutTheCodeOnlyWhileItShows() async throws {
@@ -369,7 +448,7 @@ final class AndroidPhoneLinkViewControllerTests: XCTestCase {
     }
 
     private func present(
-        _ link: ICloudPhoneLinkFake, copyCode: @escaping (String) -> Void = { _ in }
+        _ link: ICloudPhoneLinkFake, copyCode: @escaping @MainActor (String) -> Void = { _ in }
     ) async throws -> Sheet {
         let host = makeHost()
         let controller = AndroidPhoneLinkViewController(link: link, copyCode: copyCode)
