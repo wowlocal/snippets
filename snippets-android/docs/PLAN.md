@@ -218,6 +218,12 @@ Orchestrator's running plan. Updated as waves finish.
   device without a copy. The app offers Undo only while its message shows, so not there. Not fixed.
 - Engine: when `journal.json` itself is damaged, a repair does not know what was sent without an answer. A
   deletion or an edit that was taken back then still loses to another device's version (`CheckpointRepair`).
+  By reading, not by a test.
+- Engine: a repair of `base.json` cannot tell an offer that was refused from one that is open. If the process
+  died between the base and the journal just before, a snippet may get a conflict copy that nobody needs.
+- Engine: a review writes the journal and then empties the base. If the process dies in between, the repeated
+  review forgets a version that was seen but not yet in the base (`Entry.seen`), and takes the older one for
+  the ancestor. That can make a needless copy, or bring back a snippet that was deleted. No text is lost.
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
