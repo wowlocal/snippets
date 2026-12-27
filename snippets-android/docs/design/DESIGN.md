@@ -50,7 +50,7 @@ Source keys: `inv` = inventory section or checklist number, `RL`/`RS`/`RSS` = re
 | D7 | Ordinary copy feedback: inline `Copied` state on the row for 1.5 s plus haptic. A snackbar `Copied “name”.` only on API 28–32. | Android 13+ shows the system clipboard overlay; a second confirmation is a platform anti-pattern and a "must not regress" item. | inv §12.4-6; RL §3.5; [Phantom](https://mobbin.com/screens/4d9778ed-2ba4-48d6-be47-e52696a05d14?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D8 | Secure copy shows a pinned countdown card `Copied “name”. Clears in 0:58` with `Clear Now` and a draining bar, on every API level. No snackbar. The card is neutral (`surfaceContainer`); only its glyph and bar are `secure`. | Owner: the UI must say "clears in 60 s". A copy that clears itself is the normal case, not an alarm. The card carries the one fact the system overlay does not know. | Owner; RS §3.5; [Riot code timer](https://mobbin.com/screens/9c452965-105f-49b4-8b92-53258452e72d?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D9 | Ordinary delete is immediate with an `Undo` snackbar on every window size. Secure delete confirms and has no undo. | One rule for phone and tablet; the iPad's confirm-then-⌘Z split is an iPad convention, not a safety property. | inv §4.5, Open q. 8; [1Password undo](https://mobbin.com/screens/e28306d2-8e5e-4ea4-94a5-bd0e1c3d5d5d?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
-| D10 | Phone editor has two tabs under the top app bar, `Content` and `Details` (`SecondaryTabRow`). Tablets show one form. | Keeps the iPhone capability (reach keyword, tags and switches without scrolling past a long body) but moves the switch from the bottom edge, where it collides with the IME, to the M3 tab position. | inv §3.3 (75, 76); RL §3.8 (single form declined for compact) |
+| D10 | Phone editor has two text tabs in its bar, `Content` and `Details` (in a row of their own when they do not fit, or with large text); the name is the heading above both, and the text stands on the page without a box. Tablets show one form. | Keeps the iPhone capability (reach keyword, tags and switches without scrolling past a long body) but moves the switch from the bottom edge, where it collides with the IME, to the top. The name was shown twice, in the bar and in a field; one heading and no boxes leave the owner's text as the only thing to look at, as on the iPhone. | inv §3.3 (75, 76); RL §3.8 (single form declined for compact) |
 | D11 | Autosave everywhere; back is never intercepted in the editor; no discard dialog exists. | Parity, and it lets predictive back animate without a handler. | inv §5.6; RL §3.8 |
 | D12 | Secrets (vault recovery key, Git recovery code, Cloud account key, recovery kit) use one full-screen "secret screen" template, never an alert. | An alert cannot group a 27-symbol code, show a copy state or block screenshots per window. | RS §2.7, §3.7; RSS §3.4 J; [Aave backup code](https://mobbin.com/screens/af913d3b-ffe6-4a5a-acce-101f0abb15d0?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D13 | Acknowledgement on secret screens is one verb button (`I’ve Saved It`, `Done, I’ve Saved It`). No quiz, no checkbox, no typed characters. Back asks once. | Parity with iOS; every secret here can be reissued from a connected device, so the remedy is stated instead of adding gates. | inv §8.4; RS §5-2; [Coinbase key](https://mobbin.com/screens/73007b47-cdb2-452d-a4b4-d725d333e6c8?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
@@ -400,14 +400,14 @@ Two styles of settings pages and sheets are no M3 roles (`SnippetsPageStyles`):
 | title | 20 / 26 | 600 | Titles of settings pages, sheets and full-screen dialogs |
 | rowName | 16 / 22 | 500 | Name of a settings row, of a tag in the filter sheet, first line of a connected library |
 
-Top app bar title in the editor uses titleMedium (one line, ellipsis) so long names fit beside two actions.
+The editor has three styles of its own (`SnippetsEditorStyles`): its name 24 / 30, 600; its tabs 15 / 22, 600 selected and 500; its field captions 13 / 18, 500. Letter spacing 0.
 
 ### 6.2 Monospace styles (extended, `LocalSnippetsTypography`)
 
 | Style | Size / line | Weight | Letter spacing | Used for |
 |---|---|---|---|---|
-| monoBody | 14 / 20 | 400 | 0 | Snippet body field, placeholder preview, link-review preview |
-| monoToken | 13 / 20 | 500 | 0 | Keyword token in rows, keyword field input and prefix, `Existing ·` line, suggestion chips |
+| monoBody | 15 / 24 | 400 | 0 | Snippet body field, keyword field input and prefix, placeholder preview, link-review preview |
+| monoToken | 13 / 20 | 500 | 0 | Keyword token in rows, `Existing ·` line, suggestion chips |
 | monoKey | 13 / 20 | 400 | 0 | SSH public key, fingerprints, confirmation-code captions |
 | monoCode | 22 / 32 | 600 | 0.5 sp | Recovery key, recovery code, account key, comparison codes |
 | monoCodeLarge | 28 / 36 | 600 | 1 sp | Pairing confirmation code (short codes only) |

@@ -1,5 +1,10 @@
 package com.khm.snippets.android.ui.gallery
 
+import com.khm.snippets.android.ui.theme.SnippetsEditorStyles
+import com.khm.snippets.android.ui.components.PageField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.text.input.TextFieldValue
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -200,7 +205,7 @@ private fun ThemeSection() {
     }
     Sample("Typography: JetBrains Mono (ligatures off)", padded = true) {
         Column {
-            TypeLine("monoBody 14/20  0O 1lI != -> ==", mono.monoBody)
+            TypeLine("monoBody 15/24  0O 1lI != -> ==", mono.monoBody)
             TypeLine("monoToken 13/20 · 500  \\notes", mono.monoToken)
             TypeLine("monoKey 13/20  SHA256:nThbg6kX", mono.monoKey)
             TypeLine("7K2M-9QXD", mono.monoCode)
@@ -602,7 +607,7 @@ private fun SecretsSection(events: GalleryEvents) {
 private fun FieldsSection(events: GalleryEvents) {
     var name by rememberSaveable { mutableStateOf("Meeting notes") }
     Sample("Labeled field (interactive)", padded = true) {
-        LabeledField(value = name, onValueChange = { name = it }, caption = "Name", tag = "editor.name", placeholder = "First line is used when blank")
+        LabeledField(value = name, onValueChange = { name = it }, caption = "User Name", placeholder = "git")
     }
     Sample("Placeholder and supporting text", padded = true) {
         LabeledField(value = "", onValueChange = {}, caption = "Branch", placeholder = "main", supportingText = "The branch that holds the library.")
@@ -613,18 +618,32 @@ private fun FieldsSection(events: GalleryEvents) {
     Sample("Read-only value", padded = true) {
         LabeledField(value = "github.com/me/library", onValueChange = {}, caption = "Repository", readOnly = true)
     }
-    var body by rememberSaveable { mutableStateOf("Meeting notes — {date:yyyy-MM-dd}\n\nAgenda\n- != -> ==") }
-    Sample("Snippet body: monoBody, multi-line", padded = true) {
-        LabeledField(
-            value = body,
-            onValueChange = { body = it },
-            caption = "Snippet",
-            tag = "editor.body",
-            placeholder = "Paste or type",
-            singleLine = false,
-            minHeight = Dimens.bodyFieldMinHeight,
-            textStyle = SnippetsTheme.typography.monoBody,
-        )
+    var heading by remember { mutableStateOf(TextFieldValue("Meeting notes")) }
+    var body by remember { mutableStateOf(TextFieldValue("Meeting notes — {date:yyyy-MM-dd}\n\nAgenda\n- != -> ==")) }
+    Sample("The editor's page: the name and the text without a box") {
+        Column {
+            PageField(
+                value = heading,
+                onValueChange = { heading = it },
+                description = "Name",
+                placeholder = "Name",
+                textStyle = SnippetsEditorStyles.name,
+                contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Dimens.editorNamePaddingVertical),
+                keyboardOptions = KeyboardOptions.Default,
+                tag = "editor.name",
+                maxLines = Dimens.editorNameMaxLines,
+            )
+            PageField(
+                value = body,
+                onValueChange = { body = it },
+                description = "Snippet",
+                placeholder = "Snippet text",
+                textStyle = SnippetsTheme.typography.monoBody,
+                contentPadding = PaddingValues(horizontal = Spacing.l, vertical = Spacing.s),
+                keyboardOptions = KeyboardOptions.Default,
+                tag = "editor.body",
+            )
+        }
     }
     var keyword by rememberSaveable { mutableStateOf("notes") }
     Sample("Keyword field: warning message (focus hides it)", padded = true) {
@@ -748,7 +767,7 @@ private fun FieldsSection(events: GalleryEvents) {
                     haptics.toggle(it)
                 },
                 tag = "editor.enabled",
-                supportingText = "Allow this keyword to expand on Mac.",
+                supportingText = "Expands this keyword on Mac.",
             )
             SwitchRow(
                 title = "Secure",
@@ -758,7 +777,7 @@ private fun FieldsSection(events: GalleryEvents) {
                     haptics.toggle(it)
                 },
                 tag = "editor.secure",
-                supportingText = "Encrypt the body and require fingerprint, face or screen lock to reveal or copy it.",
+                supportingText = "Encrypts the text. Opens with fingerprint, face or screen lock.",
             )
             SwitchRow(title = "Dynamic colour", checked = false, onCheckedChange = {}, enabled = false, supportingText = "Needs Android 12 or later.")
         }

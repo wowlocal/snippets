@@ -35,6 +35,6 @@ private fun FieldsPreviewContent() {
         )
         PasswordField(value = "hunter2", onValueChange = {}, caption = "Backup password", passwordVisible = false, onPasswordVisibleChange = {})
         CodeField(value = "7K2M9QXD4FTRHV3NP8WC6Y", onValueChange = {}, caption = "Recovery key", expectedLength = 27, onPasteClick = {})
-        SwitchRow(title = "Enabled", checked = true, onCheckedChange = {}, supportingText = "Allow this keyword to expand on Mac.")
+        SwitchRow(title = "Enabled", checked = true, onCheckedChange = {}, supportingText = "Expands this keyword on Mac.")
     }
 }

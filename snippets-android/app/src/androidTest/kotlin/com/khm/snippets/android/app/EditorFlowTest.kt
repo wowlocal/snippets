@@ -58,7 +58,8 @@ class EditorFlowTest {
         app.start()
         open(Demo.QUICK_REPLY)
         rule.onNodeWithTag(EditorTags.NAME).performTextReplacement("Fast reply")
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Fast reply")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Fast reply")
+        rule.onNodeWithTag(EditorTags.SCREEN).assert(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Fast reply"))
         rule.waitUntil(15_000) { snippet(Demo.QUICK_REPLY).name == "Fast reply" }
         rule.onNodeWithTag(EditorTags.FOOTER).assertIsDisplayed()
     }
@@ -251,7 +252,7 @@ class EditorFlowTest {
         open(Demo.PROJECT_BRIEF)
         rule.onNodeWithTag(EditorTags.MORE).performClick()
         rule.onNodeWithTag(TestTags.menuItem(EditorTags.ACTION_DUPLICATE)).performClick()
-        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(TestTags.TOPBAR_TITLE) and hasText("Project brief Copy")).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(EditorTags.NAME) and hasText("Project brief Copy")).fetchSemanticsNodes().isNotEmpty() }
         // Up returns to the library, not to the source (the copy replaced it on the stack).
         rule.onNodeWithTag(TestTags.TOPBAR_BACK).performClick()
         app.waitFor(LibraryTags.LIST)
@@ -295,13 +296,13 @@ class EditorFlowTest {
     }
 
     @Test
-    fun anEmptyBodySaysPasteOrTypeAndIsMonospaced() {
+    fun anEmptyBodySaysSnippetTextAndIsMonospaced() {
         app.start()
         rule.onNodeWithTag(TestTags.LIBRARY_FAB).performClick()
         app.waitFor(EditorTags.BODY)
-        app.waitFor(hasText("Paste or type"))
+        app.waitFor(hasText("Snippet text"))
         rule.onNodeWithTag(EditorTags.BODY).performTextInput("iiii\nWWWW")
-        rule.onAllNodes(hasText("Paste or type"), useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodes(hasText("Snippet text"), useUnmergedTree = true).assertCountEquals(0)
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         val node = rule.onNodeWithTag(EditorTags.BODY).fetchSemanticsNode()
         rule.runOnIdle { node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts) }

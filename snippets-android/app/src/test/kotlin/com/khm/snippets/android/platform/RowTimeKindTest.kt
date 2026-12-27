@@ -21,4 +21,11 @@ class RowTimeKindTest {
         assertEquals(RowTimeKind.Date, rowTimeKind(millis(2026, 11, 19, 12, 0), now, zone))
         assertEquals(RowTimeKind.Date, rowTimeKind(millis(2026, 11, 28, 12, 0), now, zone))
     }
+
+    @Test
+    fun theYearIsOneOfTheZone() {
+        assertEquals(true, isSameYear(millis(2026, 1, 1, 0, 0), now, zone))
+        assertEquals(false, isSameYear(millis(2025, 12, 31, 23, 59), now, zone))
+        assertEquals(false, isSameYear(millis(2027, 1, 1, 0, 0), now, zone))
+    }
 }

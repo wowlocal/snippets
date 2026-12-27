@@ -32,6 +32,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.icons.Glyph
 import com.khm.snippets.android.ui.icons.SnippetsIcon
@@ -114,7 +116,7 @@ fun SecureBodyPanel(
         is SecurePanelState.Unavailable -> null
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        Box(
+        PanelLayout(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = Dimens.securePanelMinHeight)
@@ -122,20 +124,21 @@ fun SecureBodyPanel(
                 .background(colors.surfaceContainerHigh)
                 .semantics { stateDescription = state.stateName }
                 .testTag(TestTags.SECURE_PANEL),
+            standIn = {
+                if (standInState != null) {
+                    val description = stringResource(R.string.secure_panel_standin_description)
+                    // The describing sibling: what accessibility services get instead of the body.
+                    Box(
+                        modifier = Modifier
+                            .semantics {
+                                contentDescription = description
+                                stateDescription = standInState
+                            }
+                            .testTag(TestTags.SECURE_STANDIN),
+                    )
+                }
+            },
         ) {
-            if (standInState != null) {
-                val description = stringResource(R.string.secure_panel_standin_description)
-                // The describing sibling: what accessibility services get instead of the body.
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .semantics {
-                            contentDescription = description
-                            stateDescription = standInState
-                        }
-                        .testTag(TestTags.SECURE_STANDIN),
-                )
-            }
             when (state) {
                 is SecurePanelState.Locked -> LockedContent(reason = state.reason, unlocking = false, onReveal = onReveal)
                 SecurePanelState.Unlocking -> LockedContent(reason = null, unlocking = true, onReveal = onReveal)
@@ -151,9 +154,9 @@ fun SecureBodyPanel(
             Text(
                 text = footer,
                 modifier = Modifier
-                    .padding(start = Dimens.fieldSupportingInset, end = Dimens.fieldSupportingInset, top = Dimens.fieldCaptionGap)
+                    .padding(top = Spacing.s)
                     .testTag(TestTags.SECURE_FOOTER),
-                color = colors.onSurfaceVariant,
+                color = SnippetsTheme.colors.quiet,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -366,6 +369,38 @@ fun NoSuggestionsInput(content: @Composable () -> Unit) {
                 }
             }
             nextHandler.startInputMethod(plain)
+        },
+        content = content,
+    )
+}
+
+/** [standIn] behind [content] and as large. A `Box` cannot measure one behind a body of some thousand lines, and crashed. */
+@Composable
+private fun PanelLayout(modifier: Modifier, standIn: @Composable () -> Unit, content: @Composable () -> Unit) {
+    Layout(contents = listOf(standIn, content), modifier = modifier) { (behind, front), constraints ->
+        val parts = front.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val width = parts.maxOfOrNull { it.width }.let { maxOf(it ?: 0, constraints.minWidth) }
+        val height = parts.maxOfOrNull { it.height }.let { maxOf(it ?: 0, constraints.minHeight) }
+        val back = behind.map { it.measure(Constraints.fitPrioritizingWidth(width, width, height, height)) }
+        layout(width, height) { (back + parts).forEach { it.placeRelative(0, 0) } }
+    }
+}
+
+/**
+ * Wraps a text field that breaks its text into lines but holds a single one (the name of a snippet): the keyboard sees a
+ * single-line field and offers its action instead of a line break.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun SingleLineInput(content: @Composable () -> Unit) {
+    InterceptPlatformTextInput(
+        interceptor = { request, nextHandler ->
+            val singleLine = PlatformTextInputMethodRequest { outAttributes ->
+                request.createInputConnection(outAttributes).also {
+                    outAttributes.inputType = outAttributes.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE.inv()
+                }
+            }
+            nextHandler.startInputMethod(singleLine)
         },
         content = content,
     )

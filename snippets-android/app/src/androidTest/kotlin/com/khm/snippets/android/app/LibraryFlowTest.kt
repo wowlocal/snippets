@@ -266,7 +266,7 @@ class LibraryFlowTest {
         rule.waitUntil(15_000) { snapshot.entry(DemoLibrary.id(Demo.QUICK_REPLY))!!.snippet.isPinned }
         app.row(Demo.QUICK_REPLY).performTouchInput { swipeRight() }
         app.waitFor(EditorTags.SCREEN)
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Quick reply")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Quick reply")
     }
 
     @Test
@@ -278,7 +278,7 @@ class LibraryFlowTest {
         app.row(Demo.TRAVEL).performTouchInput { longClick() }
         rule.onNodeWithTag(TestTags.menuItem("duplicate")).performClick()
         app.waitFor(EditorTags.SCREEN)
-        rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Travel checklist Copy")
+        rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Travel checklist Copy")
         val copy = snapshot.entries.single { it.snippet.name == "Travel checklist Copy" }.snippet
         // The source was enabled and has a keyword: the copy starts disabled.
         assertFalse(copy.isEnabled)

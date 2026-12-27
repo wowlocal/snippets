@@ -28,6 +28,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -87,6 +88,7 @@ import com.khm.snippets.android.ui.icons.SnippetsIcon
 import com.khm.snippets.android.ui.model.CodeFormat
 import com.khm.snippets.android.ui.model.TagUi
 import com.khm.snippets.android.ui.theme.Dimens
+import com.khm.snippets.android.ui.theme.SnippetsEditorStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import com.khm.snippets.android.ui.theme.Spacing
 import androidx.compose.ui.focus.FocusDirection
@@ -97,22 +99,25 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 
 @Composable
-private fun fieldColors(): TextFieldColors {
+private fun fieldColors(isQuiet: Boolean): TextFieldColors {
     val colors = MaterialTheme.colorScheme
+    val container = if (isQuiet) colors.surfaceContainer else colors.surfaceContainerHigh
+    val placeholder = if (isQuiet) SnippetsTheme.colors.quiet else colors.onSurfaceVariant
     return OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = colors.surfaceContainerHigh,
-        unfocusedContainerColor = colors.surfaceContainerHigh,
-        disabledContainerColor = colors.surfaceContainerHigh,
-        errorContainerColor = colors.surfaceContainerHigh,
+        focusedContainerColor = container,
+        unfocusedContainerColor = container,
+        disabledContainerColor = container,
+        errorContainerColor = container,
         focusedBorderColor = colors.primary,
-        unfocusedBorderColor = colors.outlineVariant,
+        // A border of 0 dp is still one pixel wide.
+        unfocusedBorderColor = if (isQuiet) Color.Transparent else colors.outlineVariant,
         errorBorderColor = colors.error,
         focusedTextColor = colors.onSurface,
         unfocusedTextColor = colors.onSurface,
         errorTextColor = colors.onSurface,
-        focusedPlaceholderColor = colors.onSurfaceVariant,
-        unfocusedPlaceholderColor = colors.onSurfaceVariant,
-        errorPlaceholderColor = colors.onSurfaceVariant,
+        focusedPlaceholderColor = placeholder,
+        unfocusedPlaceholderColor = placeholder,
+        errorPlaceholderColor = placeholder,
         unfocusedSupportingTextColor = colors.onSurfaceVariant,
         focusedSupportingTextColor = colors.onSurfaceVariant,
         errorSupportingTextColor = colors.error,
@@ -132,14 +137,14 @@ fun Modifier.tabMovesFocus(): Modifier {
 
 /** The caption above a field. Its text reaches accessibility as the field's description. */
 @Composable
-private fun FieldCaption(caption: String, tag: String?) {
+private fun FieldCaption(caption: String, tag: String?, isQuiet: Boolean = false) {
     Text(
         text = caption,
         modifier = Modifier
-            .padding(bottom = Dimens.fieldCaptionGap)
+            .padding(bottom = if (isQuiet) Dimens.quietFieldCaptionGap else Dimens.fieldCaptionGap)
             .clearAndSetSemantics { if (tag != null) testTag = tag + TestTags.Field.CAPTION },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelLarge,
+        style = if (isQuiet) SnippetsEditorStyles.caption else MaterialTheme.typography.labelLarge,
     )
 }
 
@@ -177,8 +182,9 @@ private fun FieldDecoration(
     isError: Boolean,
     prefix: (@Composable () -> Unit)?,
     trailing: (@Composable () -> Unit)?,
+    isQuiet: Boolean = false,
 ) {
-    val colors = fieldColors()
+    val colors = fieldColors(isQuiet)
     val errorTint = MaterialTheme.colorScheme.error
     val trailingIcon: (@Composable () -> Unit)? = if (isError || trailing != null) {
         {
@@ -220,6 +226,11 @@ private fun FieldDecoration(
         prefix = prefix,
         supportingText = message,
         colors = colors,
+        contentPadding = if (isQuiet) {
+            OutlinedTextFieldDefaults.contentPadding(top = Dimens.quietFieldPaddingVertical, bottom = Dimens.quietFieldPaddingVertical)
+        } else {
+            OutlinedTextFieldDefaults.contentPadding()
+        },
         container = {
             OutlinedTextFieldDefaults.Container(
                 enabled = enabled,
@@ -228,10 +239,11 @@ private fun FieldDecoration(
                 colors = colors,
                 shape = MaterialTheme.shapes.medium,
                 focusedBorderThickness = if (readOnly) 0.dp else Dimens.borderThick,
-                // An error keeps its 2 dp border without focus; a read-only value has none.
+                // An error keeps its 2 dp border without focus; a read-only value and a quiet field have none.
                 unfocusedBorderThickness = when {
                     readOnly -> 0.dp
                     isError -> Dimens.borderThick
+                    isQuiet -> 0.dp
                     else -> Dimens.borderThin
                 },
             )
@@ -252,6 +264,8 @@ private fun FieldDecoration(
  * @param supportingColor Overrides the colour of [supportingText] (a keyword warning).
  * @param readOnly Shows a read-only value: same surface, no border.
  * @param description Accessibility description of the field; the caption by default.
+ * @param isQuiet The look of the editor's form fields (components.md §11.4): `surfaceContainer`
+ *   without a border until it has the focus, and a smaller caption.
  */
 @Composable
 fun LabeledField(
@@ -277,13 +291,14 @@ fun LabeledField(
     interactionSource: MutableInteractionSource? = null,
     prefix: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    isQuiet: Boolean = false,
 ) {
     LabeledFieldFrame(
         text = value, caption = caption, modifier = modifier, tag = tag, placeholder = placeholder,
         supportingText = supportingText, errorText = errorText, supportingColor = supportingColor,
         enabled = enabled, readOnly = readOnly, singleLine = singleLine, minHeight = minHeight,
         textStyle = textStyle, visualTransformation = visualTransformation, description = description,
-        interactionSource = interactionSource, prefix = prefix, trailing = trailing,
+        interactionSource = interactionSource, prefix = prefix, trailing = trailing, isQuiet = isQuiet,
     ) { fieldModifier, resolvedStyle, cursor, source, decorationBox ->
         SteadyTextField(
             value = value,
@@ -332,13 +347,14 @@ fun LabeledField(
     interactionSource: MutableInteractionSource? = null,
     prefix: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    isQuiet: Boolean = false,
 ) {
     LabeledFieldFrame(
         text = value.text, caption = caption, modifier = modifier, tag = tag, placeholder = placeholder,
         supportingText = supportingText, errorText = errorText, supportingColor = supportingColor,
         enabled = enabled, readOnly = readOnly, singleLine = singleLine, minHeight = minHeight,
         textStyle = textStyle, visualTransformation = visualTransformation, description = description,
-        interactionSource = interactionSource, prefix = prefix, trailing = trailing,
+        interactionSource = interactionSource, prefix = prefix, trailing = trailing, isQuiet = isQuiet,
     ) { fieldModifier, resolvedStyle, cursor, source, decorationBox ->
         SteadyTextField(
             value = value,
@@ -380,6 +396,7 @@ private fun LabeledFieldFrame(
     interactionSource: MutableInteractionSource?,
     prefix: (@Composable () -> Unit)?,
     trailing: (@Composable () -> Unit)?,
+    isQuiet: Boolean,
     field: @Composable (
         fieldModifier: Modifier,
         resolvedStyle: TextStyle,
@@ -395,7 +412,7 @@ private fun LabeledFieldFrame(
     val resolvedStyle = textStyle.copy(color = colors.onSurface)
     val fieldDescription = description ?: caption
     Column(modifier = modifier) {
-        FieldCaption(caption = caption, tag = tag)
+        FieldCaption(caption = caption, tag = tag, isQuiet = isQuiet)
         field(
             Modifier
                 .fillMaxWidth()
@@ -425,13 +442,14 @@ private fun LabeledFieldFrame(
                 isError = isError,
                 prefix = prefix,
                 trailing = trailing,
+                isQuiet = isQuiet,
             )
         }
     }
 }
 
 /**
- * The keyword field (components.md §11.4): monospaced, with the display-only `\` prefix and the
+ * The keyword field (components.md §11.4), in the quiet look: monospaced, with the display-only `\` prefix and the
  * placeholder `sig`.
  *
  * [message] is shown as supporting text whenever the field is not focused. At warning level it
@@ -464,6 +482,8 @@ fun KeywordField(
             supportingText = look.supportingText,
             supportingColor = look.supportingColor,
             enabled = enabled,
+            minHeight = Dimens.quietFieldMinHeight,
+            isQuiet = true,
             textStyle = look.textStyle,
             keyboardOptions = KeywordKeyboardOptions,
             keyboardActions = keyboardActions,
@@ -499,6 +519,8 @@ fun KeywordField(
             supportingText = look.supportingText,
             supportingColor = look.supportingColor,
             enabled = enabled,
+            minHeight = Dimens.quietFieldMinHeight,
+            isQuiet = true,
             textStyle = look.textStyle,
             keyboardOptions = KeywordKeyboardOptions,
             keyboardActions = keyboardActions,
@@ -544,7 +566,7 @@ private fun KeywordFieldFrame(
     val focused by interactionSource.collectIsFocusedAsState()
     val showMessage = message != null && !focused
     val showWarning = showMessage && messageIsWarning
-    val tokenStyle = SnippetsTheme.typography.monoToken
+    val tokenStyle = SnippetsTheme.typography.monoBody
     val prefixColor = MaterialTheme.colorScheme.onSurfaceVariant
     val prefixText = stringResource(R.string.field_keyword_prefix)
     Column(modifier = modifier) {
@@ -870,23 +892,19 @@ fun TagField(
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
     val shape = MaterialTheme.shapes.medium
     Column(modifier = modifier) {
-        FieldCaption(caption = caption, tag = tag)
+        FieldCaption(caption = caption, tag = tag, isQuiet = true)
         NoSuggestionsInput {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = Dimens.fieldMinHeight)
-                    .background(colors.surfaceContainerHigh, shape)
-                    .border(
-                        width = if (focused) Dimens.borderThick else Dimens.borderThin,
-                        color = if (focused) colors.primary else colors.outlineVariant,
-                        shape = shape,
-                    )
+                    .heightIn(min = Dimens.quietFieldMinHeight)
+                    .background(colors.surfaceContainer, shape)
+                    .then(if (focused) Modifier.border(Dimens.borderThick, colors.primary, shape) else Modifier)
                     .pointerInput(enabled) {
                         if (enabled) detectTapGestures { focusRequester.requestFocus() }
                     }
                     .testTag(tag)
-                    .padding(Spacing.s),
+                    .padding(horizontal = Spacing.l, vertical = Dimens.tagFieldPaddingVertical),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.chipGap),
                 verticalArrangement = Arrangement.spacedBy(Dimens.chipGap),
                 itemVerticalAlignment = Alignment.CenterVertically,
@@ -944,7 +962,7 @@ fun TagField(
                                 Text(
                                     text = stringResource(R.string.field_tags_placeholder),
                                     style = textStyle,
-                                    color = colors.onSurfaceVariant,
+                                    color = SnippetsTheme.colors.quiet,
                                     maxLines = 1,
                                 )
                             }
@@ -1050,6 +1068,11 @@ fun SwitchRow(
                 onCheckedChange = null,
                 modifier = Modifier.clearAndSetSemantics { if (tag != null) testTag = tag + TestTags.Settings.SWITCH },
                 enabled = enabled,
+                colors = SwitchDefaults.colors(
+                    uncheckedTrackColor = Color.Transparent,
+                    uncheckedThumbColor = SnippetsTheme.colors.quiet,
+                    uncheckedBorderColor = SnippetsTheme.colors.quiet,
+                ),
             )
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),

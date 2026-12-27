@@ -146,7 +146,7 @@ class TouchTargetTest {
 
     @Test
     fun fieldsAndTheirButtons() {
-        assertAllTargets(expectedAtLeast = 7) {
+        assertAllTargets(expectedAtLeast = 8) {
             PasswordField(
                 value = "x",
                 onValueChange = {},
@@ -157,6 +157,7 @@ class TouchTargetTest {
                 onPasteClick = {},
             )
             CodeField(value = "7K2M", onValueChange = {}, caption = "Recovery key", expectedLength = 27, onPasteClick = {}, tag = "code")
+            KeywordField(value = "notes", onValueChange = {}, caption = "Keyword")
             TagField(
                 tags = listOf(tag("a"), tag("work")),
                 input = "",
@@ -170,10 +171,10 @@ class TouchTargetTest {
             SettingsRow(key = "sync", title = "Sync", onClick = {})
             SettingsSwitchRow(key = "sync-library", title = "Sync This Library", checked = true, onCheckedChange = {})
         }
-        // Text fields are at least 56 dp high.
-        val minimumField = with(rule.density) { 56.dp.roundToPx() } - 1
-        listOf("token", "code", "editor.tags").forEach { tag ->
-            assertTrue(tag, rule.onNodeWithTag(tag).fetchSemanticsNode().size.height >= minimumField)
+        // Text fields are at least 56 dp high, the editor's quiet ones 52 dp (components.md §11).
+        listOf("token" to 56.dp, "code" to 56.dp, "editor.keyword" to 52.dp, "editor.tags" to 52.dp).forEach { (tag, minimum) ->
+            val height = rule.onNodeWithTag(tag).fetchSemanticsNode().size.height
+            assertTrue("$tag: $height", height >= with(rule.density) { minimum.roundToPx() } - 1)
         }
     }
 

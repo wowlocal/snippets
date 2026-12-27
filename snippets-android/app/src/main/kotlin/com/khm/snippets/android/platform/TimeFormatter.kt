@@ -37,6 +37,10 @@ fun rowTimeKind(thenMillis: Long, nowMillis: Long, zone: ZoneId): RowTimeKind {
     }
 }
 
+/** Whether both moments lie in the same calendar year of [zone]. */
+fun isSameYear(thenMillis: Long, nowMillis: Long, zone: ZoneId): Boolean =
+    Instant.ofEpochMilli(thenMillis).atZone(zone).year == Instant.ofEpochMilli(nowMillis).atZone(zone).year
+
 /**
  * Timestamps for display. Inputs are seconds since 2001 (`AppleTime`); they are converted here
  * and nowhere else.
@@ -50,6 +54,9 @@ interface TimeFormatter {
 
     /** Medium date, for example `Nov 25, 2026`. */
     fun mediumDate(appleSeconds: Double): String
+
+    /** [mediumDate], without the year when it is the current one: `Nov 25`. */
+    fun shortDate(appleSeconds: Double): String
 
     fun isToday(appleSeconds: Double): Boolean
 
@@ -69,7 +76,7 @@ class AndroidTimeFormatter(
             RowTimeKind.Today -> shortTime(appleSeconds)
             RowTimeKind.Yesterday -> appContext.getString(R.string.time_yesterday)
             RowTimeKind.Weekday -> SimpleDateFormat("EEE", locale()).format(Date(millis))
-            RowTimeKind.Date -> SimpleDateFormat(DateFormat.getBestDateTimePattern(locale(), "MMMd"), locale()).format(Date(millis))
+            RowTimeKind.Date -> monthAndDay(millis)
         }
     }
 
@@ -78,6 +85,14 @@ class AndroidTimeFormatter(
 
     override fun mediumDate(appleSeconds: Double): String =
         DateFormat.getMediumDateFormat(appContext).format(Date(AppleTime.displayUnixMillis(appleSeconds)))
+
+    override fun shortDate(appleSeconds: Double): String {
+        val millis = AppleTime.displayUnixMillis(appleSeconds)
+        return if (isSameYear(millis, nowMillis(), ZoneId.systemDefault())) monthAndDay(millis) else mediumDate(appleSeconds)
+    }
+
+    private fun monthAndDay(millis: Long): String =
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale(), "MMMd"), locale()).format(Date(millis))
 
     override fun isToday(appleSeconds: Double): Boolean =
         rowTimeKind(AppleTime.displayUnixMillis(appleSeconds), nowMillis(), ZoneId.systemDefault()) == RowTimeKind.Today

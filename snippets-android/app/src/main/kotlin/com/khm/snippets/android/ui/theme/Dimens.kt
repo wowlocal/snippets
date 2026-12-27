@@ -141,8 +141,19 @@ object Dimens {
     val fieldSupportingInset = 16.dp
     val fieldGap = 16.dp
     val formSectionGap = 24.dp
+    val quietFieldMinHeight = 52.dp
+    val quietFieldCaptionGap = 6.dp
+    val quietFieldPaddingVertical = 14.dp
+    val tagFieldPaddingVertical = 10.dp
     val bodyFieldMinHeight = 200.dp
     val bodyFieldMinHeightTwoPane = 240.dp
+
+    // Editor
+    val editorBarHeight = 64.dp
+    val editorTabPadding = 12.dp
+    val editorTabLineGap = 4.dp
+    val editorNamePaddingVertical = 9.dp
+    val editorNameMaxLines = 3
 
     // Settings rows, progress steps
     val settingsRowMinHeight = 64.dp

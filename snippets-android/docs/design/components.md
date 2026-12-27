@@ -325,7 +325,7 @@ Persistent, typed error on the Git and Cloud screens and in forms. Never a toast
 
 ## 8. Secure body panel (`SecureBodyPanel`)
 
-Occupies the body field's place in the editor (same width, shape medium, container `surfaceContainerHigh`, min height 200 dp). The plaintext exists in composition only in the `revealed` state.
+Occupies the body field's place in the editor (within the page's margins, shape medium, container `surfaceContainerHigh`, min height 200 dp). The plaintext exists in composition only in the `revealed` state.
 
 ```
 locked                               unlocking                           revealed
@@ -347,11 +347,11 @@ protected                            unavailable (no screen lock, vault missing)
 └──────────────────────────────┘     └──────────────────────────────┘
 ```
 
-| State | Content | Footer line under the panel (`bodySmall`) |
+| State | Content | Footer line under the panel (`bodySmall`, `quiet`, 8 dp above, at the panel's start edge) |
 |---|---|---|
 | `locked` | `lock` 32 dp in `secure`; optional reason line (`bodyMedium`, `onSurfaceVariant`); `FilledTonalButton` `Reveal Secure Content` | `Content is encrypted. Metadata remains searchable.` |
 | `unlocking` | Same; the button is disabled and shows a 16 dp spinner + `Authenticating…` | same |
-| `revealed` | Header: `lock_open` 18 dp + `Revealed` (`labelLarge`, both `secure`), `TextButton` `Lock` at the end. Below: the body `BasicTextField` in `monoBody`, placeholder `Paste or type`, min 6 lines, grows | `Secure content is revealed and editable until you leave this screen.` |
+| `revealed` | Header: `lock_open` 18 dp + `Revealed` (`labelLarge`, both `secure`), `TextButton` `Lock` at the end. Below: the body `BasicTextField` in `monoBody`, placeholder `Snippet text`, min 6 lines, grows | `Secure content is revealed and editable until you leave this screen.` |
 | `protected` (recording) | `visibility_off` 32 dp; `Screen recording detected. Secure content stays hidden.` | `Screen recording detected. Secure content stays hidden.` |
 | `protected` (display) | `visibility_off` 32 dp; `Protected display unavailable. Secure content stays hidden.` | `Secure content was hidden because protected display failed.` |
 | `unavailable` | `lock` 32 dp; message and optional button per cause (`screens-secure.md` §3.5) | — |
@@ -412,7 +412,7 @@ Shown after every successful secure copy, on all API levels.
 | Action | `TextButton` `Clear Now` (`primary`); clears the clipboard at once |
 | Bar | Drains linearly from full to empty over 60 s, driven by the real deadline (survives recomposition and rotation) |
 | End | At expiry or after `Clear Now`: text becomes `Clipboard cleared.` for 3 s, bar hidden, then the row leaves. If another clip replaced ours before expiry (and that can be verified), the row leaves silently |
-| Position | `library`: pinned between the search bar or the tags and the list (top of the list pane in two-pane). `editor`: pinned under the tab row (compact) or under the top app bar (detail pane). `process-text`: not shown (a Toast is used, the activity finishes) |
+| Position | `library`: pinned between the search bar or the tags and the list (top of the list pane in two-pane). `editor`: pinned under the bar and its tabs. `process-text`: not shown (a Toast is used, the activity finishes) |
 | Lifetime | Owned by an application-scoped holder; it shows on whichever of the two screens is visible and survives navigation between them. Leaving the app does not stop the timer |
 
 A new secure copy restarts the row with the new name. An ordinary copy made in Snippets during the countdown replaces the clip, so the row leaves silently.
@@ -448,10 +448,10 @@ its documentation; `TextFieldGuardTest` checks it).
 | Field | Capitalisation | Autocorrect | Keyboard type | IME action | Notes |
 |---|---|---|---|---|---|
 | Search snippets, Search tags, Search Settings | none | off | Text | Search | |
-| Name | sentences | on | Text | Next | single line |
+| Name | sentences | on | Text | Next | wraps, but the keyboard sees a single line (`SingleLineInput`) |
 | Snippet body (ordinary) | none | off | Text, multi-line | default (newline) | `monoBody`; smart punctuation is not applied by the app |
 | Snippet body (secure, revealed) | none | off | Password (visible), multi-line | default (newline) | `IME_FLAG_NO_PERSONALIZED_LEARNING`; no autofill (`ContentType` none, `importantForAutofill = no`); no suggestions strip |
-| Keyword | none | off | Ascii | Next | `monoToken`; prefix `\`; input sanitised on every change |
+| Keyword | none | off | Ascii | Next | `monoBody`; prefix `\`; input sanitised on every change |
 | Tags | none | off | Text | Done | |
 | Repository | none | off | Uri | Next | |
 | Branch, User Name | none | off | Text | Next | User Name: `ContentType.Username` |
@@ -469,15 +469,31 @@ its documentation; `TextFieldGuardTest` checks it).
 
 ### 11.4 Special fields
 
-**Keyword field**: `OutlinedTextField` with `prefix = { Text("\\", style = monoToken, color = onSurfaceVariant) }`, placeholder `sig`. Trailing `warning` icon (decorative, `warning` tint) when a warning-level message applies and the field is not focused. Details in `screens-library-editor.md` §6.5.
+**Quiet fields** (the editor's keyword and tags): `surfaceContainer`, shape medium, no border at rest, focused border `primary` 2 dp, min height 52 dp, 16 dp start and end padding for both, placeholder in `quiet`; the caption is 13/18, 500, 6 dp above.
 
-**Tag field**: container as §11.1 holding a `FlowRow` (8 dp gaps, 8 dp inner padding): one `InputChip` per tag (label in the tag's text colour, container = tag fill, trailing `close` 18 dp with description `Remove tag %s`), then a `BasicTextField` (min width 96 dp, placeholder `work, email` shown only when there are no tags and no input). Tapping empty space focuses the input.
+**Keyword field**: a quiet field with `prefix = { Text("\\", style = monoBody, color = onSurfaceVariant) }`, placeholder `sig`. Trailing `warning` icon (decorative, `warning` tint) when a warning-level message applies and the field is not focused. Details in `screens-library-editor.md` §6.5.
+
+**Tag field**: a quiet field holding a `FlowRow` (8 dp gaps, 16 dp horizontal and 10 dp vertical inner padding): one `InputChip` per tag (label in the tag's text colour, container = tag fill, trailing `close` 18 dp with description `Remove tag %s`), then a `BasicTextField` (min width 96 dp, placeholder `work, email` shown only when there are no tags and no input). Tapping empty space focuses the input.
 
 **Password field**: trailing `IconButton` `visibility` / `visibility_off` (descriptions `Show password` / `Hide password`).
 
 **Code field**: trailing `IconButton` `content_paste` (description `Paste`); a `VisualTransformation` inserts a hyphen after every group; supporting text is a live counter until complete, for example `22 of 27 characters`. The stored value is the raw symbols; lower case, spaces and stray hyphens are accepted.
 
-**Switch row**: `ListItem(headlineContent, supportingContent, trailingContent = Switch)`; the whole row toggles (`Modifier.toggleable(role = Role.Switch)`); the `Switch` itself is `clearAndSetSemantics`.
+**Switch row**: `ListItem(headlineContent, supportingContent, trailingContent = Switch)`; the whole row toggles (`Modifier.toggleable(role = Role.Switch)`); the `Switch` itself is `clearAndSetSemantics`. Off, it has no fill: border and thumb in `quiet` on a transparent track.
+
+### 11.5 Page field (`PageField`)
+
+A field that is part of the page instead of a box on it: the editor's name and text. No container, border or caption; its
+description names it, its placeholder is in `quiet`. The page's margins and the room above and below the text are padding
+inside the field, so a tap there also puts the cursor in it.
+
+- Focus is the cursor. Reached with a hardware keyboard, the field also has a 2 dp `primary` line 8 dp before its text.
+- In a page that scrolls, a field with a `PageViewport` scrolls the page itself: the cursor stays in view while typing,
+  moving it, focusing the field and when the keyboard takes the room, and nothing else moves the page. (`BasicTextField`
+  follows its cursor only when it gets the focus, and there with the old place of the cursor: a tap in a long text jumped
+  to its end.)
+- It has no height limit. The box of `OutlinedTextField` cannot be measured from 262 143 px on, about 4000 lines, and
+  crashed.
 
 ---
 

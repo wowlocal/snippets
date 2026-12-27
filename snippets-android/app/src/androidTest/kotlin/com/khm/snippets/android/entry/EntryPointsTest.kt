@@ -159,7 +159,7 @@ class EntryPointsTest {
     fun aShareOpensTheEditorWithTheText() {
         main(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "words").putExtra(Intent.EXTRA_SUBJECT, "Subject")).use {
             waitFor(EditorTags.SCREEN)
-            rule.onNodeWithTag(TestTags.TOPBAR_TITLE).assertTextEquals("Subject")
+            rule.onNodeWithTag(EditorTags.NAME).assertTextEquals("Subject")
         }
     }
 

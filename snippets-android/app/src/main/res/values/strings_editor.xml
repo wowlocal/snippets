@@ -10,7 +10,7 @@
     <!-- Content tab -->
     <string name="editor_name_caption">Name</string>
     <string name="editor_body_caption">Snippet</string>
-    <string name="editor_body_placeholder">Paste or type</string>
+    <string name="editor_body_placeholder">Snippet text</string>
     <string name="editor_preview_toggle">Preview Placeholders</string>
     <string name="editor_preview_caption">Preview</string>
     <string name="editor_preview_description">Placeholder preview</string>
@@ -44,10 +44,10 @@
     <string name="editor_tags_caption">Tags</string>
     <string name="editor_tags_completion_description">Complete tag %1$s</string>
     <string name="editor_enabled_title">Enabled</string>
-    <string name="editor_enabled_supporting">Allow this keyword to expand on Mac.</string>
+    <string name="editor_enabled_supporting">Expands this keyword on Mac.</string>
     <string name="editor_enabled_click_label">Controls whether this keyword can expand on Mac.</string>
     <string name="editor_secure_title">Secure</string>
-    <string name="editor_secure_supporting">Encrypt the body and require fingerprint, face or screen lock to reveal or copy it.</string>
+    <string name="editor_secure_supporting">Encrypts the text. Opens with fingerprint, face or screen lock.</string>
     <string name="editor_secure_click_label">move the content between the encrypted vault and the ordinary library</string>
 
     <!-- More menu (§6.8) -->

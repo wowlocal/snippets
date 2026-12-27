@@ -60,7 +60,30 @@ class EditorViewModelTest {
         assertEquals(EditorStatus.Ready, state.status)
         assertEquals("Mail", state.title)
         assertEquals(listOf("work"), state.tags.map { it.name })
-        assertEquals(uiText(R.string.editor_footer_saved, "d:1", "t:1"), state.savedAt)
+        assertEquals(uiText(R.string.editor_footer_saved, "s:1", "t:1"), state.savedAt)
+    }
+
+    /** Nothing has been entered, so nothing of the user's is saved. */
+    @Test
+    fun anEmptyDraftDoesNotSaySaved() = runTest {
+        val h = harness(seed(snippet(1, name = "", keyword = "", content = "")))
+        val editor = h.editor(id(1))
+        assertEquals(EditorStatus.Ready, editor.uiState.value.status)
+        assertNull(editor.uiState.value.savedAt)
+        editor.onBodyChange("a")
+        advanceUntilIdle()
+        assertNotNull(editor.uiState.value.savedAt)
+    }
+
+    @Test
+    fun aLineBreakPastedIntoTheNameBecomesASpace() = runTest {
+        val h = harness(ordinary)
+        val editor = h.editor(id(1))
+        editor.onNameChange(TextFieldValue("Mail\nfor Alex", TextRange(13)))
+        assertEquals("Mail for Alex", editor.name)
+        assertEquals(TextRange(13), editor.nameField.selection)
+        advanceUntilIdle()
+        assertEquals("Mail for Alex", h.fakes.library.snapshot.value.entry(id(1))!!.snippet.name)
     }
 
     @Test
