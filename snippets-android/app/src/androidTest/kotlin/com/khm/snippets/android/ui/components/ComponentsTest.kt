@@ -421,7 +421,6 @@ class ComponentsTest {
         rule.onNodeWithText("Working…").assertIsNotEnabled()
         rule.onNodeWithTag("library.fab").performClick()
         assertEquals(listOf("fab"), events)
-        rule.onNodeWithText("New Snippet", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("library.fab").assertContentDescriptionEquals("New snippet")
     }
 

@@ -24,7 +24,7 @@ import com.khm.snippets.android.feature.shared.LibrarySyncUi
 import com.khm.snippets.android.feature.shared.SyncCardAction
 import com.khm.snippets.android.feature.shared.SyncPresentation
 import com.khm.snippets.android.feature.shared.resolve
-import com.khm.snippets.android.ui.components.GroupDivider
+import com.khm.snippets.android.ui.components.GroupSpace
 import com.khm.snippets.android.ui.components.LibraryCountFooter
 import com.khm.snippets.android.ui.components.PinnedHeader
 import com.khm.snippets.android.ui.components.SnippetListItem
@@ -96,7 +96,7 @@ internal fun LibraryList(
         if (state.pinned.isNotEmpty()) {
             item(key = KEY_PINNED_HEADER) { PinnedHeader(Modifier.animateItem()) }
             rows(state.pinned, selectedId, rowItem)
-            if (state.others.isNotEmpty()) item(key = KEY_GROUP_DIVIDER) { GroupDivider(Modifier.animateItem()) }
+            if (state.others.isNotEmpty()) item(key = KEY_GROUP_SPACE) { GroupSpace(Modifier.animateItem()) }
         }
         rows(state.others, selectedId, rowItem)
         item(key = KEY_FOOTER) {
@@ -173,6 +173,6 @@ internal fun LibrarySyncStatus(sync: LibrarySyncUi, actionRunning: Boolean, acti
 
 private const val KEY_SYNC = "sync"
 private const val KEY_PINNED_HEADER = "pinned-header"
-private const val KEY_GROUP_DIVIDER = "group-divider"
+private const val KEY_GROUP_SPACE = "group-space"
 private const val KEY_FOOTER = "footer"
 private const val CONTENT_TYPE_ROW = "row"

@@ -80,7 +80,6 @@ fun LibraryScreen(
 ) {
     val snackbars = LocalAppSnackbars.current
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
-    val atTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     val imeVisible = WindowInsets.isImeVisible
     Scaffold(
         modifier = modifier
@@ -91,7 +90,7 @@ fun LibraryScreen(
         },
         floatingActionButton = {
             if (state.showFab && !imeVisible) {
-                NewSnippetFab(onClick = actions::onNewSnippet, expanded = atTop, small = layout.isShort)
+                NewSnippetFab(onClick = actions::onNewSnippet, small = layout.isShort)
             }
         },
         contentWindowInsets = WindowInsets.safeDrawing,

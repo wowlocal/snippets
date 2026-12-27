@@ -57,7 +57,6 @@ object TestTags {
         const val COPY = ".copy"
         const val GLYPH_SECURE = ".glyph.secure"
         const val GLYPH_PINNED = ".glyph.pinned"
-        const val GLYPH_DISABLED = ".glyph.disabled"
     }
 
     // Tag filter sheet

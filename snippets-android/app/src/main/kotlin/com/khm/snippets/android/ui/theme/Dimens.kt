@@ -60,10 +60,12 @@ object Dimens {
     val defaultWindowHeight = 800.dp
     val compactMaxWidth = 600.dp
     val listBottomPaddingWithFab = 88.dp
+    val fabElevation = 1.dp
+    val fabElevationHovered = 3.dp
     val listBottomPadding = 16.dp
 
     // Library row
-    val rowMinHeightTwoLines = 72.dp
+    val rowMinHeightTwoLines = 68.dp
     val rowMinHeightThreeLines = 96.dp
     val rowPaddingStart = 16.dp
     val rowPaddingEnd = 4.dp
@@ -72,7 +74,8 @@ object Dimens {
     val rowTagsGap = 6.dp
     val rowGlyphGap = 4.dp
     val rowGlyphLeading = 8.dp
-    val rowTimeLeading = 8.dp
+    val rowTimeLeading = 12.dp
+    val rowLockGap = 6.dp
     val rowTokenMaxWidthFraction = 0.45f
     val rowPillGap = 6.dp
     val rowMaxPills = 3
@@ -101,7 +104,7 @@ object Dimens {
     // Section header, footer
     val headerPaddingTop = 16.dp
     val headerPaddingBottom = 8.dp
-    val groupDividerSpace = 8.dp
+    val groupSpace = 20.dp
 
     // Empty state
     val emptyStateMessageMaxWidth = 360.dp

@@ -114,7 +114,6 @@ class TouchTargetTest {
                 onAction = {},
             )
             NewSnippetFab(onClick = {})
-            NewSnippetFab(onClick = {}, expanded = false)
             NewSnippetFab(onClick = {}, small = true)
         }
         // The search field itself fills a touch target.

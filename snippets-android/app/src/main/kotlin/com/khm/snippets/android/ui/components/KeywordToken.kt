@@ -7,26 +7,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import com.khm.snippets.android.R
 import com.khm.snippets.android.ui.model.TextHighlight
 import com.khm.snippets.android.ui.model.highlightedString
 import com.khm.snippets.android.ui.model.shiftHighlights
+import com.khm.snippets.android.ui.theme.SnippetsRowStyles
 
 /**
  * A keyword drawn as `\keyword` (components.md §2): quiet text in line with the preview after it.
  * Not a chip and not clickable; its semantics belong to the row that shows it.
  *
  * @param keyword Without the backslash, which is display only.
- * @param enabled False strikes the token through.
  * @param highlights Search matches inside [keyword].
  */
 @Composable
 fun KeywordToken(
     keyword: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
     highlights: List<TextHighlight> = emptyList(),
 ) {
     val colors = MaterialTheme.colorScheme
@@ -46,8 +44,7 @@ fun KeywordToken(
         text = text,
         modifier = modifier,
         color = colors.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-        textDecoration = if (enabled) null else TextDecoration.LineThrough,
+        style = SnippetsRowStyles.preview,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )

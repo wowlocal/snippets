@@ -60,7 +60,6 @@
         <item quantity="one">%1$d of %2$d snippet</item>
         <item quantity="other">%1$d of %2$d snippets</item>
     </plurals>
-    <string name="library_fab_label">New Snippet</string>
     <string name="library_fab_description">New snippet</string>
 
     <!-- Tag filter row -->

@@ -37,7 +37,7 @@ import com.khm.snippets.android.ui.components.ConfirmDialog
 import com.khm.snippets.android.ui.components.EmptyState
 import com.khm.snippets.android.ui.components.ErrorDialog
 import com.khm.snippets.android.ui.components.FullScreenDialogHost
-import com.khm.snippets.android.ui.components.GroupDivider
+import com.khm.snippets.android.ui.components.GroupSpace
 import com.khm.snippets.android.ui.components.KeywordField
 import com.khm.snippets.android.ui.components.KeywordToken
 import com.khm.snippets.android.ui.components.LabeledField
@@ -295,7 +295,6 @@ private fun RowsSection(events: GalleryEvents, layout: SnippetRowLayout) {
     Sample("Keyword tokens", padded = true) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             KeywordToken("notes")
-            KeywordToken("notes", enabled = false)
             KeywordToken("atlas-url", highlights = listOf(TextHighlight(0, 5)))
         }
     }
@@ -368,7 +367,7 @@ private fun LibrarySection(events: GalleryEvents) {
     Sample("Pinned header, group divider, count footers") {
         Column {
             PinnedHeader()
-            GroupDivider()
+            GroupSpace()
             SectionHeader("Library")
             LibraryCountFooter(visibleCount = 42, totalCount = 42, filtered = false)
             LibraryCountFooter(visibleCount = 1, totalCount = 1, filtered = false)
@@ -378,7 +377,6 @@ private fun LibrarySection(events: GalleryEvents) {
     Sample("FAB: extended, collapsed, small", padded = true) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l), verticalAlignment = Alignment.CenterVertically) {
             NewSnippetFab(onClick = { events.log("fab") })
-            NewSnippetFab(onClick = {}, expanded = false)
             NewSnippetFab(onClick = {}, small = true)
         }
     }

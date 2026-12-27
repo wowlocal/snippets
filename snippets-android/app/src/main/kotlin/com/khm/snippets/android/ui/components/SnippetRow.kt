@@ -81,14 +81,12 @@ import com.khm.snippets.android.ui.model.rowCustomActions
 import com.khm.snippets.android.ui.model.shiftHighlights
 import com.khm.snippets.android.ui.theme.Dimens
 import com.khm.snippets.android.ui.theme.Motion
+import com.khm.snippets.android.ui.theme.SnippetsRowStyles
 import com.khm.snippets.android.ui.theme.SnippetsTheme
 import kotlin.math.max
 
 /** M3 state-layer opacity for a pressed row; a row keeps it while its menu is open. */
 private const val PRESSED_STATE_LAYER_ALPHA = 0.10f
-
-/** The space between rows already separates them; the line only helps. */
-private const val DIVIDER_ALPHA = 0.5f
 
 /**
  * One library row (components.md §1): name, status glyphs and time; keyword token and preview;
@@ -268,7 +266,7 @@ fun SnippetRow(
                             end = if (isSelected) 0.dp else Dimens.rowPaddingStart,
                         ),
                 ) {
-                    RowFirstLine(row = row, displayName = displayName, showPinned = showPinned, rowTag = rowTag)
+                    RowFirstLine(row = row, displayName = displayName, showPinned = showPinned, isSelected = isSelected || copied, rowTag = rowTag)
                     Box(modifier = Modifier.padding(top = Dimens.rowLineGap)) {
                         val restAlpha by animateFloatAsState(
                             targetValue = if (copied) 0f else 1f,
@@ -315,7 +313,7 @@ fun SnippetRow(
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = Dimens.rowDividerInset),
                 thickness = Dimens.borderThin,
-                color = colors.outlineVariant.copy(alpha = DIVIDER_ALPHA),
+                color = colors.outlineVariant,
             )
         }
     }
@@ -377,6 +375,7 @@ private fun RowFirstLine(
     row: SnippetRowUi,
     displayName: String,
     showPinned: Boolean,
+    isSelected: Boolean,
     rowTag: String,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -388,32 +387,31 @@ private fun RowFirstLine(
         highlightedString(displayName, ranges, highlightBackground, highlightForeground)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
+        if (row.isSecure) {
+            Glyph(
+                icon = SnippetsIcon.Lock,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(end = Dimens.rowLockGap)
+                    .testTag(rowTag + TestTags.Row.GLYPH_SECURE),
+                tint = SnippetsTheme.colors.secure,
+                size = Dimens.iconStatus,
+            )
+        }
         Text(
             text = name,
             modifier = Modifier
                 .weight(1f)
                 .testTag(rowTag + TestTags.Row.NAME),
             color = if (row.isEnabled) colors.onSurface else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.titleMedium,
+            style = SnippetsRowStyles.name,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         val hasPin = row.isPinned && showPinned
-        if (row.isSecure || hasPin || !row.isEnabled) {
+        if (hasPin) {
             Spacer(Modifier.width(Dimens.rowGlyphLeading - Dimens.rowGlyphGap))
-            if (row.isSecure) {
-                Glyph(
-                    icon = SnippetsIcon.Lock,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = Dimens.rowGlyphGap)
-                        .testTag(rowTag + TestTags.Row.GLYPH_SECURE),
-                    tint = SnippetsTheme.colors.secure,
-                    size = Dimens.iconStatus,
-                )
-            }
-            if (hasPin) {
-                Glyph(
+            Glyph(
                     icon = SnippetsIcon.PushPinFilled,
                     contentDescription = null,
                     modifier = Modifier
@@ -423,25 +421,14 @@ private fun RowFirstLine(
                     size = Dimens.iconStatus,
                 )
             }
-            if (!row.isEnabled) {
-                Glyph(
-                    icon = SnippetsIcon.PauseCircle,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = Dimens.rowGlyphGap)
-                        .testTag(rowTag + TestTags.Row.GLYPH_DISABLED),
-                    tint = colors.onSurfaceVariant,
-                    size = Dimens.iconStatus,
-                )
-            }
         }
         if (row.time.isNotEmpty()) Text(
             text = row.time,
             modifier = Modifier
                 .padding(start = Dimens.rowTimeLeading)
                 .testTag(rowTag + TestTags.Row.TIME),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
+            color = if (isSelected) colors.onSurfaceVariant else SnippetsTheme.colors.quiet,
+            style = SnippetsRowStyles.time,
             maxLines = 1,
             softWrap = false,
         )
@@ -533,7 +520,6 @@ private fun RowSecondLine(
                     KeywordToken(
                         keyword = keyword,
                         modifier = Modifier.testTag(rowTag + TestTags.Row.KEYWORD),
-                        enabled = row.isEnabled,
                         highlights = row.keywordHighlights,
                     )
                 }
@@ -544,7 +530,7 @@ private fun RowSecondLine(
                         text = KEYWORD_SEPARATOR,
                         modifier = Modifier.clearAndSetSemantics {},
                         color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = SnippetsRowStyles.preview,
                         maxLines = 1,
                     )
                 }
@@ -555,7 +541,7 @@ private fun RowSecondLine(
                         text = preview,
                         modifier = Modifier.testTag(rowTag + TestTags.Row.PREVIEW),
                         color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = SnippetsRowStyles.preview,
                         maxLines = previewMaxLines,
                         overflow = TextOverflow.Ellipsis,
                     )
