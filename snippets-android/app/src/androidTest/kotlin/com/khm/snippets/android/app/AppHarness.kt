@@ -22,6 +22,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -182,6 +183,13 @@ internal class AppHarness(private val rule: ComposeContentTestRule) {
         fun rowTag(number: Int): String = TestTags.row(DemoLibrary.id(number).toString())
     }
 }
+
+/**
+ * Whether the title row shows. It is kept ready above the search bar and not placed while it is hidden, which takes
+ * it from the screen, the focus and screen readers, but not from the test's tree.
+ */
+internal fun ComposeTestRule.showsLibraryTitle(): Boolean =
+    onAllNodes(hasTestTag(TestTags.LIBRARY_TITLE)).fetchSemanticsNodes(atLeastOneRootRequired = false).any { it.layoutInfo.isPlaced }
 
 /** Counts instead of touching the emulator's keyboard, which a hardware keyboard may keep away. */
 internal class RecordingKeyboard : SoftwareKeyboardController {

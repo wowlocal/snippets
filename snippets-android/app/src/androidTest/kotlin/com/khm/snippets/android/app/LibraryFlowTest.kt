@@ -135,8 +135,7 @@ class LibraryFlowTest {
         app.openSearch()
         app.chip("work").assertIsDisplayed()
         rule.onAllNodesWithTag(TestTags.LIBRARY_FILTER_CLEAR).assertCountEquals(0)
-        // Out of sight is also out of reach for a screen reader.
-        rule.onAllNodesWithTag(TestTags.LIBRARY_TITLE).assertCountEquals(0)
+        assertFalse(rule.showsLibraryTitle())
 
         rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).performClick()
         app.waitUntilGone(TestTags.LIBRARY_TAG_ROW)
@@ -169,11 +168,11 @@ class LibraryFlowTest {
         app.size = DpSize(411.dp, 600.dp)
         app.start()
         rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeUp() }
-        app.waitUntilGone(TestTags.LIBRARY_TITLE)
+        rule.waitUntil(AppHarness.TIMEOUT) { !rule.showsLibraryTitle() }
         rule.onNodeWithTag(TestTags.LIBRARY_SEARCH).assertIsDisplayed()
         // Back on the first movement down, long before the start of the list.
         rule.onNodeWithTag(LibraryTags.LIST).performTouchInput { swipeDown(startY = centerY, endY = centerY + 120.dp.toPx()) }
-        app.waitFor(TestTags.LIBRARY_TITLE)
+        rule.waitUntil(AppHarness.TIMEOUT) { rule.showsLibraryTitle() }
         rule.onNodeWithTag(TestTags.LIBRARY_TITLE).assertIsDisplayed()
     }
 

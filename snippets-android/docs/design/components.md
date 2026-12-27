@@ -127,22 +127,23 @@ Text colour and opaque fill from the tag palette (`DESIGN.md` §5.3) by `fnv1a64
 
 ### 3.2 Tag filter row (`TagFilterRow`)
 
-Shown under the search bar when the library has at least one tag or a filter is active. Height 48 dp. Does not scroll with the list.
+On demand, under the search bar: while the search is open (the field has focus or a query) or a filter is on, and the library has a tag. Height 48 dp. Does not scroll with the list.
 
 ```
- [≡ 2]  (✓ work 12) (✓ links 7) (• personal 5) (• travel 3) (• notes 2) →
-  ^ filter button with badge       ^ LazyRow of FilterChip, 8 dp gaps, 16 dp content padding
+ search open          (work ×) (links 7) (personal 5) (travel 3) →
+ closed, filter on    (work ×) (links ×)  Clear
 ```
 
 | Part | Spec |
 |---|---|
-| Filter button | `IconButton` `filter_list`; with active filters `FilledTonalIconButton` plus `Badge` showing the count. Opens `library/tags`. Content description `Filter by tags`; state description `No active filters` / `%d active filter(s)` (plural) |
-| Chip | `FilterChip`. Label = tag display name (`labelLarge`) + count (`labelMedium`, `onSurfaceVariant`). Unselected leading icon: 8 dp dot in the tag's text colour. Selected: `check` 18 dp, container `secondaryContainer` |
-| Order | Selected chips first, in the order they were selected; then the rest alphabetically, case-insensitively |
+| Chip | Filled, no outline, no dot: 32 dp high in a 48 dp target, shape small, 12 dp side padding, `surfaceContainer`. Tag name (`labelLarge`) + count (`labelMedium`, `onSurfaceVariant`). Selected: `secondaryContainer` / `onSecondaryContainer`, `close` 18 dp instead of the count |
+| Search open | Every tag. Selected chips first, in the order they were selected; then the rest alphabetically, case-insensitively |
+| Search closed, filter on | Only the selected chips, then the text button `Clear` (click label `remove every tag filter`) |
 | Counts | Entries carrying the tag over the whole library, secure entries included |
 | Behaviour | Tap toggles; filters combine with AND; the list updates immediately; haptic `SegmentTick`. Selecting scrolls the row to the start |
+| Filter button | In the search bar (§4.1) |
 
-Accessibility: each chip `Role.Checkbox`; label `Filter by tag %1$s`; state `on` / `off`; value `%d snippet(s)`. Tags: `library.filter`, `library.filter.badge`, `library.tag-chip.<foldedTag>`.
+Accessibility: each chip `Role.Checkbox`; label `Filter by tag %1$s`; state `on` / `off`; value `%d snippet(s)`. Tags: `library.tag-chip.<foldedTag>`, `library.filter.clear`.
 
 ### 3.3 Tag filter sheet (`library/tags`)
 
@@ -178,23 +179,28 @@ Accessibility: each chip `Role.Checkbox`; label `Filter by tag %1$s`; state `on`
 ### 4.1 Search bar (`LibrarySearchBar`)
 
 ```
+  Snippets                                            [⋮]      56 dp · LibraryTitleStyle 28 sp · scrolls away
 ┌──────────────────────────────────────────────────────────┐
-│ [search]  Search snippets                    [×]   [⋮]   │  56 dp · shape full · surfaceContainerHigh
+│ [search]  Search snippets                    [×]   [≡•]  │  52 dp · shape full · surfaceContainer, no outline
 └──────────────────────────────────────────────────────────┘
 ```
 
-M3 `SearchBar` with `SearchBarDefaults.InputField`, `expanded = false` at all times (the list below is the result set; the full-screen search view is never opened). If the 1.4.0 API cannot keep a focused field collapsed, build the same visuals from a `Surface(shape = CircleShape, color = surfaceContainerHigh)` and a `BasicTextField`.
+Built from a `Surface` and a `BasicTextField`: the M3 `SearchBar` wants to expand, and the list below is the result set. The search is *open* while the field has focus or a query.
 
 | Part | Spec |
 |---|---|
-| Leading | `search` icon (decorative). While the field has focus or a query: `IconButton` `arrow_back`, description `Clear search`, clears the query and focus |
+| Title row | `Snippets` (heading) and More. Leaves with the list and comes back on the first movement down (enterAlways); after a scroll it shows or it does not, never half. Hidden while the search is open. What does not show has no semantics. Window lower than 480 dp: no title row, More at the end of the search bar |
+| Leading | `search` icon (decorative). While the search is open: `IconButton` `arrow_back`, description `Clear search`, clears the query and focus |
 | Field | `bodyLarge`; placeholder `Search snippets` (`onSurfaceVariant`); single line; IME action `Search` (hides the keyboard, keeps the query); autocorrect off, no capitalisation |
 | Clear | `IconButton` `close`, shown only with a non-empty query; description `Clear text`; clears the text and keeps focus |
+| Filter | `IconButton` `filter_list`, when the library has a tag or a filter is on. Opens `library/tags`. With filters on: an 8 dp `primary` dot. Description `Filter by tags`; state description `No active filters` / `%d active filter(s)` (plural) |
 | More | `IconButton` `more_vert`, description `More`; opens `library/more` |
-| Position | Pinned at the top, 16 dp side margins (centred, max 640 dp at medium; fills the list pane minus 16 dp margins in two-pane), 8 dp below the status-bar inset, 4 dp above the filter row. It never collapses on scroll |
-| Scrolled state | When the list is scrolled, the area behind the bar and filter row takes `surfaceContainer` (same as a scrolled top app bar) |
+| Position | Pinned under the title row, 16 dp side margins (centred, max 640 dp at medium; fills the list pane minus 16 dp margins in two-pane), 4 dp above and below. It never leaves |
+| Scrolled state | No change of tone: a 1 dp `outlineVariant` line under the top area while rows are above the list's start |
 
-Search runs on every change, off the main thread; stale results are dropped. Ctrl+F focuses the field. Tags: `library.search`, `library.search.clear`, `library.search.back`, `library.more`.
+The rows of a scrolled list stand still while the title row or the tags open and close (`LibraryTopState`).
+
+Search runs on every change, off the main thread; stale results are dropped. Ctrl+F focuses the field. Tags: `library.title`, `library.search`, `library.search.clear`, `library.search.back`, `library.filter`, `library.filter.badge`, `library.more`.
 
 ### 4.2 Highlighted matches
 
@@ -272,20 +278,22 @@ Replaces the quiet row when sync needs the user (any state with a recovery actio
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ [glyph]  Sync Stopped                                    │  titleSmall
-│ Stopped because an unusually large deletion arrived: …   │  bodyMedium, max 4 lines, ellipsis
-│                                   [ Confirm Deletions ]  │  FilledTonalButton, end-aligned
+│ [glyph]  Sync Stopped                                    │  CardTitleStyle 15 sp
+│          Stopped because an unusually large deletion …   │  bodyMedium, onSurfaceVariant, max 2 lines
+│          Review                                          │  TextButton
 └──────────────────────────────────────────────────────────┘
-  Card · shape medium · 16 dp side margin, 8 dp vertical · 16 dp padding
+  Card · surfaceContainer · shape large · 16 dp side margin, 8 dp vertical · 16 dp padding
 ```
 
-| Variant | Container / content | Title |
-|---|---|---|
-| Halted | `errorContainer` / `onErrorContainer` for mass deletion, remote reset, integrity failure; otherwise `warningContainer` / `onWarningContainer` | `Sync Stopped` |
-| Needs authentication or attention | `warningContainer` / `onWarningContainer` | `Sync Needs Attention` |
-| Waiting for the vault | `secureContainer` / `onSecureContainer` | `Sync Is Waiting` |
+The card is neutral in every state: place, glyph and title say what happened, and red stays for deleting. From font scale 1.3 the text is not cut; a screen reader always gets all of it.
 
-- Button title: the recovery action's title (`Confirm Deletions`, `Refresh Deletion Details`, `Review Account Change`, `Repair Sync`, `Restore Cloud Library`, `Take Over Recovery`, `Try Again`, `Check Again`), or `Open Sync Settings` when there is none. `Update Snippets` state has no button.
+| Variant | Glyph (§7.1) | Title |
+|---|---|---|
+| Halted | `error` for mass deletion, remote reset, integrity failure; otherwise `warning` | `Sync Stopped` |
+| Needs authentication or attention | `warning` | `Sync Needs Attention` |
+| Waiting for the vault | `secure` | `Sync Is Waiting` |
+
+- Button title: `Review` for an action that needs a confirmation, which `sync/review` asks for. An action that runs at once has its own name (`Refresh Deletion Details`, `Repair Sync`, `Try Again`, `Check Again`). `Open Sync Settings` when there is none. `Update Snippets` state has no button.
 - Button behaviour: an action with a confirmation opens `sync/review`; one without runs at once (button shows a 16 dp spinner and is disabled while it runs).
 - Tapping the card body opens `sync/review` (halts) or `settings/sync` (others).
 - Accessibility: label `Sync`; value = sentence + `Action: %s.`; click label = the button title in lower case. The button is a separate node.
@@ -384,25 +392,26 @@ Tags: `secret.code` (text = the value), `secret.copy`, `secret.copied`.
 
 ---
 
-## 10. Countdown row (`SecureCopyCountdown`)
+## 10. Countdown card (`SecureCopyCountdown`)
 
 Shown after every successful secure copy, on all API levels.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ [timer] Copied “Atlas API token”. Clears in 0:42  Clear Now │  56 dp · secureContainer
-│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░░            │  LinearProgressIndicator 2 dp, colour `secure`
+│ [timer]  Copied “Atlas API token”.              Clear Now │  surfaceContainer · shape large
+│          Clears in 0:42                                   │
+│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓                              │  LinearProgressIndicator 2 dp, colour `secure`
 └──────────────────────────────────────────────────────────┘
 ```
 
 | Part | Spec |
 |---|---|
-| Container | `Surface`, `secureContainer`, content `onSecureContainer`, full width of its pane, no rounding |
-| Text | `bodyMedium`, one line (name is ellipsised in the middle of the sentence if needed; `Clears in m:ss` never truncates); digits tabular (`fontFeatureSettings = "tnum"`). String: `Copied “%1$s”. Clears in %2$s` |
-| Action | `TextButton` `Clear Now` (`onSecureContainer`); clears the clipboard at once |
+| Container | `Surface`, `surfaceContainer`, shape large, 16 dp side margins, at the width of the list. Timer glyph 20 dp in `secure`: a copy that clears itself is the normal case, not an alarm |
+| Text | `Copied “name”.` in `bodyMedium` (only the name is ever cut), below it `Clears in m:ss` in `onSurfaceVariant` with tabular digits. One node with the whole sentence for a screen reader. From font scale 1.3 the button goes below. String: `Copied “%1$s”. Clears in %2$s` |
+| Action | `TextButton` `Clear Now` (`primary`); clears the clipboard at once |
 | Bar | Drains linearly from full to empty over 60 s, driven by the real deadline (survives recomposition and rotation) |
 | End | At expiry or after `Clear Now`: text becomes `Clipboard cleared.` for 3 s, bar hidden, then the row leaves. If another clip replaced ours before expiry (and that can be verified), the row leaves silently |
-| Position | `library`: pinned between the filter row and the list (top of the list pane in two-pane). `editor`: pinned under the tab row (compact) or under the top app bar (detail pane). `process-text`: not shown (a Toast is used, the activity finishes) |
+| Position | `library`: pinned between the search bar or the tags and the list (top of the list pane in two-pane). `editor`: pinned under the tab row (compact) or under the top app bar (detail pane). `process-text`: not shown (a Toast is used, the activity finishes) |
 | Lifetime | Owned by an application-scoped holder; it shows on whichever of the two screens is visible and survives navigation between them. Leaving the app does not stop the timer |
 
 A new secure copy restarts the row with the new name. An ordinary copy made in Snippets during the countdown replaces the clip, so the row leaves silently.
@@ -663,7 +672,7 @@ Tags: `snackbar`, `snackbar.action`.
 | Level | Component | Use |
 |---|---|---|
 | Primary | `Button` (filled) | One per screen at most: the action that completes the screen (`Connect`, `I’ve Saved It`, `Create Backup`, `New Snippet` in the empty state) |
-| Secondary | `FilledTonalButton` | Prominent actions that do not complete the screen (`Reveal Secure Content`, `Copy`, Review-card action) |
+| Secondary | `FilledTonalButton` | Prominent actions that do not complete the screen (`Reveal Secure Content`, `Copy`) |
 | Peer of a primary | `OutlinedButton` | A refusal with equal weight (`Deny`) |
 | Tertiary | `TextButton` | Dialog buttons, inline actions, links inside cards |
 | Destructive | Same level as above with `error` colours | Text in `error` for `TextButton`; `error` / `onError` container for a filled destructive primary |
@@ -672,4 +681,4 @@ Tags: `snackbar`, `snackbar.action`.
 
 Buttons keep the M3 40 dp height inside a 48 dp target, labels in `labelLarge`, never truncated (they wrap). A button that starts work shows a 16 dp `CircularProgressIndicator` in place of its icon, keeps its width and is disabled until the work ends; its label switches to the in-progress form where the screen gives one (`Working…`, `Signing In…`).
 
-Menus (`DropdownMenu`): items are `DropdownMenuItem` with a 24 dp leading icon and a `bodyLarge` label; groups separated by `HorizontalDivider`; at most seven items; destructive items last with icon and text in `error`; unavailable items are omitted, not disabled. Menus opened by long-press anchor at the touch point (`DropdownMenu(offset = …)`); those opened from the keyboard anchor at the row's start. Item tags: `menu.item.<action>`.
+Menus (`DropdownMenu`): items are `DropdownMenuItem` with a 24 dp leading icon and a `bodyLarge` label; no dividers in the library's More menu, elsewhere groups are separated by `HorizontalDivider`; at most seven items; destructive items last with icon and text in `error`; unavailable items are omitted, not disabled. Menus opened by long-press anchor at the touch point (`DropdownMenu(offset = …)`); those opened from the keyboard anchor at the row's start. Item tags: `menu.item.<action>`.

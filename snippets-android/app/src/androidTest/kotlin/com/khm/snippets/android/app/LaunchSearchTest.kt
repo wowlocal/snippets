@@ -56,7 +56,7 @@ class LaunchSearchTest {
         app.row(Demo.PROJECT_BRIEF).performClick()
         app.waitFor(EditorTags.SCREEN)
         rule.waitUntil(AppHarness.TIMEOUT) { !searchHasFocus() }
-        app.waitFor(TestTags.LIBRARY_TITLE)
+        rule.waitUntil(AppHarness.TIMEOUT) { rule.showsLibraryTitle() }
     }
 
     @Test
@@ -75,10 +75,10 @@ class LaunchSearchTest {
         var frames = 0
         while (rule.onAllNodesWithTag(LibraryTags.LIST).fetchSemanticsNodes().isEmpty()) {
             check(frames++ < 1_000)
-            rule.onAllNodesWithTag(TestTags.LIBRARY_TITLE).assertCountEquals(0)
+            assertFalse(rule.showsLibraryTitle())
             rule.mainClock.advanceTimeByFrame()
         }
-        rule.onAllNodesWithTag(TestTags.LIBRARY_TITLE).assertCountEquals(0)
+        assertFalse(rule.showsLibraryTitle())
         rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).assertIsDisplayed()
         val before = rule.onNodeWithTag(LibraryTags.LIST).fetchSemanticsNode().positionInRoot.y
         rule.mainClock.autoAdvance = true

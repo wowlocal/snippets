@@ -43,12 +43,12 @@ Source keys: `inv` = inventory section or checklist number, `RL`/`RS`/`RSS` = re
 |---|---|---|---|
 | D1 | Brand seed `#6D5EF5`; primary `#5544DC` light, `#C5C0FF` dark; custom static scheme is the default. | The README badge, the iOS indigo tint and the launcher icon agree on indigo-violet; terracotta was never the brand. | inv §14.1, Open q. 1 |
 | D2 | Material You dynamic colour is offered in Settings › Appearance on Android 12+, **off by default**. Extended colours and tag colours stay fixed when it is on. | Keeps "must not regress" item 12.4-9 without letting a wallpaper turn primary orange and collide with the secure and warning colours. | inv §12.4, RS §6 q.10 |
-| D3 | Phone library top = always-visible M3 `SearchBar` (never expands), tag chip row under it, FAB bottom-end. No bottom toolbar, no large title. | The bottom edge belongs to the gesture bar and IME on Android; a lookup tool never hides its lookup. The screen keeps the pane title `Snippets` for TalkBack and Recents. | RL §3.1, §3.11; [1Password list](https://mobbin.com/screens/d5304d9e-2e1d-4bbf-bdb0-40cdb34c6d2e?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
+| D3 | Library top = title row `Snippets` with More, which scrolls away with the list, and under it a pinned search pill that never expands. Tags are there on demand: with the search open or a filter on. FAB bottom-end, no bottom toolbar. A start from the launcher opens the search with the keyboard. | Owner: as calm as on iPhone, and ready to type at launch. A lookup tool never hides its lookup, so only the title leaves. The bottom edge belongs to the gesture bar and IME on Android. The screen keeps the pane title `Snippets` for TalkBack and Recents. | RL §3.1, §3.11; [1Password list](https://mobbin.com/screens/d5304d9e-2e1d-4bbf-bdb0-40cdb34c6d2e?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D4 | Phone row tap copies; a trailing pencil `IconButton` opens the editor. In two-pane layouts the tap selects and the trailing button is Copy. | Product-owner decision; the visible button replaces the iOS one-time discovery of a hidden swipe. | Owner; RL §3.2; [Phantom rows](https://mobbin.com/screens/4d9778ed-2ba4-48d6-be47-e52696a05d14?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D5 | Swipe uses one committed action per direction: right = Edit, left = Pin/Unpin. Delete is never on a swipe. | Keeps the iOS safety property "Delete always needs a tap" with the native `SwipeToDismissBox` instead of a multi-button reveal. Pin is reversible, so it may commit. | inv §3.1 (15–18); RL §3.6 |
 | D6 | Long-press (and right-click, Menu key) opens a `DropdownMenu` with Copy, Edit, Pin/Unpin, Duplicate, Delete. No multi-select mode in v1. | Parity item 19 is P0; iPhone has no multi-select, and a selection mode would be new scope. | inv §3.1 (19); RL §3.6 (declined) |
 | D7 | Ordinary copy feedback: inline `Copied` state on the row for 1.5 s plus haptic. A snackbar `Copied “name”.` only on API 28–32. | Android 13+ shows the system clipboard overlay; a second confirmation is a platform anti-pattern and a "must not regress" item. | inv §12.4-6; RL §3.5; [Phantom](https://mobbin.com/screens/4d9778ed-2ba4-48d6-be47-e52696a05d14?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
-| D8 | Secure copy shows a pinned countdown row `Copied “name”. Clears in 0:58` with `Clear Now` and a draining bar, on every API level. No snackbar. | Owner: the UI must say "clears in 60 s". The row carries the one fact the system overlay does not know. | Owner; RS §3.5; [Riot code timer](https://mobbin.com/screens/9c452965-105f-49b4-8b92-53258452e72d?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
+| D8 | Secure copy shows a pinned countdown card `Copied “name”. Clears in 0:58` with `Clear Now` and a draining bar, on every API level. No snackbar. The card is neutral (`surfaceContainer`); only its glyph and bar are `secure`. | Owner: the UI must say "clears in 60 s". A copy that clears itself is the normal case, not an alarm. The card carries the one fact the system overlay does not know. | Owner; RS §3.5; [Riot code timer](https://mobbin.com/screens/9c452965-105f-49b4-8b92-53258452e72d?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D9 | Ordinary delete is immediate with an `Undo` snackbar on every window size. Secure delete confirms and has no undo. | One rule for phone and tablet; the iPad's confirm-then-⌘Z split is an iPad convention, not a safety property. | inv §4.5, Open q. 8; [1Password undo](https://mobbin.com/screens/e28306d2-8e5e-4ea4-94a5-bd0e1c3d5d5d?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D10 | Phone editor has two tabs under the top app bar, `Content` and `Details` (`SecondaryTabRow`). Tablets show one form. | Keeps the iPhone capability (reach keyword, tags and switches without scrolling past a long body) but moves the switch from the bottom edge, where it collides with the IME, to the M3 tab position. | inv §3.3 (75, 76); RL §3.8 (single form declined for compact) |
 | D11 | Autosave everywhere; back is never intercepted in the editor; no discard dialog exists. | Parity, and it lets predictive back animate without a handler. | inv §5.6; RL §3.8 |
@@ -64,7 +64,7 @@ Source keys: `inv` = inventory section or checklist number, `RL`/`RS`/`RSS` = re
 | D21 | Turning `Sync This Library` on with no provider set up opens setup (the Git screen, or the chooser when the build offers more than one provider) instead of failing. | Avoids the dead-end status "no repository is connected". | inv Open q. 23 |
 | D22 | Git setup stays one screen (form, then connected summary) with a real progress step list; decisions are dialogs; host-key trust, code entry and code display are full-screen. Failures are persistent inline problem cards, not alerts. | Follows the iOS state machine one-to-one (prompts drive retries) while meeting "typed error cards, not toasts". A multi-route wizard was declined: it would fork the flow from the reference implementation. | inv §8, §12.4-11; RSS §3.4 (wizard declined); [Tempo checks](https://mobbin.com/screens/e18d7a87-0f30-4a1f-a947-9e9e1a89cfa4?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
 | D23 | Sync halts open a Review screen (what happened, what the action does, on this device, action). The Review screen is the confirmation; its primary button carries the iOS confirmation button title. | The iOS alert body is 80–150 words; a dialog would be a wall of text. | inv §10.3 (167); RSS §3.5; [Google Photos review](https://mobbin.com/screens/a2d85742-27e6-48ff-838c-a017b6598bf9?utm_source=claude-code&utm_medium=ai-assistant&utm_source_platform=mcp) |
-| D24 | The library's sync status is a list row (first item, scrolls away). It opens a status sheet. It becomes a Review card that cannot be dismissed while the cause remains. | Parity items 163–164 plus the "three volumes" rule. | inv §10.2; RSS §3.3 |
+| D24 | The library's sync status is a list row (first item, scrolls away). It opens a status sheet. It becomes a Review card that cannot be dismissed while the cause remains. The card is neutral; its glyph carries `error` or `warning`. | Parity items 163–164 plus the "three volumes" rule. | inv §10.2; RSS §3.3 |
 | D25 | Banner strings drop the word "cloud" (`Fetching your library…`). | The default Android provider is a Git repository. | inv §10.2 |
 | D26 | Settings is a full-screen destination (list-detail on large windows), not a sheet with `Done`. | Android convention; back leaves. | inv §7.1; RSS §3.11 |
 | D27 | Settings gains one Android-only pane, `Appearance` (theme, dynamic colour), and About gains `Open-Source Notices`. | Needed for D2 and for bundled-font and SSH-library licences. | — |
@@ -112,7 +112,7 @@ Presentation kinds:
 
 ```
 library                                  screen (start)
-├─ library/more                          menu      (⋮ in the search bar)
+├─ library/more                          menu      (⋮ in the title row)
 ├─ library/tags                          sheet     LIB-FILTER
 ├─ library/sync                          sheet     sync status
 ├─ library/row-menu/{id}                 menu      LIB-ROW-MENU
@@ -195,7 +195,7 @@ Back is handled by the app only while one of these transient states is active; o
 1. An open menu, dialog or sheet: dismiss it (rules per route).
 2. A full-screen dialog that is **working** (Git step running, switch in progress, pairing submit): back is blocked; the `X` is disabled; `BackHandler(enabled = true) {}`.
 3. A secret screen before acknowledgement: back opens its "have you saved it" dialog.
-4. Library with a non-empty search query: clear the query and focus. (The IME, when visible, is closed by the system first.)
+4. Library with an open search (the field has focus or a query): close it, clear the query. The IME, when visible, is closed by the system first; a search without a query closes with it, so one back is enough there.
 5. Compact width, `editor/{id}`: pop to `library` (autosave has already written; a blank draft is discarded).
 6. Two-pane: back from `library` + editor leaves the app; the selection is not a back-stack entry.
 7. `settings/*`: pop one level; from `settings` return to `library`.
@@ -516,12 +516,13 @@ Scheme: `MotionScheme.standard()` (not expressive). Tokens named below are the M
 | Row insert / remove / reorder (delete, undo, pin) | `Modifier.animateItem()` | `fadeIn/Out` 200 ms, placement spring `defaultSpatialSpec()` |
 | Swipe background reveal | Icon scales 1.0 → 1.15 when armed | 100 ms `EasingStandard` |
 | FAB extend / collapse on scroll | `ExtendedFloatingActionButton(expanded = …)` default | default |
+| Library title row and tag row open / close | Height and fade; a scrolled list is scrolled along, so its rows stand still | `DurationMedium2`, `EasingEmphasizedDecelerate` |
 | Countdown bar | Linear, real time | 60 s linear (or the secret's lifetime) |
 | Disclosure (`Preview Placeholders`, `Details`) | `expandVertically` + fade | `DurationShort4` 200 ms |
 | Settings search-result highlight | Row container `primaryContainer` → transparent | hold 400 ms, fade 300 ms (700 ms total) |
 | Progress steps | Icon cross-fade pending → running → done | `DurationShort2` 100 ms |
 
-**Reduced motion** (`Settings.Global.ANIMATOR_DURATION_SCALE == 0f`, exposed as `LocalReducedMotion`): slides and scales become 100 ms fades or cuts; `animateItem` uses fade only; the swipe icon does not scale; the countdown bar still drains (it is information) but the row does not animate in; the `Copied` container flash is skipped (the text swap stays). Nothing loops.
+**Reduced motion** (`Settings.Global.ANIMATOR_DURATION_SCALE == 0f`, exposed as `LocalReducedMotion`): slides and scales become 100 ms fades or cuts; `animateItem` uses fade only; the swipe icon does not scale; the library title and tag rows cut; the countdown bar still drains (it is information) but the row does not animate in; the `Copied` container flash is skipped (the text swap stays). Nothing loops.
 
 ---
 
@@ -555,7 +556,7 @@ On API levels where a constant is unavailable Compose falls back to `ContextClic
 
 **Edge-to-edge** (mandatory at target 36).
 - `enableEdgeToEdge()`; every `Scaffold` uses `contentWindowInsets = WindowInsets.safeDrawing`.
-- Top bars and the search bar apply `statusBars` + `displayCutout` (horizontal) insets as padding; the bar's container colour extends under the status bar.
+- Top bars and the library's top area apply `statusBars` + `displayCutout` (horizontal) insets as padding; a bar's container colour extends under the status bar.
 - Lists scroll under the navigation bar: `contentPadding` bottom = `navigationBars` inset + the value from §7. No scrim behind gesture navigation; with three-button navigation the system's translucent scrim is kept (`isNavigationBarContrastEnforced = true`).
 - FAB, snackbar host, bottom buttons of full-screen dialogs and the countdown row apply `navigationBars` (and `ime`) insets as padding.
 - Horizontal `displayCutout` insets apply to content in landscape; list row backgrounds extend to the edge, their content does not.
@@ -563,7 +564,7 @@ On API levels where a constant is unavailable Compose falls back to `ContextClic
 
 **IME.**
 - `android:windowSoftInputMode="adjustResize"`; containers that scroll use `imePadding()`; a focused field is brought into view (`BringIntoViewRequester`) with 16 dp clearance.
-- No keyboard on cold start. The search field takes focus only on tap, Ctrl+F, or the `Search` launcher shortcut.
+- A fresh start from the launcher gives the search field the focus and shows the keyboard (`screens-library-editor.md` §2.11). Otherwise the field takes focus only on tap, Ctrl+F, or the `Search` launcher shortcut.
 - IME actions: search field `Search` (hides the keyboard, keeps the query); Name `Next` (→ body); Keyword `Next` (→ Tags); Tags `Done`; single-field dialogs `Done` = primary action; Git form `Next` through visible fields, `Go` on the last one (= `Connect`).
 - Keyboard options by field are listed in `components.md` §11.
 - FAB hides while the IME is visible. Snackbars sit above the IME.
@@ -580,7 +581,7 @@ On API levels where a constant is unavailable Compose falls back to `ContextClic
 - Status lines that change while the user waits are polite live regions; errors are assertive.
 - Icon-only buttons have a content description equal to their tooltip (`TooltipBox` + `PlainTooltip`, shown on long-press and hover).
 - Decorative icons have `contentDescription = null`.
-- Traversal order follows reading order; in the library: search bar, filter row, countdown row, sync row, list, FAB.
+- Traversal order follows reading order; in the library: title row, search bar, tags, countdown card, sync row, list, FAB.
 
 ---
 

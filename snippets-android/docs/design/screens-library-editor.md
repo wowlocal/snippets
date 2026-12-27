@@ -15,11 +15,12 @@ Purpose: find an entry and copy it with one tap; reach everything else.
 ```
 ┌────────────────────────────────────────────────┐
 │ status bar (transparent)                       │
+│ Snippets                                 [⋮]   │  title row (C§4.1), scrolls away     library.title
 │ ┌────────────────────────────────────────────┐ │
-│ │ [search] Search snippets            [⋮]    │ │  LibrarySearchBar (C§4.1)            library.search
+│ │ [search] Search snippets            [≡•]   │ │  LibrarySearchBar (C§4.1)            library.search
 │ └────────────────────────────────────────────┘ │
-│ [≡] (• work 12) (• links 7) (• personal 5) →   │  TagFilterRow (C§3.2), only with tags library.filter
-│ ┌ countdown row, only after a secure copy ───┐ │  C§10                                 countdown.row
+│ (work 12) (links 7) (personal 5) →             │  TagFilterRow (C§3.2), on demand     library.tag-chip.*
+│ ┌ countdown card, only after a secure copy ──┐ │  C§10                                 countdown.row
 │ ├────────────────────────────────────────────┤ │  ── everything below scrolls ──
 │ [cloud_done] Synced at 9:04 PM                 │  SyncStatusRow / Review card (C§7)   library.sync-row
 │ Pinned                                         │  header (C§5)                        library.header.pinned
@@ -39,16 +40,18 @@ Purpose: find an entry and copy it with one tap; reach everything else.
 ```
 
 - Root: `Scaffold` (snackbar host, FAB) → `PullToRefreshBox` → `LazyColumn` (`library.list`). Pane title `Snippets`.
-- Medium width: search bar, filter row and list are centred at max width 640 dp.
+- Search open: the title row is gone, the search glyph is a back arrow, the tags are out. Search closed with a filter on: only the active tags and `Clear`.
+- Window lower than 480 dp: no title row, `⋮` at the end of the search bar.
+- Medium width: title, search bar, tags and list are centred at max width 640 dp.
 
 ### 1.2 Two-pane layout (expanded and larger)
 
 ```
 ┌──────────────────────────────┬──────────────────────────────────────────────────────┐
-│ ┌──────────────────────────┐ │  Project brief                          [copy] [⋮]   │
-│ │ [search] Search snippets⋮│ │ ──────────────────────────────────────────────────── │
-│ └──────────────────────────┘ │  (editor form, §6.9)                                 │
-│ [≡] (work 12) (links 7) →    │                                                      │
+│ Snippets                 [⋮] │  Project brief                          [copy] [⋮]   │
+│ ┌──────────────────────────┐ │ ──────────────────────────────────────────────────── │
+│ │ [search] Search snipp…[≡]│ │  (editor form, §6.9)                                 │
+│ └──────────────────────────┘ │                                                      │
 │ [cloud_done] Synced at 9:04  │                                                      │
 │ Pinned                       │                                                      │
 │ ╭──────────────────────────╮ │                                                      │
@@ -129,7 +132,7 @@ Disabled entries can be copied. An entry that no longer exists when the action r
 | Filters, no match | `filter_list` | `No Snippets Match` | `Clear a tag filter to see more snippets.` | `Clear Filters` | shown |
 | Loading (store not ready, < 300 ms typical) | — | — | Nothing is drawn for the first 300 ms; after that a centred 24 dp spinner with description `Loading library` | — | hidden |
 
-`%s` provider names: `Git`, `iCloud`, `Snippets Cloud`. `Clear Filters` announces `Tag filters cleared`. The search bar, filter row and (when applicable) the sync row stay visible above every empty state except first run with sync off, where only the search bar shows.
+`%s` provider names: `Git`, `iCloud`, `Snippets Cloud`. `Clear Filters` announces `Tag filters cleared`. The title row, search bar, tags on demand and (when applicable) the sync row stay visible above every empty state except first run with sync off, where only title and search bar show, without the filter button.
 
 ### 2.5 Gestures and input
 
@@ -141,7 +144,7 @@ Disabled entries can be copied. An entry that no longer exists when the action r
 | Swipe left | Pin / Unpin (C§1.4) | — |
 | Long-press, right-click | Row menu (§4) | Row menu (§4) |
 | Pull down from the top | §2.8 | §2.8 (list pane) |
-| Scroll | Closes a row mid-swipe; dismisses the IME (`imeNestedScroll` off; `keyboardController.hide()` on drag start) | Same |
+| Scroll | Closes a row mid-swipe; a drag dismisses the IME (`imeNestedScroll` off; `keyboardController.hide()` on drag start) and closes a search without a query; the title row leaves and comes back (C§4.1) | Same |
 | Tap sync row / card | `library/sync` sheet / card action | Same |
 
 No multi-select and no drag reordering.
@@ -190,7 +193,7 @@ Glyphs: C§7.1. Background sync changes update the row silently: no snackbar, no
 
 ### 2.9 Accessibility
 
-- Traversal: search field, More, filter button, chips, countdown row, sync row or card, `Pinned` heading, rows, footer, FAB.
+- Traversal: title, More, search field, filter button, chips, countdown card, sync row or card, `Pinned` heading, rows, footer, FAB.
 - Rows: C§1.5. Sync row and card: C§7.2, C§7.3.
 - The list announces result changes after typing stops for 1 s: `%d results` *(Android)* (polite).
 - Empty-state title is a heading and receives focus when a search yields nothing while TalkBack is on.
@@ -198,25 +201,36 @@ Glyphs: C§7.1. Background sync changes update the row silently: no snackbar, no
 
 ### 2.10 Test tags
 
-`library.screen`, `library.search`, `library.search.clear`, `library.search.back`, `library.more`, `library.filter`, `library.filter.badge`, `library.tag-chip.<foldedTag>`, `library.list`, `library.header.pinned`, `library.row.<id>` (+ parts, C§1.6), `library.count`, `library.fab`, `library.sync-row`, `library.sync-card` (+ `.title`, `.text`, `.action`), `library.empty` (+ `.title`, `.message`, `.action`, `.action-2`, `.action-3`, `.note`), `library.loading`, `library.refresh` (pull indicator), `countdown.*`, `editor.empty` (two-pane placeholder).
+`library.screen`, `library.title`, `library.search`, `library.search.clear`, `library.search.back`, `library.more`, `library.filter`, `library.filter.badge`, `library.filter.clear`, `library.tag-chip.<foldedTag>`, `library.list`, `library.header.pinned`, `library.row.<id>` (+ parts, C§1.6), `library.count`, `library.fab`, `library.sync-row`, `library.sync-card` (+ `.title`, `.text`, `.action`), `library.empty` (+ `.title`, `.message`, `.action`, `.action-2`, `.action-3`, `.note`), `library.loading`, `library.refresh` (pull indicator), `countdown.*`, `editor.empty` (two-pane placeholder).
+
+### 2.11 Focus at launch
+
+A fresh start of the main activity from the launcher opens the search: the field has the focus and the keyboard is up, in one pane and in two. The first frame with rows already shows the open search, so nothing moves when the keyboard comes. `LaunchSearch` is the one chance for it. It waits for the rows and for the focus of the window, not for a time, and it is over for good as soon as something else comes first.
+
+| Not after | Because |
+|---|---|
+| Rotation, process restoration | The activity has a saved state |
+| The editor, Settings, another app, the launcher icon while the app is open | The chance was used or dropped (`onStop`, the library leaving the screen) |
+| A link, a share, a launcher shortcut, Insert Snippet | Not `ACTION_MAIN` with `CATEGORY_LAUNCHER` |
+| A dialog, a full-screen dialog or another screen on top | They report themselves (`LocalDialogShown`). One that comes later takes the window's focus, and the search closes |
+| Touch exploration on | Focus moving by itself takes the user away from what is being read |
+| An empty or unreadable library | There is nothing to search; the first steps are what the screen is for |
+
+With the keyboard up the library works as ever: the first tap on a row copies. A search without a query closes when its keyboard does (back), when the list is dragged, when the window loses the focus, and in two panes when a snippet is chosen.
 
 ---
 
 ## 3. LIB-MORE — `library/more`
 
-`DropdownMenu` anchored to the search bar's `⋮`.
+`DropdownMenu` anchored to `⋮`. Short, without dividers: what Settings has is one item that leads there.
 
 | # | Item | Icon | Tag | Action |
 |---|---|---|---|---|
 | 1 | `New from Clipboard` | `content_paste` | `menu.item.new-from-clipboard` | §2.2 |
-| — | divider | | | |
-| 2 | `Import` | `file_open` | `menu.item.import` | Import flow (`screens-settings-data.md` §8) |
-| 3 | `Export for Sharing` | `file_save` | `menu.item.export` | Export flow (§9 there) |
-| 4 | `Encrypted Backup` | `enhanced_encryption` | `menu.item.backup` | Backup flow (§10 there) |
-| — | divider | | | |
-| 5 | Sync action (below) | `sync` | `menu.item.sync` | below |
-| 6 | `Keyboard Shortcuts` (only while a hardware keyboard is attached) | `keyboard` | `menu.item.shortcuts` | `Activity.requestShowKeyboardShortcuts()` |
-| 7 | `Settings` | `settings` | `menu.item.settings` | `settings` |
+| 2 | `Import and Export` | `file_open` | `menu.item.import-export` | `settings/backup`: `Import`, `Export for Sharing`, `Encrypted Backup` (`screens-settings-data.md` §8 to §10) |
+| 3 | Sync action (below) | `sync` | `menu.item.sync` | below |
+| 4 | `Keyboard Shortcuts` (only while a hardware keyboard is attached) | `keyboard` | `menu.item.shortcuts` | `Activity.requestShowKeyboardShortcuts()` |
+| 5 | `Settings` | `settings` | `menu.item.settings` | `settings` |
 
 Sync action by state, first match:
 
@@ -228,7 +242,7 @@ Sync action by state, first match:
 | Sync off, provider set up | `Turn On %s Sync` | `dialog/switch`, "sync currently off" variant (`screens-settings-data.md` §5); after confirming, snackbar `Connecting to %s…` |
 | Sync off, nothing set up | `Set Up Sync` | `settings/sync` |
 
-While the library is quarantined, items 3 and 4 stay available; `Encrypted Backup` then fails with the quarantine message (`screens-settings-data.md` §11).
+While the library is quarantined, item 2 stays available; `Encrypted Backup` then fails with the quarantine message (`screens-settings-data.md` §11).
 
 ---
 
@@ -546,7 +560,7 @@ Shortcuts are active on every window size when a hardware keyboard is attached. 
 
 Not ported: `Toggle Sidebar` (panes are fixed), `Toggle Shortcuts` and the ⌥ "all shortcuts" footer (the system helper replaces the panel), and the two informational rows (`Expand a Snippet`, `Insert a Placeholder`), which describe the Mac.
 
-Focus visuals: `DESIGN.md` §4 and C§1.3. Initial focus on a hardware-keyboard launch is the first row.
+Focus visuals: `DESIGN.md` §4 and C§1.3. Initial focus with a hardware keyboard is the first row, except after a start from the launcher: then it is the search field (§2.11), and ↓ or Tab leads to the list.
 
 ---
 
@@ -554,7 +568,6 @@ Focus visuals: `DESIGN.md` §4 and C§1.3. Initial focus on a hardware-keyboard 
 
 | iOS string | Android string | Why |
 |---|---|---|
-| Large title `Snippets` | Pane title `Snippets` (not drawn) | D3: the search bar is the top bar |
 | `Bring Your Library to iPhone` / `Connect \(providerName) to fetch the library from your other devices.` / button `Connect \(providerName)` | `Your Library Is Empty` / `Create a snippet, import a library, or set up sync to fetch the library from your other devices.` / `New Snippet`, `Import…`, `Set Up Sync` | No default provider on Android; names no device model; local-first first run (D38) |
 | `Secure · \keyword` | token `\keyword` + `Secure snippet` | The keyword is drawn as a token on every row; one fixed preview for secure entries |
 | `Tip: swipe right to edit. Swipe left to pin or delete.` | `Tip: swipe right to edit, swipe left to pin. Touch and hold for more.` | D5: delete is not a swipe action |

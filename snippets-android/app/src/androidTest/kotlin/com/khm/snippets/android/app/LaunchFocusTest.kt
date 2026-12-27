@@ -5,12 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -120,7 +118,7 @@ class LaunchFocusTest {
                 scenario.waitForTheSearch()
                 rule.onNodeWithTag(TestTags.LIBRARY_SEARCH_BACK).assertIsDisplayed()
                 rule.onNodeWithTag(TestTags.LIBRARY_TAG_ROW).assertIsDisplayed()
-                rule.onAllNodesWithTag(TestTags.LIBRARY_TITLE).assertCountEquals(0)
+                assertFalse(rule.showsLibraryTitle())
             }
         }
     }
@@ -162,7 +160,7 @@ class LaunchFocusTest {
             scenario.waitForTheSearch()
             back()
             scenario.waitUntilTheSearchIsClosed()
-            waitFor(TestTags.LIBRARY_TITLE)
+            rule.waitUntil("the title is back", TIMEOUT) { rule.showsLibraryTitle() }
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
             scenario.assertNoSearchComes()
             back()
