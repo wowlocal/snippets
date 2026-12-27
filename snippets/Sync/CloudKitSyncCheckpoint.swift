@@ -644,8 +644,20 @@ nonisolated final class CloudKitSyncCheckpointStore: @unchecked Sendable {
             let retained = checkpoint.generations.filter { $0.sequence > sequence }
             guard retained != checkpoint.generations else { return }
             checkpoint.generations = retained
+            orderAfterEarlierWrites()
             try write(checkpoint)
         }
+    }
+
+    /// Core's library and base were written with fsync, which hands them to the drive but
+    /// does not stop it from storing a later write first. A power failure must not keep
+    /// the emptied inbox and lose the base that made it safe to empty. Best effort: a
+    /// volume without barriers behaves as before.
+    private func orderAfterEarlierWrites() {
+        let descriptor = Darwin.open(url.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return }
+        defer { Darwin.close(descriptor) }
+        _ = fcntl(descriptor, F_BARRIERFSYNC)
     }
 
     /// Removes records which a submit answer made obsolete. The generations themselves

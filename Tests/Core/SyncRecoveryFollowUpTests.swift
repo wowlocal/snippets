@@ -70,6 +70,8 @@ struct SyncRecoveryFollowUpTests {
             if withhold { throw CancellationError() }
             return submission
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     @MainActor private struct Device {

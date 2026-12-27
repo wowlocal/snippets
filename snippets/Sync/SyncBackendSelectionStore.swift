@@ -524,7 +524,7 @@ final class SyncBackendSelectionStore {
     private(set) var providerSelectionFailure: Failure?
 
     init(
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = .librarySync,
         keychain: KeychainSecretStore? = nil,
         cloudKeys: SnippetsCloudKeyStore? = nil,
         bootstrapSecrets: KeychainSecretStore? = nil,

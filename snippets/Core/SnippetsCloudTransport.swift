@@ -668,6 +668,9 @@ actor SnippetsCloudTransport: SyncTransport {
             return SyncTransportFailure.rejected(.permanent(detail: code))
         }
     }
+
+    /// Buffers nothing: the cursor in Core's base is all there is.
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 private nonisolated final class SnippetsCloudNoRedirectDelegate:

@@ -2137,6 +2137,8 @@ private nonisolated final class RekeyRecoveryTransport: SyncTransport, @unchecke
                 cursor: SyncCursor("cursor-\(sequence)"))
         }
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 @MainActor
@@ -2353,6 +2355,8 @@ private nonisolated final class RapidReenableCloudKitTransport:
         }
         if shouldRetire { probe?.engineStopped() }
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 private nonisolated final class LocalFullResyncDriverFactoryProbe: @unchecked Sendable {
@@ -2552,6 +2556,8 @@ nonisolated final class SyncLifecycleTransport: SyncTransport, @unchecked Sendab
         lock.withLock { submitAttemptCount += 1 }
         throw SyncTransportFailure.unreachable(detail: "lifecycle test transport is inert")
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 /// Completes every round: nothing to fetch, every record accepted. Declares `pacing`,
@@ -2588,6 +2594,8 @@ nonisolated final class PacingTestTransport: SyncTransport, @unchecked Sendable 
             },
             cursor: cursor)
     }
+
+    func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
 }
 
 @MainActor

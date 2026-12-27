@@ -62,6 +62,7 @@
 		28A20000000000000000001D /* SecurePlaintextLease.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A10000000000000000001D /* SecurePlaintextLease.swift */; };
 		28A20000000000000000001E /* VaultSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A10000000000000000001E /* VaultSession.swift */; };
 		28A20000000000000000001F /* KeychainSecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A10000000000000000001F /* KeychainSecretStore.swift */; };
+		28A2000000000000000000B5 /* TestCopyIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A1000000000000000000B5 /* TestCopyIsolation.swift */; };
 		28A200000000000000000020 /* VaultIdentityStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A100000000000000000020 /* VaultIdentityStore.swift */; };
 		28A200000000000000000021 /* SecureSnippetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A100000000000000000021 /* SecureSnippetStore.swift */; };
 		28A200000000000000000022 /* CloudKitErrorMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A100000000000000000022 /* CloudKitErrorMapping.swift */; };
@@ -215,6 +216,7 @@
 		28A10000000000000000001D /* SecurePlaintextLease.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SecurePlaintextLease.swift; path = snippets/Vault/SecurePlaintextLease.swift; sourceTree = SOURCE_ROOT; };
 		28A10000000000000000001E /* VaultSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VaultSession.swift; path = snippets/Vault/VaultSession.swift; sourceTree = SOURCE_ROOT; };
 		28A10000000000000000001F /* KeychainSecretStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KeychainSecretStore.swift; path = snippets/Vault/KeychainSecretStore.swift; sourceTree = SOURCE_ROOT; };
+		28A1000000000000000000B5 /* TestCopyIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TestCopyIsolation.swift; path = snippets/Vault/TestCopyIsolation.swift; sourceTree = SOURCE_ROOT; };
 		28A100000000000000000020 /* VaultIdentityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VaultIdentityStore.swift; path = snippets/Vault/VaultIdentityStore.swift; sourceTree = SOURCE_ROOT; };
 		28A100000000000000000021 /* SecureSnippetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SecureSnippetStore.swift; path = snippets/Vault/SecureSnippetStore.swift; sourceTree = SOURCE_ROOT; };
 		28A100000000000000000022 /* CloudKitErrorMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CloudKitErrorMapping.swift; path = snippets/Sync/CloudKitErrorMapping.swift; sourceTree = SOURCE_ROOT; };
@@ -477,6 +479,7 @@
 				28A10000000000000000001D /* SecurePlaintextLease.swift */,
 				28A10000000000000000001E /* VaultSession.swift */,
 				28A10000000000000000001F /* KeychainSecretStore.swift */,
+				28A1000000000000000000B5 /* TestCopyIsolation.swift */,
 				28A100000000000000000020 /* VaultIdentityStore.swift */,
 				28A100000000000000000021 /* SecureSnippetStore.swift */,
 				28A100000000000000000022 /* CloudKitErrorMapping.swift */,
@@ -842,6 +845,7 @@
 				28A20000000000000000001D /* SecurePlaintextLease.swift in Sources */,
 				28A20000000000000000001E /* VaultSession.swift in Sources */,
 				28A20000000000000000001F /* KeychainSecretStore.swift in Sources */,
+				28A2000000000000000000B5 /* TestCopyIsolation.swift in Sources */,
 				28A200000000000000000020 /* VaultIdentityStore.swift in Sources */,
 				28A200000000000000000021 /* SecureSnippetStore.swift in Sources */,
 				28A200000000000000000022 /* CloudKitErrorMapping.swift in Sources */,

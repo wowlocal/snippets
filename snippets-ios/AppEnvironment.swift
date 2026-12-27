@@ -96,6 +96,8 @@ final class AppEnvironment {
             setenv(SnippetStorageLocations.rootOverrideEnvironmentKey, root.path, 1)
             SyncCoordinator.runtimeEnabledOverride = false
         }
+        // Only now is the folder known, and nothing has opened the keychain yet.
+        _ = TestCopyIsolation.current
         #endif
         diagnostics = DiagnosticsService.shared
         store = SnippetStore(configuration: .iOS)
@@ -130,7 +132,7 @@ final class AppEnvironment {
             suite.removePersistentDomain(forName: "SnippetsUITestSelection")
             selectionDefaults = suite
         } else {
-            selectionDefaults = .standard
+            selectionDefaults = .librarySync
         }
         // The device's SSH key and trusted host keys; UI fixtures keep both disposable.
         let sshIdentity = isUITestReset

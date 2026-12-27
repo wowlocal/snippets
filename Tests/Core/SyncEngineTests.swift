@@ -474,6 +474,8 @@ struct SyncEngineTests {
             func submit(_ records: [WireRecord], at cursor: SyncCursor?) async throws -> SyncSubmission {
                 try await inner.submit(records, at: cursor)
             }
+
+            func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
         }
 
         let dir = FileManager.default.temporaryDirectory
@@ -1896,6 +1898,8 @@ struct SyncEngineTests {
             ) async throws -> SyncSubmission {
                 throw SyncTransportFailure.pushUnsupported
             }
+
+            func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
         }
 
         let dir = FileManager.default.temporaryDirectory
@@ -1981,6 +1985,8 @@ struct SyncEngineTests {
             ) async throws -> SyncSubmission {
                 throw SyncTransportFailure.pushUnsupported
             }
+
+            func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
         }
 
         let dir = FileManager.default.temporaryDirectory
@@ -2042,6 +2048,8 @@ struct SyncEngineTests {
             submission.results.reverse()
             return submission
         }
+
+        func acknowledgeFetched(through cursor: SyncCursor?) async throws {}
     }
 
     /// The engine must pair each outcome with the record it belongs to.
