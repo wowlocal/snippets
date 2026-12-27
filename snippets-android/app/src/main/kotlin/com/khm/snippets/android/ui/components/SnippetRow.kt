@@ -412,15 +412,14 @@ private fun RowFirstLine(
         if (hasPin) {
             Spacer(Modifier.width(Dimens.rowGlyphLeading - Dimens.rowGlyphGap))
             Glyph(
-                    icon = SnippetsIcon.PushPinFilled,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = Dimens.rowGlyphGap)
-                        .testTag(rowTag + TestTags.Row.GLYPH_PINNED),
-                    tint = colors.primary,
-                    size = Dimens.iconStatus,
-                )
-            }
+                icon = SnippetsIcon.PushPinFilled,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(start = Dimens.rowGlyphGap)
+                    .testTag(rowTag + TestTags.Row.GLYPH_PINNED),
+                tint = colors.primary,
+                size = Dimens.iconStatus,
+            )
         }
         if (row.time.isNotEmpty()) Text(
             text = row.time,

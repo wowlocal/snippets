@@ -52,7 +52,10 @@ class AdaptiveAndStateTest {
         app.clearClipboard()
         // Only the selected row has the button.
         rule.onAllNodesWithTag(AppHarness.rowTag(Demo.QUICK_REPLY) + TestTags.Row.COPY, useUnmergedTree = true).assertCountEquals(0)
-        rule.onNodeWithTag(AppHarness.rowTag(Demo.MEETING_ROOM) + TestTags.Row.COPY, useUnmergedTree = true).performClick()
+        app.row(Demo.MEETING_ROOM).performClick()
+        val copy = AppHarness.rowTag(Demo.MEETING_ROOM) + TestTags.Row.COPY
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag(copy, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag(copy, useUnmergedTree = true).performClick()
         rule.waitUntil(15_000) { app.clipboardText() == "https://meet.example.com/design-review" }
     }
 
