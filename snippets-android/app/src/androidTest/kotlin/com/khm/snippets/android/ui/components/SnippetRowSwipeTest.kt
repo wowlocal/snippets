@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
@@ -108,10 +109,13 @@ class SnippetRowSwipeTest {
     @Test
     fun aRowOnItsWayBackCanBeTakenAgain() {
         setRow()
+        val y = row.fetchSemanticsNode().boundsInRoot.center.y
         rule.mainClock.autoAdvance = false
         row.performTouchInput { swipeLeft() }
         repeat(2) { rule.mainClock.advanceTimeByFrame() }
-        row.performTouchInput { swipeRight() }
+        assertTrue("still away", row.fetchSemanticsNode().positionInRoot.x < -50f)
+        // On the screen: the row itself has partly left it.
+        rule.onRoot().performTouchInput { swipe(start = Offset(width * 0.1f, y), end = Offset(width * 0.9f, y), durationMillis = 200) }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals(listOf(SnippetRowAction.TogglePin, SnippetRowAction.Edit), actions)
