@@ -224,6 +224,13 @@ Orchestrator's running plan. Updated as waves finish.
 - Engine: a review writes the journal and then empties the base. If the process dies in between, the repeated
   review forgets a version that was seen but not yet in the base (`Entry.seen`), and takes the older one for
   the ancestor. That can make a needless copy, or bring back a snippet that was deleted. No text is lost.
+- Engine, long simulations: a deletion comes back in `twoDevicesThroughResets` seeds 807235 and 832477,
+  `threeDevicesWithAVault` seed 814811 and `twoDevicesBesideAnAppThatBringsConflictsBack` seed 827925. The
+  causes are not known yet; in some an edit on another device may have won, which would be right.
+- Comparisons with Swift, one case each. `journal-differential` seed 271228: after a review Swift gives a
+  conflict copy a new version and Kotlin keeps the one in the library. `projection-interop` seed 271228,
+  engine script 89: Swift has sent a rename of a conflict copy when the round ends, in Kotlin it still
+  waits. The same seed, projection: a date in the year 5,800,000 is written differently.
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
