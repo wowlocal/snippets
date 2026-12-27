@@ -1,6 +1,7 @@
 package com.khm.snippets.core.sync.journal
 
 import com.khm.snippets.core.merge.ConflictCopies
+import com.khm.snippets.core.merge.EnvelopeMerge
 import com.khm.snippets.core.merge.MergeFailure
 import com.khm.snippets.core.sync.base.SyncBase
 import com.khm.snippets.core.sync.journal.SyncJournal.ConflictRequirement
@@ -47,7 +48,10 @@ internal fun JournalDraft.resetWithinLibrary(
         // A reset that is repeated after a crash finds an empty base, and the facts here.
         val agreed = confirmed.envelope(id)
         val known = arrived(arriving, current[id]) ?: before[id]?.knownVersion(agreed) ?: agreed ?: before[id]?.preReviewMergeAncestor
-        val offered = offers[id] ?: before[id]?.preReviewOffer
+        // Nor may an earlier review's offer go before the base has the record. What went out since then with
+        // the body both knew says nothing new.
+        val earlier = before[id]?.preReviewOffer?.takeIf { agreed == null }
+        val offered = offers[id]?.takeUnless { earlier != null && known != null && EnvelopeMerge.haveSameBody(it, known) } ?: earlier
         entry.withReview(
             ancestor = current[id], known = true,
             preReviewMergeAncestor = known.takeIf { isRemoteCurrent }, preReviewOffer = if (isRemoteCurrent) offered else known ?: offered,

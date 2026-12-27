@@ -62,14 +62,17 @@ class UndoneDeletionTest {
             repeat(2) { assertIdle(peer.engine(2).sync()) }
         }
 
-        suspend fun review() {
+        /** @param times how often the transport's checkpoint is found damaged, each time after the round has sent something. */
+        suspend fun review(times: Int = 1) {
             var engine = device.relaunched(2)
             when (review) {
                 Review.OF_THE_TRANSPORT -> {
                     connection.beforeFetch = { throw SyncTransportFailure.CheckpointUnreadable("damaged") }
-                    assertHalted(engine.sync(bypassingBackoff = true), HaltReason.CHECKPOINT_UNREADABLE)
+                    repeat(times) {
+                        assertHalted(engine.sync(bypassingBackoff = true), HaltReason.CHECKPOINT_UNREADABLE)
+                        engine.performRecovery(engine.recoveryAction!!)
+                    }
                     connection.beforeFetch = {}
-                    engine.performRecovery(engine.recoveryAction!!)
                 }
                 // `CheckpointRepair`.
                 Review.OF_THE_FILES, Review.WITHOUT_A_BASE -> {
@@ -105,6 +108,14 @@ class UndoneDeletionTest {
         deleteAndUndo()
         peerWrites("theirs")
         review()
+        assertEnd("mine", "theirs")
+    }
+
+    /** The restored text goes out itself after the first review, and that does not hide the deletion. */
+    @Test fun alsoWhenTheCheckpointIsDamagedAgain() = afterEachReview(listOf(Review.OF_THE_TRANSPORT)) {
+        deleteAndUndo()
+        peerWrites("theirs")
+        review(times = 3)
         assertEnd("mine", "theirs")
     }
 

@@ -43,6 +43,31 @@ class UnansweredOfferReviewTest {
         assertEquals(edited, after.mergeAncestor(theirs(edited.id), SyncBase.EMPTY, local = conflict.source))
     }
 
+    /** The version that was taken back is offered itself after a review. That says nothing new, and the first offer still counts. */
+    @Test fun anotherReviewAfterTheTextWasOfferedAgain() {
+        val id = conflict.ancestor.id
+        val typed = MergeFixtures.plainEnvelope(id, 400, DEVICE_B, "typed")
+        val base = baseOf(conflict.ancestor)
+        val once = SyncJournal.EMPTY.reconcile(libraryOf(typed), base, DEVICE_B, time(1.0)).markOffered(listOf(typed), base)
+            .reviewed(base, conflict.ancestor)
+        val again = once.markOffered(once.pending(SyncBase.EMPTY))
+        assertEquals("ancestor", bodyOf(again.entry(id)?.offered?.envelope))
+        assertEquals(typed, again.reviewed(SyncBase.EMPTY, conflict.ancestor).mergeAncestor(theirs(id), SyncBase.EMPTY, local = conflict.ancestor))
+    }
+
+    /** Once the base has a version of the record again, an offer from before that is settled. */
+    @Test fun anOfferDoesNotOutliveWhatTheBackendConfirmed() {
+        val id = conflict.ancestor.id
+        val typed = MergeFixtures.plainEnvelope(id, 400, DEVICE_B, "typed")
+        val base = baseOf(conflict.ancestor)
+        val once = SyncJournal.EMPTY.reconcile(libraryOf(typed), base, DEVICE_B, time(1.0)).markOffered(listOf(typed), base)
+            .reviewed(base, conflict.ancestor)
+        val confirmed = SyncBase.EMPTY.recordingConfirmed(MergeFixtures.plainEnvelope(id, 500, DEVICE_A, "agreed"), version("5"))
+        val pinned = MergeFixtures.plainEnvelope(id, 600, DEVICE_B, "agreed", isPinned = true)
+        val again = once.reject(listOf(id)).reconcile(libraryOf(pinned), confirmed, DEVICE_B, time(2.0)).reviewed(confirmed, pinned)
+        assertEquals(confirmed.envelope(id), again.mergeAncestor(theirs(id), SyncBase.EMPTY, local = pinned))
+    }
+
     /** A second review, or the first one repeated after a crash, finds the offer where the first one left it. */
     @Test fun aReviewThatIsRepeated() {
         val id = conflict.ancestor.id
