@@ -76,11 +76,11 @@ internal class OwedCopies(private val context: EngineContext) {
     /**
      * Whether the copy [id] never got into the library. One that this journal has seen there was
      * deleted by the user, also when the receipt is of another seal: after a change of the provider
-     * the copy is sealed anew. (Swift installs it again.) An incomplete library proves nothing.
+     * the copy is sealed anew. (Swift installs it again.) What a recovered library lacks is
+     * marked in the journal as not seen, and comes back after the recovery.
      */
     private fun isMissing(id: UUID, reading: SyncLibrarySnapshot): Boolean =
-        reading.primaryState(id) == PrimaryState.Absent &&
-            (context.base.requiresNonDestructiveLibraryMerge || !context.journal.hasSeenCopyInLibrary(id))
+        reading.primaryState(id) == PrimaryState.Absent && !context.journal.hasSeenCopyInLibrary(id)
 
     /** The same for ordinary copies the backend will not bring back. */
     private suspend fun installPlain(): ApplyOutcome {

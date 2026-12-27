@@ -170,6 +170,28 @@ class RecoveredLibraryTest {
         }
     }
 
+    /**
+     * The same for the copy of a sealed losing version that is not online yet. The journal has seen it in the
+     * library, so that its absence would be a deletion in any other round.
+     */
+    @Test fun theSealedCopyTheRecoveredLibraryLacksIsNotDeleted() = engineTest {
+        val world = NestedCopyWorld(this, MakeUserDevice.OVER_FILES)
+        world.conflict()
+        val device = world.sender as SimpleFileDevice
+        assertTrue(device.journal.hasSeenCopyInLibrary(world.copy))
+        val vault = device.library.files.vault!!
+        device.library.open(
+            device.library.files.copy(vault = vault.copy(records = vault.records.filter { it.id != world.copy })), device.library.sidecar!!,
+        )
+        assertEquals(setOf("third", "other"), texts(device))
+        device.marker.write()
+        device.halt = Halt(HaltReason.LOCAL_LIBRARY_QUARANTINED, testDetail, 1.0, RecoveryContext.LocalLibraryQuarantine)
+        world.backend.submitsLeft = Int.MAX_VALUE
+        world.engine = device.relaunched(4)
+        assertHalted(world.engine.sync(), HaltReason.LOCAL_LIBRARY_QUARANTINED)
+        world.assertEnd("second", "third", "other")
+    }
+
     /** Once it is there again, a copy that goes is a deletion like any other. */
     @Test fun aConflictCopyThatCameBackCanBeDeleted() = engineTest {
         val backend = InMemoryTransport()
