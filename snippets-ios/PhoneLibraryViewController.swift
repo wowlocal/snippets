@@ -44,6 +44,7 @@ final class PhoneLibraryViewController: UIViewController {
     private let toastPresenter = AppToastPresenter()
     private lazy var copyFeedbackGenerator = UIImpactFeedbackGenerator(style: .soft)
     private var filterItem: UIBarButtonItem?
+    private lazy var moreItem = makeMoreItem()
     private var activeTagKeys = Set<String>()
     private var sections: [Section] = []
     private var syncObservation: UUID?
@@ -73,7 +74,7 @@ final class PhoneLibraryViewController: UIViewController {
         navigationController?.navigationBar.prefersLargeTitles = true
 
         configureSearch()
-        configureNavigationMenu()
+        updateSearchBarItems(isSearching: false)
         configureTable()
         configureEmptyView()
         configureToolbar()
@@ -211,8 +212,16 @@ final class PhoneLibraryViewController: UIViewController {
         searchController.searchBar.searchTextField.becomeFirstResponder()
     }
 
+    /// Search leaves the title, More and the rows where they are. Only a phone on its
+    /// side gives the bar's height to the rows, or the keyboard would leave none.
+    private func updateSearchBarVisibility() {
+        searchController.hidesNavigationBarDuringPresentation =
+            traitCollection.verticalSizeClass == .compact
+    }
+
     private func configureSearch() {
         searchController.searchResultsUpdater = self
+        searchController.delegate = self
         searchController.obscuresBackgroundDuringPresentation = false
         searchController.searchBar.placeholder = "Search snippets"
         searchController.searchBar.accessibilityIdentifier = "phone-snippet-search"
@@ -223,12 +232,16 @@ final class PhoneLibraryViewController: UIViewController {
         navigationItem.hidesSearchBarWhenScrolling = true
         navigationItem.preferredSearchBarPlacement = .integrated
         definesPresentationContext = true
+        updateSearchBarVisibility()
+        registerForTraitChanges([UITraitVerticalSizeClass.self]) { (library: Self, _) in
+            library.updateSearchBarVisibility()
+        }
     }
 
     /// UIKit owns this item's place in the bar through scrolling, search, rotation and
     /// navigation. It is installed once: the menu asks for its elements when it opens,
     /// so a sync state change never replaces the button or a menu that is on screen.
-    private func configureNavigationMenu() {
+    private func makeMoreItem() -> UIBarButtonItem {
         let more = UIBarButtonItem(
             image: UIImage(systemName: "ellipsis"),
             menu: UIMenu(children: [
@@ -239,7 +252,7 @@ final class PhoneLibraryViewController: UIViewController {
         )
         more.accessibilityIdentifier = "phone-library-more"
         more.accessibilityLabel = "More"
-        navigationItem.rightBarButtonItem = more
+        return more
     }
 
     func navigationMenuElements() -> [UIMenuElement] {
@@ -324,13 +337,7 @@ final class PhoneLibraryViewController: UIViewController {
         let filter = UIBarButtonItem(customView: filterButton)
         filterItem = filter
 
-        let add = UIBarButtonItem(
-            image: UIImage(systemName: "plus"),
-            primaryAction: UIAction { [weak self] _ in
-                guard let self else { return }
-                self.delegate?.phoneLibraryRequestedNewSnippet(self)
-            }
-        )
+        let add = makeNewSnippetItem()
         add.accessibilityIdentifier = "phone-new-snippet"
 
         toolbarItems = [
@@ -340,6 +347,39 @@ final class PhoneLibraryViewController: UIViewController {
             UIBarButtonItem(systemItem: .flexibleSpace),
             add,
         ]
+    }
+
+    private func makeNewSnippetItem() -> UIBarButtonItem {
+        UIBarButtonItem(
+            image: UIImage(systemName: "plus"),
+            primaryAction: UIAction { [weak self] _ in
+                guard let self else { return }
+                self.delegate?.phoneLibraryRequestedNewSnippet(self)
+            }
+        )
+    }
+
+    /// While search is active, UIKit gives its field the whole toolbar. The toolbar's
+    /// other two actions move into the bar above the title until search ends.
+    private func updateSearchBarItems(isSearching: Bool) {
+        guard isSearching else {
+            navigationItem.leftBarButtonItem = nil
+            navigationItem.rightBarButtonItems = [moreItem]
+            return
+        }
+        let filter = UIBarButtonItem(
+            image: UIImage(systemName: activeTagKeys.isEmpty
+                ? "line.3.horizontal.decrease.circle"
+                : "line.3.horizontal.decrease.circle.fill"),
+            primaryAction: UIAction { [weak self] _ in self?.showFilters() }
+        )
+        filter.accessibilityIdentifier = "phone-search-tag-filter"
+        filter.accessibilityLabel = "Filter by tags"
+        filter.accessibilityValue = filterButton.accessibilityValue
+        let add = makeNewSnippetItem()
+        add.accessibilityIdentifier = "phone-search-new-snippet"
+        navigationItem.leftBarButtonItem = filter
+        navigationItem.rightBarButtonItems = [moreItem, add]
     }
 
     private func configureTable() {
@@ -477,6 +517,10 @@ final class PhoneLibraryViewController: UIViewController {
             ? "No active filters"
             : "\(count) active filter\(count == 1 ? "" : "s")"
         filterItem?.accessibilityValue = filterButton.accessibilityValue
+        if let filter = navigationItem.leftBarButtonItem {
+            filter.image = configuration.image
+            filter.accessibilityValue = filterButton.accessibilityValue
+        }
     }
 
     private func updateEmptyState() {
@@ -723,6 +767,16 @@ final class PhoneLibraryViewController: UIViewController {
 extension PhoneLibraryViewController: UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
         reloadSearchResults()
+    }
+}
+
+extension PhoneLibraryViewController: UISearchControllerDelegate {
+    func willPresentSearchController(_ searchController: UISearchController) {
+        updateSearchBarItems(isSearching: true)
+    }
+
+    func willDismissSearchController(_ searchController: UISearchController) {
+        updateSearchBarItems(isSearching: false)
     }
 }
 

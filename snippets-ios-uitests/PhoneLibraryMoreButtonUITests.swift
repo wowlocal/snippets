@@ -16,7 +16,7 @@ final class PhoneLibraryMoreButtonUITests: XCTestCase {
         app.launchArguments = ["--ui-testing-reset", "--ui-testing-sample-library"]
         app.launch()
         try XCTSkipUnless(
-            app.buttons["phone-new-snippet"].waitForExistence(timeout: 5),
+            list.waitForExistence(timeout: 5),
             "This covers the iPhone Library")
         XCTAssertTrue(more.waitForExistence(timeout: 5))
     }
@@ -42,13 +42,12 @@ final class PhoneLibraryMoreButtonUITests: XCTestCase {
             forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -30)),
             withVelocity: .slow, thenHoldForDuration: 0.3)
         assertPlace(place, "after a small scroll")
-        list.swipeDown()
 
         openAndCloseMenu()
         assertPlace(place, "after its menu closed")
     }
 
-    func testMoreButtonKeepsItsPlaceThroughTheEditorAndRefresh() throws {
+    func testMoreButtonKeepsItsPlaceThroughTheEditor() throws {
         endSearchIfNeeded()
         let place = more.frame
 
@@ -64,8 +63,14 @@ final class PhoneLibraryMoreButtonUITests: XCTestCase {
         edge.press(
             forDuration: 0.05,
             thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        XCTAssertTrue(app.buttons["phone-new-snippet"].waitForExistence(timeout: 3))
+        XCTAssertTrue(list.waitForExistence(timeout: 3))
         assertPlace(place, "after swiping back")
+        openAndCloseMenu()
+    }
+
+    func testMoreButtonKeepsItsPlaceThroughPullToRefresh() throws {
+        endSearchIfNeeded()
+        let place = more.frame
 
         // With sync off, pulling asks before it turns anything on.
         let top = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
@@ -76,7 +81,6 @@ final class PhoneLibraryMoreButtonUITests: XCTestCase {
         XCTAssertTrue(notNow.waitForExistence(timeout: 3))
         notNow.tap()
         assertPlace(place, "after pull to refresh")
-        openAndCloseMenu()
     }
 
     func testMoreButtonNeverCoversTheStatusBarWithTheKeyboardUp() throws {
@@ -93,9 +97,11 @@ final class PhoneLibraryMoreButtonUITests: XCTestCase {
         XCTAssertTrue(wait { self.app.frame.width > self.app.frame.height })
         assertBelowStatusBar("in landscape")
         startSearchIfNeeded()
-        assertBelowStatusBar("while searching in landscape")
+        // On its side the phone hides the whole bar while searching.
+        if more.exists { assertBelowStatusBar("while searching in landscape") }
         retainScreenshot("more-5-search-landscape")
         endSearchIfNeeded()
+        assertBelowStatusBar("after cancelling search in landscape")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(wait { self.app.frame.width < self.app.frame.height })
         assertBelowStatusBar("after rotating back")
@@ -141,14 +147,16 @@ final class PhoneLibraryMoreButtonUITests: XCTestCase {
             && abs(one.width - other.width) <= 1 && abs(one.height - other.height) <= 1
     }
 
-    /// Either hidden with the rest of the bar or usable and clear of the clock.
+    /// The button stays usable and clear of the clock, whatever the keyboard does.
     private func assertBelowStatusBar(
         _ moment: String, file: StaticString = #filePath, line: UInt = #line
     ) {
         // The keyboard and the bar move together; look only when both have arrived.
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        guard more.exists, !more.frame.isEmpty,
-              app.frame.intersects(more.frame) else { return }
+        guard more.exists else {
+            // Also what a button pushed out of the bar looks like from here.
+            return XCTFail("More is gone \(moment)", file: file, line: line)
+        }
         // Portrait iPhones with a Dynamic Island keep at least 54 points for the system;
         // in landscape the status bar is hidden and the bar starts at the screen's top.
         let statusBar = XCUIApplication(bundleIdentifier: "com.apple.springboard")
