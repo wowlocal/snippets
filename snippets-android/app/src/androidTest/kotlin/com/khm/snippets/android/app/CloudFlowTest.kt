@@ -510,6 +510,31 @@ class CloudFlowTest {
         app.waitFor(CloudTags.action(CloudAction.SignIn.key))
     }
 
+    /** Typing takes the error away, and the same one comes back with the next attempt. */
+    @Test
+    fun aSecondRefusalIsSaidToo() {
+        start()
+        openCloud()
+        tap(CloudAction.SignIn)
+        app.waitFor(CloudTags.SIGN_IN_USE_DEVICE)
+        tap(CloudTags.SIGN_IN_USE_KEY)
+        refuseTwice(CloudTags.SIGN_IN_KEY_FIELD, CloudTags.SIGN_IN_SUBMIT, "7K2M".repeat(7), "7K2N".repeat(7))
+        tap(CloudTags.SIGN_IN_BACK)
+        tap(CloudTags.SIGN_IN_CREATE)
+        app.waitFor(TestTags.SECRET_CODE)
+        tap(TestTags.SECRET_DONE)
+        app.waitFor(CloudTags.KIT_QR)
+        tap(TestTags.SECRET_DONE)
+        refuseTwice(CloudTags.KIT_CHECK_FIELD, CloudTags.KIT_CHECK_SUBMIT, "WRNGWRNG", "WRNGWRNH")
+    }
+
+    private fun refuseTwice(field: String, submit: String, vararg attempts: String) = attempts.forEach { text ->
+        type(field, text)
+        rule.onNode(hasTestTag(field) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)).assertDoesNotExist()
+        tap(submit)
+        waitForError(field)
+    }
+
     /** A build without the scanner offers nothing that needs it, and everything can be done all the same. */
     @Test
     fun withoutAScannerEverythingIsPasted() {

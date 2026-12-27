@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -133,7 +134,7 @@ class CloudFlowTest {
         assertTrue(h.overlay is CloudOverlay.ShowKit)
         h.answer(CloudAnswer.Confirm)
         h.answer(CloudAnswer.Text("WRNGWRNG"))
-        assertEquals(CloudOverlay.CheckKit(hasMismatch = true), h.overlay)
+        assertEquals(CloudOverlay.CheckKit(mismatches = 1), h.overlay)
         h.answer(CloudAnswer.Back)
         assertTrue(h.overlay is CloudOverlay.ShowKit)
         h.answer(CloudAnswer.Confirm)
@@ -173,6 +174,29 @@ class CloudFlowTest {
         assertTrue(h.overlay is CloudOverlay.ShowKit)
     }
 
+    /** Typing takes the error away. An overlay equal to the one before would not bring it back. */
+    @Test
+    fun theSameRefusalAgainIsANewOne() = runTest {
+        val h = Harness(this)
+        val viewModel = h.viewModel()
+        h.act(viewModel, CloudAction.SignIn)
+        h.answer(CloudAnswer.UseKey)
+        h.answer(CloudAnswer.Text("7K2M"))
+        val key = h.overlay as CloudOverlay.EnterKey
+        h.answer(CloudAnswer.Text("7K2N"))
+        assertEquals(key.problem, (h.overlay as CloudOverlay.EnterKey).problem)
+        assertNotEquals(key, h.overlay)
+        h.answer(CloudAnswer.Back)
+        h.answer(CloudAnswer.CreateAccount)
+        h.answer(CloudAnswer.Confirm)
+        h.answer(CloudAnswer.Confirm)
+        h.answer(CloudAnswer.Text("WRNGWRNG"))
+        val check = h.overlay
+        h.answer(CloudAnswer.Text("WRNGWRNH"))
+        assertTrue(h.overlay is CloudOverlay.CheckKit)
+        assertNotEquals(check, h.overlay)
+    }
+
     /** What can be put right in the form is said there; the way back is never lost. */
     @Test
     fun aRefusedKeyIsCorrectedInTheForm() = runTest {
@@ -181,7 +205,7 @@ class CloudFlowTest {
         h.act(viewModel, CloudAction.SignIn)
         h.answer(CloudAnswer.UseKey)
         h.answer(CloudAnswer.Text("7K2M"))
-        assertEquals(CloudOverlay.EnterKey(CloudProblem.ACCOUNT_KEY_MALFORMED), h.overlay)
+        assertEquals(CloudOverlay.EnterKey(CloudProblem.ACCOUNT_KEY_MALFORMED, refusals = 1), h.overlay)
         h.refuse(CloudProblem.RATE_LIMITED, retryAfter = 12)
         h.answer(key)
         val limited = h.overlay as CloudOverlay.EnterKey
