@@ -1290,7 +1290,7 @@ final class CloudKitSyncOrchestrationTests: XCTestCase {
         XCTAssertNotNil(CloudKitSyncCursor.decode(syntheticCursor))
 
         // The inbox stays durable, so the real domain round consumes exactly that first
-        // snapshot without making a second CloudKit request.
+        // snapshot. It was returned once before, so this round also asks for newer changes.
         let engine = makeEngine(
             transport: fixture.adapter,
             library: AdapterLibrary(),
@@ -1299,7 +1299,9 @@ final class CloudKitSyncOrchestrationTests: XCTestCase {
         guard case .idle = await engine.sync() else {
             return XCTFail("legacy cursor migration should complete its full-resync round")
         }
-        XCTAssertEqual(fixture.driver.manualCalls, [.fetchChanges])
+        XCTAssertEqual(fixture.driver.manualCalls, [.fetchChanges, .fetchChanges])
+        XCTAssertTrue(fixture.driver.restartSerializations.isEmpty,
+                      "the full scan itself must not be repeated")
 
         let migratedBytes = try Data(contentsOf: paths.baseURL)
         let migratedObject = try XCTUnwrap(

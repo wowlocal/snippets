@@ -586,8 +586,8 @@ final class CloudKitZoneChangesTests: XCTestCase {
             userRecordIDProvider: { user.value },
             environmentProvider: { .production },
             checkpointStore: checkpoints,
-            driverProvider: { _, _ in
-                let created = FakeZoneDriver(zone: zone)
+            driverProvider: { serialization, _ in
+                let created = FakeZoneDriver(zone: zone, stateSerialization: serialization)
                 created.afterZoneRequest = {
                     user.value = CKRecord.ID(recordName: "user-b")
                 }
@@ -732,7 +732,11 @@ final class CloudKitZoneChangesTests: XCTestCase {
     private func makeAdapter(
         verifyScope: @escaping @Sendable () async throws -> Void = {}
     ) throws -> Fixture {
-        let driver = FakeZoneDriver(zone: zone)
+        var state: Data?
+        if case .loaded(let checkpoint) = store().load(for: account) {
+            state = checkpoint.serialization
+        }
+        let driver = FakeZoneDriver(zone: zone, stateSerialization: state)
         let adapter = try CloudKitSyncTransportAdapter(
             accountIdentity: account,
             checkpointStore: store(),
@@ -982,7 +986,10 @@ private nonisolated final class FakeZoneDriver: CloudKitSyncDriving, @unchecked 
     private var _afterZoneRequest: (@Sendable () async throws -> Void)?
     private var _scriptedReply: (@Sendable (Data?) -> CloudKitZoneChangesReply)?
 
-    init(zone: FakeZone) { self.zone = zone }
+    init(zone: FakeZone, stateSerialization: Data?) {
+        self.zone = zone
+        rescans = stateSerialization == nil
+    }
 
     private func read<T>(_ path: KeyPath<FakeZoneDriver, T>) -> T {
         lock.withLock { self[keyPath: path] }
@@ -1085,9 +1092,8 @@ private nonisolated final class FakeZoneDriver: CloudKitSyncDriving, @unchecked 
     }
 
     func fetchChanges() async throws {
-        // A driver made for a checkpoint without state scans the zone on its first fetch.
-        let scans = lock.withLock { rescans || (_enginePosition == 0 && zone.position > 0) }
-        if scans { return try await push() }
+        // Without saved state it scans the whole zone; otherwise it knows of no change.
+        if lock.withLock({ rescans }) { return try await push() }
         await deliver(.willFetch)
         await deliver(.didFetch)
     }
