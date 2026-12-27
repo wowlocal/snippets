@@ -480,6 +480,9 @@ nonisolated final class DiagnosticsService: NSObject, DiagnosticsSink, @unchecke
         "git_key_rotation": ExportEventSchema(
             category: "sync", required: ["outcome", "attempts", "duration_ms"],
             optional: ["reason"]),
+        "phone_link": ExportEventSchema(
+            category: "sync", required: ["outcome", "code_shown", "duration_ms"],
+            optional: ["reason", "has_vault", "error_family", "error_code"]),
         "sync_state": ExportEventSchema(
             category: "sync", required: ["state"], optional: ["halt_reason"]),
         "sync_round": ExportEventSchema(
@@ -571,6 +574,7 @@ nonisolated final class DiagnosticsService: NSObject, DiagnosticsSink, @unchecke
         "sync_enabled", "full_resync", "keyword_truncated", "truncated",
         "submit_active", "generation_sealed", "stored_session_present", "available", "had_fingerprint",
         "paste_posted", "text_write_attempted", "selection_write_attempted", "after_authentication",
+        "code_shown", "has_vault",
     ]
     private static let exportNumericFields: Set<String> = [
         "error_code", "attempt", "value", "conflict_copies", "keyword_collisions",
@@ -728,6 +732,7 @@ nonisolated final class DiagnosticsService: NSObject, DiagnosticsSink, @unchecke
               fields.allSatisfy({ validateExportField(key: $0.key, value: $0.value) }),
               validateCloudSignInFields(event: event, fields: fields),
               validateGitKeyRotationFields(event: event, fields: fields),
+              validatePhoneLinkFields(event: event, fields: fields),
               validateAccessibilityReplacementFields(event: event, fields: fields),
               validatePasteDeliveryFields(event: event, fields: fields),
               validateSecurePasteFields(event: event, fields: fields)
@@ -753,6 +758,26 @@ nonisolated final class DiagnosticsService: NSObject, DiagnosticsSink, @unchecke
         else { return false }
         if let reason = fields["reason"] {
             guard let value = reason as? String, DiagnosticGitKeyRotationReason(rawValue: value) != nil
+            else { return false }
+        }
+        return true
+    }
+
+    private static func validatePhoneLinkFields(event: String, fields: [String: Any]) -> Bool {
+        guard event == "phone_link" else { return true }
+        guard let outcome = fields["outcome"] as? String,
+              DiagnosticPhoneLinkOutcome(rawValue: outcome) != nil,
+              let duration = fields["duration_ms"] as? NSNumber,
+              (0...86_400_000).contains(duration.doubleValue),
+              duration.doubleValue.rounded(.towardZero) == duration.doubleValue,
+              (fields["error_family"] == nil) == (fields["error_code"] == nil)
+        else { return false }
+        if let reason = fields["reason"] {
+            guard let value = reason as? String, DiagnosticPhoneLinkReason(rawValue: value) != nil
+            else { return false }
+        }
+        if let family = fields["error_family"] {
+            guard let value = family as? String, DiagnosticFailureFamily(rawValue: value) != nil
             else { return false }
         }
         return true

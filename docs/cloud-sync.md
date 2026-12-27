@@ -657,6 +657,56 @@ its HLC/origin and unknown extension fields are independent of the wire key, and
 strip forward-compatible metadata on the replacement upload. Stale losing-key records still
 need the planned zone wipe, but they no longer suppress readable replacements.
 
+### Linking an Android phone: a code from an Apple device
+
+Android signs in to iCloud on Apple's own page and reads the private database through CloudKit's web
+service, but it cannot read iCloud Keychain. So it has the records and not `K_sync` or `K_lib`. An
+Apple device that syncs hands them over: **Add an Android Phone** (`ICloudPhoneLink`) puts one sealed
+file into the user's private database for ten minutes and shows the one-time code that opens it.
+
+`ICloudLinkFile` (Core) defines the file. It holds the account identity, the `sync-v1` material and,
+when there is a vault, its `kid`, salt, KDF parameters, the vault key wrapped under the code
+(`keyWrap`) and the user's own recovery wrap unchanged (`wrapRecovery`). It is sealed with AES-GCM
+under a key derived from the code's 128 random bits. The Android app reads it byte for byte;
+`Tests/Vectors/I01-icloud-link.json` is a copy of that app's vector, so change neither side alone.
+
+`CloudKitLinkPublisher` keeps the file away from sync:
+
+- It lies in a **zone of its own**, `SnippetLink`, as the record `link`: type `SnippetRecord`,
+  `rev = "link-v1"`, `deleted = 0`, `blob` = the file. That needs no schema change. In
+  `SnippetLibrary`, one record that is not a snippet would halt every device. The CKSyncEngine
+  driver limits its fetches to `SnippetLibrary`, so it never sees the other zone.
+- It calls the database directly, in the named container, and never touches CKSyncEngine, its
+  state or `SnippetLibrary`.
+
+Rules of `ICloudPhoneLink`, each with a test that fails without it:
+
+- **Nothing is minted.** No sync key, or no key for an existing vault, is a refusal; no vault is a
+  file without one. The key comes from `SyncCoordinator.confirmedICloudLibrary()`, which answers
+  only when the running engine's key is the stored one and a synced round has bound the account.
+  The database's current account must be that account, before and after the save.
+- **The owner is asked every time**, also without a vault.
+- **The code shows only after iCloud confirmed the file.** It is never logged or stored.
+- **A note is stored before the zone is made** (`SnippetsICloudLinkLeftBehind`, per account), and it
+  stays until the zone was seen without a file. Removal is tried again at the next launch and while
+  sync is well. The note keeps every link id not yet known to be gone; with only the newest, an old
+  file would pass for another device's after a failed second attempt, and stay.
+- **The file goes** when the phone took it, after ten minutes, when the sheet closes or the app
+  quits, and when sync stops, halts, restarts or changes provider. The phone, too, refuses a file
+  older than ten minutes by the server's clock.
+
+Two devices can each make a code; the newer file replaces the older. The older device recognizes by
+link id that the file is not its own, leaves it, and says that its code no longer works. Removing is
+harder than it looks, because `CKModifyRecordsOperation` compares change tags on saves only: records
+and zones are deleted by name, whatever is in them. So our own file is first **overwritten with an
+empty record** (`deleted = 1`, no blob), `.ifServerRecordUnchanged`, which takes the sealed keys out
+of iCloud or changes nothing. Then the zone is looked at again, and deleted only without a file.
+
+**What remains.** Between that last look and the deletion, another device can save a new code, and
+the deletion takes it along. CloudKit offers no condition that would prevent this. It costs a second
+try, not a wrong answer: the phone removes the record and never the zone, so a device whose zone has
+gone says "This Code No Longer Works" and never "linked".
+
 ### The loop
 
 `SyncEngine` runs one round: journal, push, fetch, then apply. **Push first** — fetching and applying

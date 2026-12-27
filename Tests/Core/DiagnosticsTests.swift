@@ -663,6 +663,43 @@ struct DiagnosticsTests {
         ])
     }
 
+    @Test func phoneLinkRecordsOnlyClosedOutcomeReasonAndBoundedDuration() throws {
+        let record = DiagnosticRecord(
+            event: .phoneLink(.init(
+                outcome: .failed, reason: .storageFull, codeShown: false, hasVault: true,
+                durationMilliseconds: .max, failure: .init(family: .cloudKit, code: 25))),
+            timestamp: "2026-12-27T10:00:00.000Z",
+            elapsedMilliseconds: 8,
+            sessionIdentifier: "test-session",
+            sequence: 1)
+        let object = try #require(JSONSerialization.jsonObject(with: record.jsonLine()) as? [String: Any])
+        let fields = try #require(object["fields"] as? [String: Any])
+        #expect(object["event"] as? String == "phone_link")
+        #expect(object["category"] as? String == "sync")
+        #expect(object["level"] as? String == "warning")
+        #expect(Set(fields.keys) == [
+            "outcome", "reason", "code_shown", "has_vault", "duration_ms", "error_family", "error_code",
+        ])
+        #expect(fields["reason"] as? String == "storage_full")
+        #expect(fields["duration_ms"] as? Int == 86_400_000)
+
+        let linked = DiagnosticEvent.phoneLink(.init(outcome: .linked, codeShown: true, durationMilliseconds: -1))
+        #expect(Set(linked.fields.keys) == ["outcome", "code_shown", "duration_ms"])
+        #expect(linked.fields["duration_ms"] == .integer(0))
+        #expect(linked.defaultLevel == .info)
+        #expect(!linked.requiresSynchronousWrite)
+        let left = DiagnosticEvent.phoneLink(.init(outcome: .notRemoved))
+        #expect(left.defaultLevel == .warning)
+        #expect(left.requiresSynchronousWrite)
+        #expect(DiagnosticPhoneLinkOutcome.allCases.map(\.rawValue) == [
+            "linked", "expired", "withdrawn", "owner_declined", "failed", "not_removed", "cleaned_up",
+        ])
+        #expect(DiagnosticPhoneLinkReason.allCases.map(\.rawValue) == [
+            "sync_unfinished", "vault_key_missing", "vault_unreadable", "offline", "account", "storage_full",
+            "refused", "keys", "owner_check_unavailable", "replaced", "sync_changed",
+        ])
+    }
+
     @Test func globalFacadeIsNoOpUntilInstalledAndIsThreadSafeAfterInstall() {
         Diagnostics.install(nil)
         Diagnostics.record(.lifecycle(.started))

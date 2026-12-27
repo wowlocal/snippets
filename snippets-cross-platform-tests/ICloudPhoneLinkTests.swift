@@ -726,6 +726,8 @@ final class ICloudPhoneLinkTests: XCTestCase {
             await settle(mac)
             XCTAssertEqual(mac.notes.accounts, [account], "\(step)")
             XCTAssertTrue(cloud.hasZone, "\(step)")
+            // With the record emptied, only an empty zone is left.
+            XCTAssertEqual(mac.outcomes, step == .deleteZone ? [.withdrawn] : [.withdrawn, .notRemoved])
 
             mac.mailbox.fails = [:]
             mac.source.onChange?() // the next round
