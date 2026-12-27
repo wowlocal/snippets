@@ -121,7 +121,10 @@ Orchestrator's running plan. Updated as waves finish.
   upload is cut off, Git reports the records it did not send as `.rateLimited`, so the round looks finished.
   Nothing is lost; the rest goes out in a later round.
 - **Start Empty can delete unsent text** (reproduced in Kotlin; Swift has the same shape, read, not run): while a
-  conflict is unfinished, its unsent copy and a later unsent edit are deleted here and on the backend.
+  conflict is unfinished, its unsent copy and a later unsent edit are deleted here and on the backend. Fixed
+  in Kotlin.
+- A conflict whose source is nowhere any more is never released (the live comparison with the Swift journal shows it
+  in 12 of 3000 scripts; an endless retry was not reproduced in Swift). No text is lost. Fixed in Kotlin.
 - A deleted snippet can come back when the app ends between applying a fetched version and confirming it (reproduced
   in Kotlin; Swift read, not run). No text is lost.
 - **Snippets Cloud is not ready to turn on** (off in the Apple apps; found by reading, the first also by running
@@ -183,6 +186,14 @@ Orchestrator's running plan. Updated as waves finish.
   that the base does not have yet and the process dies in the first round under the new key, between
   writing the sidecar and the journal: the reading that proves the deletion is then in neither. The
   snippet comes back; nothing is lost (`LettingGoReviewTest.anArrivalUnderAnotherKeyCostsNoText`).
+- Engine, long simulations: a conflict copy that is itself in a conflict can be sent with its sealed losing
+  version still attached, when the pair is ordered again after the online library was replaced
+  (`twoDevicesThroughResets` seed 406053, always; `threeDevicesWithAVault` seed 408689, about half the time,
+  only through an undo that neither app offers). `assertSwiftTakes` fails on it. Older than the journal fixes.
+  With that one shape let through, both histories end with every text on every device, and so do 60,000
+  others. How the Swift engine handles it is being checked; no fix before that.
+- Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
+  another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
   The engine stops at that, so every real transport has to mark each page.
 - Tests with a wall-clock limit fail when the Mac is overloaded (three did at load 167 and passed on
