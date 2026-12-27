@@ -266,11 +266,18 @@ final class AndroidPhoneLinkViewControllerTests: XCTestCase {
         var heights: [CGFloat] = []
         for state in [ICloudPhoneLinkState.explain(.ready(hasSecureSnippets: true)), .showing(code), .linked] {
             link.set(state)
-            await settle {
+            func needed() -> CGFloat {
                 view.layoutIfNeeded()
-                return abs(scroll.adjustedContentInset.top + scroll.contentSize.height
-                    + scroll.adjustedContentInset.bottom - view.bounds.height) < 2
+                return scroll.adjustedContentInset.top + scroll.contentSize.height + scroll.adjustedContentInset.bottom
             }
+            for _ in 0..<500 where abs(needed() - view.bounds.height) >= 2 {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(
+                view.bounds.height, needed(), accuracy: 2,
+                "\(state) insets \(scroll.adjustedContentInset) safe area \(view.safeAreaInsets) "
+                    + "preferred \(sheet.controller.navigationController?.preferredContentSize ?? .zero) "
+                    + "column \(scroll.contentSize) in \(view.bounds.size)")
             heights.append(view.bounds.height)
         }
         XCTAssertGreaterThan(heights[1], heights[0])
