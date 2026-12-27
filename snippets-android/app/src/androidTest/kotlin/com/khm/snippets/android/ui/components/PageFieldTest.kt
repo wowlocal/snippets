@@ -115,7 +115,7 @@ class PageFieldTest {
 
     @Test
     fun aLineShowsTheFocusOfAKeyboardOnly() {
-        lateinit var primary: Color
+        var primary = Color.Unspecified
         rule.setThemedContent {
             primary = MaterialTheme.colorScheme.primary
             PageField(
