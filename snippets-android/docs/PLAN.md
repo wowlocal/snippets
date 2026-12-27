@@ -229,8 +229,11 @@ Orchestrator's running plan. Updated as waves finish.
   review forgets a version that was seen but not yet in the base (`Entry.seen`), and takes the older one for
   the ancestor. That can make a needless copy, or bring back a snippet that was deleted. No text is lost.
 - Engine, long simulations: a deletion comes back in `twoDevicesThroughResets` seeds 807235 and 832477,
-  `threeDevicesWithAVault` seed 814811 and `twoDevicesBesideAnAppThatBringsConflictsBack` seed 827925. The
-  causes are not known yet; in some an edit on another device may have won, which would be right.
+  `threeDevicesWithAVault` seed 814811 and `twoDevicesBesideAnAppThatBringsConflictsBack` seeds 827925 and
+  842891. The causes are not known yet; in some an edit on another device may have won, which would be right.
+- Engine, long simulations: `largeRecordsThroughResets` seed 52121 loses a text. After two changes of account
+  and a replaced library an edit that was never sent gives way to a deletion on the other device. The cause is
+  not known yet.
 - Comparisons with Swift, one case each. `journal-differential` seed 271228: after a review Swift gives a
   conflict copy a new version and Kotlin keeps the one in the library. `projection-interop` seed 271228,
   engine script 89: Swift has sent a rename of a conflict copy when the round ends, in Kotlin it still
