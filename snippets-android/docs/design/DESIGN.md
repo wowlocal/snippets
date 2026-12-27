@@ -516,7 +516,7 @@ Scheme: `MotionScheme.standard()` (not expressive). Tokens named below are the M
 | Where | Transition | Duration / easing |
 |---|---|---|
 | Forward / back between screens (`library` ↔ `editor`, settings levels) | Shared axis X: 30 dp slide plus fade | `DurationMedium2` 300 ms, `EasingEmphasizedDecelerate` in / `EasingEmphasizedAccelerate` out |
-| Predictive back | Nav3 `predictivePopTransitionSpec` default (scale to 90 %, 8 dp inset corners) | System-driven |
+| Predictive back | The screen goes with the finger, away from the edge the swipe began at, with a hairline and a soft shade at its edge; the one below comes from a quarter of the width and from half its brightness. No scaling | Linear with the finger; `DurationMedium2` for what is left after it |
 | Full-screen dialog open / close (compact) | Slide up 100 % + fade / reverse | 400 ms `EasingEmphasized` / 200 ms `EasingEmphasizedAccelerate` |
 | Detail pane content change (two-pane) | Fade through | 200 ms `EasingStandard` |
 | Editor tab change | Shared axis X, 30 dp, direction follows tab order | `DurationMedium2` |
