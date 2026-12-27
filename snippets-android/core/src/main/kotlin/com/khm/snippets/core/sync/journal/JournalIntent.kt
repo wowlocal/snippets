@@ -312,6 +312,14 @@ internal fun JournalDraft.offer(envelopes: Collection<SyncEnvelope>, confirmed: 
         }
 
         val dependency = dependencies[id]
+        // A frozen copy that goes out again is still the copy, and has its offer. As the source of its own
+        // conflict it could not end that while a carrier is left, and would be sent for ever.
+        if (requirement != null && !requirement.isAccepted && sameVersion(requirement.offered?.envelope, envelope) &&
+            dependency?.requirements?.values.orEmpty().any { it.carrierValue != null }
+        ) {
+            continue
+        }
+
         if (dependency != null && dependency.copiesAccepted && dependency.sourceOffered == null &&
             !ConflictCopies.hasUnresolvedContentConflict(envelope)
         ) {

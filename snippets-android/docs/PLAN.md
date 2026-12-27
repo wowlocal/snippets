@@ -146,7 +146,11 @@ Orchestrator's running plan. Updated as waves finish.
   2. A Swift device whose vault was locked meanwhile later sends its first version of the copy over a newer
      one (run). Devices at rest then hold different texts, and the next edit does not repair it.
   3. Sync stops with "an incoming secure conflict snapshot was malformed" when the original leaves the vault
-     during such a conflict (run). The same stop as above, by another way.
+     during such a conflict (run). The same stop as above, by another way. With a Kotlin sender it has become
+     somewhat more frequent in one situation: the online library was replaced, the sender goes first, one
+     record is accepted per submit, and the receiver edits the source or takes it out of the vault. Where
+     only that is played, 80 of 80 cases stop, and 47 did before Kotlin sent the losing version first; of
+     800 mixed cases it is 160 instead of 143. Every text still exists.
   4. Sync stops on evidence it made itself, "prepared conflict-copy evidence was malformed or
      unauthenticated", in the same histories (run).
   5. After an edit of such a copy, two Swift devices can go on sending the same three records to each other,
@@ -215,6 +219,9 @@ Orchestrator's running plan. Updated as waves finish.
   app. A deletion is sent without an answer and undone, another device meanwhile puts its own text over the
   deletion, and then the first device's checkpoint is damaged. After the review the undone snippet looks
   unchanged and the other text replaces it without a copy. Older than the journal fixes. Not fixed.
+- Engine, simulations: `twoDevicesBesideAnotherVault` seed 1005436 never settles, and in
+  `twoDevicesBesideOneWithoutAVault` seed 1013402 a deleted text comes back. Both are the same at 3e95cec4,
+  before the changes to conflicts inside conflict copies.
 - Engine: `threeDevicesWithDifferentVaults` seed 323006 stops a device at the deletion of a secure record of
   another vault that it never had: the shared rule above that is still missing.
 - `InMemoryTransport` marks only the first page of a paged snapshot as a full resync (both languages).
