@@ -80,6 +80,7 @@ object Dimens {
     val rowPillGap = 6.dp
     val rowMaxPills = 3
     val rowSelectedInset = 8.dp
+    val rowHighlightCorner = 12.dp
     val rowDividerInset = 16.dp
     val rowSwipeThresholdFraction = 0.4f
     val rowSwipeContentInset = 24.dp

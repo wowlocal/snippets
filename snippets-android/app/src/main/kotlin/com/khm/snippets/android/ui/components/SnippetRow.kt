@@ -32,10 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -149,7 +150,8 @@ fun SnippetRow(
         ),
         label = "copiedFlash",
     )
-    val container = if (isSelected) colors.secondaryContainer else lerp(colors.surface, colors.secondaryContainer, flash)
+    val container = if (isSelected) colors.secondaryContainer else colors.surface
+    val flashColor = colors.secondaryContainer
 
     if (announceCopied) {
         val announcer = rememberAnnouncer()
@@ -193,6 +195,17 @@ fun SnippetRow(
                 .clip(shape)
                 .background(container)
                 .drawWithContent {
+                    if (!isSelected && flash > 0f) {
+                        // The same rounded shape a selected row has.
+                        val edge = Dimens.rowSelectedInset.toPx()
+                        drawRoundRect(
+                            color = flashColor,
+                            topLeft = Offset(edge, 0f),
+                            size = Size(size.width - 2 * edge, size.height),
+                            cornerRadius = CornerRadius(Dimens.rowHighlightCorner.toPx()),
+                            alpha = flash,
+                        )
+                    }
                     drawContent()
                     if (menuOpen) drawRect(pressedOverlay)
                 }

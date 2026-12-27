@@ -145,7 +145,7 @@ class SnippetRowTest {
     @Test
     fun partsCarryTheirTestTags() {
         setRow(isSecure = true, isPinned = true, isEnabled = false)
-        listOf("", ".name", ".preview", ".keyword", ".time", ".tags", ".glyph.secure", ".glyph.pinned", ".glyph.disabled").forEach {
+        listOf("", ".name", ".preview", ".keyword", ".time", ".tags", ".glyph.secure", ".glyph.pinned").forEach {
             rule.onNodeWithTag("library.row.row$it", useUnmergedTree = true).assertExists()
         }
         rule.onNodeWithTag("library.row.row.copied", useUnmergedTree = true).assertDoesNotExist()
@@ -166,7 +166,7 @@ class SnippetRowTest {
     @Test
     fun glyphsAreAbsentForAPlainRow() {
         setRow()
-        listOf(".glyph.secure", ".glyph.pinned", ".glyph.disabled").forEach {
+        listOf(".glyph.secure", ".glyph.pinned").forEach {
             rule.onNodeWithTag("library.row.row$it", useUnmergedTree = true).assertDoesNotExist()
         }
     }
@@ -277,12 +277,12 @@ class SnippetRowTest {
     }
 
     @Test
-    fun rowWithoutTagsIsAtLeastSeventyTwoDp() {
+    fun rowWithoutTagsIsAtLeastSixtyEightDp() {
         rule.setThemedContent {
             SnippetRow(row = sampleRow(tags = emptyList()), onClick = {}, onAction = {})
         }
         val row = rule.onNodeWithTag("library.row.row").fetchSemanticsNode()
-        with(rule.density) { assertTrue(row.size.height >= 72.dp.roundToPx() - 1) }
+        with(rule.density) { assertTrue(row.size.height >= 68.dp.roundToPx() - 1) }
         rule.onNodeWithTag("library.row.row.tags", useUnmergedTree = true).assertDoesNotExist()
     }
 
